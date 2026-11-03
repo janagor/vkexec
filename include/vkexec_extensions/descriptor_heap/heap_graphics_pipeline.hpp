@@ -43,12 +43,12 @@ enum class blend_mode : std::uint8_t { none, alpha, premultiplied };
  */
 struct heap_graphics_layout_desc
 {
-  VkPrimitiveTopology topology{ VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
-  blend_mode blend{ blend_mode::none };
-  bool depth_test{ false };
-  bool depth_write{ true };
-  std::vector<VkFormat> color_formats;
-  VkFormat depth_format{ VK_FORMAT_UNDEFINED };
+  VkPrimitiveTopology topology_{ VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+  blend_mode blend_{ blend_mode::none };
+  bool depth_test_{ false };
+  bool depth_write_{ true };
+  std::vector<VkFormat> color_formats_;
+  VkFormat depth_format_{ VK_FORMAT_UNDEFINED };
 };
 
 static_assert(std::is_nothrow_move_constructible_v<heap_graphics_layout_desc>);
@@ -94,22 +94,22 @@ namespace detail {
 
   struct make_descriptor_graphics_pipeline_spirv_factory
   {
-    context *ctx;
-    std::vector<std::uint32_t> vertex_spirv;
-    std::vector<std::uint32_t> fragment_spirv;
-    heap_graphics_layout_desc desc;
+    context *ctx_;
+    std::vector<std::uint32_t> vertex_spirv_;
+    std::vector<std::uint32_t> fragment_spirv_;
+    heap_graphics_layout_desc desc_;
 
     [[nodiscard]] auto operator()() const -> result<owned::descriptor_graphics_pipeline>;
   };
 
   struct make_descriptor_graphics_pipeline_glsl_factory
   {
-    context *ctx;
-    std::string vertex_glsl;
-    std::string fragment_glsl;
-    heap_graphics_layout_desc desc;
-    std::string vertex_name;
-    std::string fragment_name;
+    context *ctx_;
+    std::string vertex_glsl_;
+    std::string fragment_glsl_;
+    heap_graphics_layout_desc desc_;
+    std::string vertex_name_;
+    std::string fragment_name_;
 
     [[nodiscard]] auto operator()() const -> result<owned::descriptor_graphics_pipeline>;
   };
@@ -134,10 +134,10 @@ namespace factory {
       std::span<std::uint32_t const> fragment_spirv,
       heap_graphics_layout_desc const &desc) const
     {
-      return make_sender(::vkexec::detail::make_descriptor_graphics_pipeline_spirv_factory{ .ctx = &ctx,
-        .vertex_spirv = std::vector<std::uint32_t>(vertex_spirv.begin(), vertex_spirv.end()),
-        .fragment_spirv = std::vector<std::uint32_t>(fragment_spirv.begin(), fragment_spirv.end()),
-        .desc = desc });
+      return make_sender(::vkexec::detail::make_descriptor_graphics_pipeline_spirv_factory{ .ctx_ = &ctx,
+        .vertex_spirv_ = std::vector<std::uint32_t>(vertex_spirv.begin(), vertex_spirv.end()),
+        .fragment_spirv_ = std::vector<std::uint32_t>(fragment_spirv.begin(), fragment_spirv.end()),
+        .desc_ = desc });
     }
 
     /**
@@ -153,16 +153,15 @@ namespace factory {
       std::string_view vertex_name = "heap.vert",
       std::string_view fragment_name = "heap.frag") const
     {
-      return make_sender(::vkexec::detail::make_descriptor_graphics_pipeline_glsl_factory{ .ctx = &ctx,
-        .vertex_glsl = std::string{ vertex_glsl },
-        .fragment_glsl = std::string{ fragment_glsl },
-        .desc = desc,
-        .vertex_name = std::string{ vertex_name },
-        .fragment_name = std::string{ fragment_name } });
+      return make_sender(::vkexec::detail::make_descriptor_graphics_pipeline_glsl_factory{ .ctx_ = &ctx,
+        .vertex_glsl_ = std::string{ vertex_glsl },
+        .fragment_glsl_ = std::string{ fragment_glsl },
+        .desc_ = desc,
+        .vertex_name_ = std::string{ vertex_name },
+        .fragment_name_ = std::string{ fragment_name } });
     }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_descriptor_graphics_pipeline_t make_descriptor_graphics_pipeline{};
 
 }// namespace factory
@@ -211,8 +210,8 @@ namespace owned {
     [[nodiscard]] auto bind() const -> compute_bind
     {
       compute_bind result{};
-      result.pipeline = resources_->pipeline;
-      result.layout = resources_->pipeline_layout;
+      result.pipeline_ = resources_->pipeline_;
+      result.layout_ = resources_->pipeline_layout_;
       return result;
     }
 

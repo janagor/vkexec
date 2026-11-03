@@ -90,7 +90,7 @@ public:
 
 private:
   std::optional<T> value_{};
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
   std::optional<error_type> error_;
 };
 

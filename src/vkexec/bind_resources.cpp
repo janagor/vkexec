@@ -31,10 +31,10 @@ auto make_bind_resources_step(handles::compute_pipeline const &pipe,
   std::span<std::byte const> push) -> runtime_bind_resources_step
 {
   return runtime_bind_resources_step{
-    .pipe = &pipe,
-    .table = table,
-    .push = std::vector<std::byte>(push.begin(), push.end()),
-    .state = {},
+    .pipe_ = &pipe,
+    .table_ = table,
+    .push_ = std::vector<std::byte>(push.begin(), push.end()),
+    .state_ = {},
   };
 }
 
@@ -55,9 +55,9 @@ auto detail::record_bind_resources_step(context &ctx,
   auto lowered =
     lower_and_bind_push<backend>(ctx, cmd, VK_PIPELINE_BIND_POINT_COMPUTE, *pipe, table, empty_table_lower_env{}, push);
   if (!lowered) { return fail(lowered); }
-  state->state = detail::context_access::state(ctx);
-  state->pipe = pipe;
-  state->bound.emplace(expected_take(lowered));
+  state->state_ = detail::context_access::state(ctx);
+  state->pipe_ = pipe;
+  state->bound_.emplace(expected_take(lowered));
   return {};
 }
 
@@ -69,8 +69,8 @@ auto detail::release_bind_resources_step(std::shared_ptr<bind_resources_step_sta
 auto runtime_bind_resources_step::record(context &ctx,
   VkCommandBuffer cmd,
   [[maybe_unused]] detail::pass_cleanup &cleanup) -> status
-{ return detail::record_bind_resources_step(ctx, cmd, pipe, table, std::span<std::byte const>{ push }, state); }
+{ return detail::record_bind_resources_step(ctx, cmd, pipe_, table_, std::span<std::byte const>{ push_ }, state_); }
 
-auto runtime_bind_resources_step::after_gpu() const -> void { detail::release_bind_resources_step(state); }
+auto runtime_bind_resources_step::after_gpu() const -> void { detail::release_bind_resources_step(state_); }
 
 }// namespace vkexec

@@ -14,8 +14,8 @@ namespace vkexec {
 //! A queue and the family that owns command buffers submitted to it.
 struct queue_ref
 {
-  VkQueue queue{ VK_NULL_HANDLE };
-  std::uint32_t family{ VK_QUEUE_FAMILY_IGNORED };
+  VkQueue queue_{ VK_NULL_HANDLE };
+  std::uint32_t family_{ VK_QUEUE_FAMILY_IGNORED };
 };
 
 /**
@@ -25,9 +25,9 @@ struct queue_ref
  */
 struct semaphore_submit
 {
-  VkSemaphore semaphore{ VK_NULL_HANDLE };
-  std::uint64_t value{ 0 };
-  VkPipelineStageFlags2 stage{ VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
+  VkSemaphore semaphore_{ VK_NULL_HANDLE };
+  std::uint64_t value_{ 0 };
+  VkPipelineStageFlags2 stage_{ VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
 };
 
 /**
@@ -46,14 +46,14 @@ struct semaphore_submit
  */
 struct queue_submit
 {
-  std::span<VkCommandBuffer const> command_buffers;
+  std::span<VkCommandBuffer const> command_buffers_;
   // NOLINTNEXTLINE(readability-redundant-member-init) -- keep for designated-init call sites
-  std::span<semaphore_submit const> waits{};
+  std::span<semaphore_submit const> waits_{};
   // NOLINTNEXTLINE(readability-redundant-member-init) -- keep for designated-init call sites
-  std::span<semaphore_submit const> signals{};
-  VkFence fence{ VK_NULL_HANDLE };
+  std::span<semaphore_submit const> signals_{};
+  VkFence fence_{ VK_NULL_HANDLE };
   //! Defaults to the context compute queue when null.
-  VkQueue queue{ VK_NULL_HANDLE };
+  VkQueue queue_{ VK_NULL_HANDLE };
 };
 
 }// namespace vkexec

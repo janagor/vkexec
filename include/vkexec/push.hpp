@@ -30,10 +30,10 @@ template<typename T> auto upload_push_constants(VkCommandBuffer cmd, VkPipelineL
   upload_push_constants(cmd, layout, &params, static_cast<std::uint32_t>(sizeof(T)));
 }
 
-//! Uploads trivially copyable `params` using `pipe.pipeline_layout`.
+//! Uploads trivially copyable `params` using `pipe.pipeline_layout_`.
 template<typename T>
 auto upload_push_constants(VkCommandBuffer cmd, handles::compute_pipeline const &pipe, T const &params) -> void
-{ upload_push_constants(cmd, pipe.pipeline_layout, params); }
+{ upload_push_constants(cmd, pipe.pipeline_layout_, params); }
 
 }// namespace vkexec
 

@@ -28,37 +28,37 @@ namespace vkexec::examples {
 
 struct ktx_texture
 {
-  vma::image image;
-  owned::image_view view;
-  vma::gpu_buffer staging;
-  VkExtent2D extent{};
+  vma::image image_;
+  owned::image_view view_;
+  vma::gpu_buffer staging_;
+  VkExtent2D extent_{};
 };
 
 namespace detail {
 
-  constexpr std::size_t k_ktx_header_bytes = 64;
-  constexpr std::size_t k_ktx_format_offset = 28;
-  constexpr std::size_t k_ktx_width_offset = 36;
-  constexpr std::size_t k_ktx_height_offset = 40;
-  constexpr std::size_t k_ktx_faces_offset = 52;
-  constexpr std::size_t k_ktx_key_values_offset = 60;
-  constexpr std::uint32_t k_astc_srgb_8x8_gl_format = 0x93D7;
-  constexpr std::uint32_t k_astc_block_bytes = 16;
-  constexpr std::uint32_t k_astc_8x8_block_extent = 8;
-  constexpr std::uint32_t k_astc_5x5_block_extent = 5;
-  constexpr std::size_t k_ktx2_level_index = 80;
-  constexpr std::size_t k_ktx2_level_index_bytes = 24;
-  constexpr std::size_t k_ktx2_format_offset = 12;
-  constexpr std::size_t k_ktx2_width_offset = 20;
-  constexpr std::size_t k_ktx2_height_offset = 24;
-  constexpr std::size_t k_ktx2_faces_offset = 36;
-  constexpr std::size_t k_ktx2_levels_offset = 40;
-  constexpr std::size_t k_ktx2_supercompression_offset = 44;
-  constexpr std::size_t k_ktx2_level_size_offset = sizeof(std::uint64_t);
+  constexpr std::size_t ktx_header_bytes = 64;
+  constexpr std::size_t ktx_format_offset = 28;
+  constexpr std::size_t ktx_width_offset = 36;
+  constexpr std::size_t ktx_height_offset = 40;
+  constexpr std::size_t ktx_faces_offset = 52;
+  constexpr std::size_t ktx_key_values_offset = 60;
+  constexpr std::uint32_t astc_srgb_8x8_gl_format = 0x93D7;
+  constexpr std::uint32_t astc_block_bytes = 16;
+  constexpr std::uint32_t astc_8x8_block_extent = 8;
+  constexpr std::uint32_t astc_5x5_block_extent = 5;
+  constexpr std::size_t ktx2_level_index = 80;
+  constexpr std::size_t ktx2_level_index_bytes = 24;
+  constexpr std::size_t ktx2_format_offset = 12;
+  constexpr std::size_t ktx2_width_offset = 20;
+  constexpr std::size_t ktx2_height_offset = 24;
+  constexpr std::size_t ktx2_faces_offset = 36;
+  constexpr std::size_t ktx2_levels_offset = 40;
+  constexpr std::size_t ktx2_supercompression_offset = 44;
+  constexpr std::size_t ktx2_level_size_offset = sizeof(std::uint64_t);
   constexpr std::array<unsigned char, 12>
-    k_ktx_identifier{ 0xAB, 0x4B, 0x54, 0x58, 0x20, 0x31, 0x31, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A };
+    ktx_identifier{ 0xAB, 0x4B, 0x54, 0x58, 0x20, 0x31, 0x31, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A };
   constexpr std::array<unsigned char, 12>
-    k_ktx2_identifier{ 0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A };
+    ktx2_identifier{ 0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A };
 
   [[nodiscard]] inline auto read_u32(std::span<char const> bytes, std::size_t offset) -> std::uint32_t
   {
@@ -80,29 +80,29 @@ namespace detail {
 
 [[nodiscard]] inline auto load_smoke_ktx_texture(context &ctx, vma::allocator &allocator) -> ktx_texture
 {
-  constexpr VkExtent2D k_extent{ .width = 1, .height = 1 };
-  constexpr std::array<std::uint8_t, 4> k_color{ 255, 255, 255, 255 };
+  constexpr VkExtent2D extent{ .width = 1, .height = 1 };
+  constexpr std::array<std::uint8_t, 4> color{ 255, 255, 255, 255 };
   VkFormatProperties properties{};
   vkGetPhysicalDeviceFormatProperties(ctx.physical_device(), VK_FORMAT_R8G8B8A8_SRGB, &properties);
-  constexpr VkFormatFeatureFlags k_required_features =
+  constexpr VkFormatFeatureFlags required_features =
     VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
-  if ((properties.optimalTilingFeatures & k_required_features) != k_required_features) {
+  if ((properties.optimalTilingFeatures & required_features) != required_features) {
     fail_check("smoke textures require sampled RGBA8 sRGB images with transfer destination support");
   }
   auto staging = sync_wait_value(vma::factory::make_gpu_buffer(
-    allocator, vma::gpu_buffer_create_info{ .size = k_color.size(), .memory = vma::buffer_memory::host_visible }));
-  std::memcpy(staging.mapped().data(), k_color.data(), k_color.size());
+    allocator, vma::gpu_buffer_create_info{ .size_ = color.size(), .memory_ = vma::buffer_memory::host_visible }));
+  std::memcpy(staging.mapped().data(), color.data(), color.size());
   if (auto flushed = staging.flush(); !flushed) { abort_with_error(flushed.error()); }
   auto image = sync_wait_value(allocate_image(allocator,
     image_create_info{
-      .extent = { .width = k_extent.width, .height = k_extent.height, .depth = 1 },
-      .format = VK_FORMAT_R8G8B8A8_SRGB,
-      .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-      .queue_families = {},
+      .extent_ = { .width = extent.width, .height = extent.height, .depth = 1 },
+      .format_ = VK_FORMAT_R8G8B8A8_SRGB,
+      .usage_ = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+      .queue_families_ = {},
     }));
   auto view = sync_wait_value(vma::factory::make_image_view(ctx, image));
   return ktx_texture{
-    .image = std::move(image), .view = std::move(view), .staging = std::move(staging), .extent = k_extent
+    .image_ = std::move(image), .view_ = std::move(view), .staging_ = std::move(staging), .extent_ = extent
   };
 }
 
@@ -116,42 +116,41 @@ namespace detail {
   if (!stream) { fail_check("could not open KTX texture"); }
   std::vector<char> const file(std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{});
   std::span<char const> const bytes(file);
-  if (bytes.size() < detail::k_ktx_header_bytes + sizeof(std::uint32_t)) { fail_check("truncated KTX texture"); }
-  bool const ktx1 = std::memcmp(bytes.data(), detail::k_ktx_identifier.data(), detail::k_ktx_identifier.size()) == 0;
-  bool const ktx2 = std::memcmp(bytes.data(), detail::k_ktx2_identifier.data(), detail::k_ktx2_identifier.size()) == 0;
+  if (bytes.size() < detail::ktx_header_bytes + sizeof(std::uint32_t)) { fail_check("truncated KTX texture"); }
+  bool const ktx1 = std::memcmp(bytes.data(), detail::ktx_identifier.data(), detail::ktx_identifier.size()) == 0;
+  bool const ktx2 = std::memcmp(bytes.data(), detail::ktx2_identifier.data(), detail::ktx2_identifier.size()) == 0;
   if (!ktx1 && !ktx2) { fail_check("unknown KTX texture version"); }
   VkExtent2D extent{};
   VkFormat const format =
-    ktx1 ? VK_FORMAT_ASTC_8x8_SRGB_BLOCK : static_cast<VkFormat>(detail::read_u32(bytes, detail::k_ktx2_format_offset));
+    ktx1 ? VK_FORMAT_ASTC_8x8_SRGB_BLOCK : static_cast<VkFormat>(detail::read_u32(bytes, detail::ktx2_format_offset));
   std::size_t payload_offset = 0;
   std::size_t image_size = 0;
   std::uint32_t block_extent = 0;
   if (ktx1) {
-    if (detail::read_u32(bytes, detail::k_ktx_format_offset) != detail::k_astc_srgb_8x8_gl_format
-        || detail::read_u32(bytes, detail::k_ktx_faces_offset) != 1) {
+    if (detail::read_u32(bytes, detail::ktx_format_offset) != detail::astc_srgb_8x8_gl_format
+        || detail::read_u32(bytes, detail::ktx_faces_offset) != 1) {
       fail_check("KTX1 texture must be a 2D ASTC 8x8 sRGB image");
     }
-    extent = { .width = detail::read_u32(bytes, detail::k_ktx_width_offset),
-      .height = detail::read_u32(bytes, detail::k_ktx_height_offset) };
+    extent = { .width = detail::read_u32(bytes, detail::ktx_width_offset),
+      .height = detail::read_u32(bytes, detail::ktx_height_offset) };
     std::size_t const image_size_offset =
-      detail::k_ktx_header_bytes + detail::read_u32(bytes, detail::k_ktx_key_values_offset);
+      detail::ktx_header_bytes + detail::read_u32(bytes, detail::ktx_key_values_offset);
     image_size = detail::read_u32(bytes, image_size_offset);
     payload_offset = image_size_offset + sizeof(std::uint32_t);
-    block_extent = detail::k_astc_8x8_block_extent;
+    block_extent = detail::astc_8x8_block_extent;
   } else {
-    if (bytes.size() < detail::k_ktx2_level_index + detail::k_ktx2_level_index_bytes
-        || detail::read_u32(bytes, detail::k_ktx2_faces_offset) != 1
-        || detail::read_u32(bytes, detail::k_ktx2_levels_offset) == 0
-        || detail::read_u32(bytes, detail::k_ktx2_supercompression_offset) != 0) {
+    if (bytes.size() < detail::ktx2_level_index + detail::ktx2_level_index_bytes
+        || detail::read_u32(bytes, detail::ktx2_faces_offset) != 1
+        || detail::read_u32(bytes, detail::ktx2_levels_offset) == 0
+        || detail::read_u32(bytes, detail::ktx2_supercompression_offset) != 0) {
       fail_check("KTX2 texture must have an uncompressed 2D level");
     }
-    extent = { .width = detail::read_u32(bytes, detail::k_ktx2_width_offset),
-      .height = detail::read_u32(bytes, detail::k_ktx2_height_offset) };
+    extent = { .width = detail::read_u32(bytes, detail::ktx2_width_offset),
+      .height = detail::read_u32(bytes, detail::ktx2_height_offset) };
     if (format != VK_FORMAT_ASTC_5x5_SRGB_BLOCK) { fail_check("unsupported KTX2 texture format"); }
-    block_extent = detail::k_astc_5x5_block_extent;
-    std::uint64_t const level_offset = detail::read_u64(bytes, detail::k_ktx2_level_index);
-    std::uint64_t const level_size =
-      detail::read_u64(bytes, detail::k_ktx2_level_index + detail::k_ktx2_level_size_offset);
+    block_extent = detail::astc_5x5_block_extent;
+    std::uint64_t const level_offset = detail::read_u64(bytes, detail::ktx2_level_index);
+    std::uint64_t const level_size = detail::read_u64(bytes, detail::ktx2_level_index + detail::ktx2_level_size_offset);
     if (!std::in_range<std::size_t>(level_offset) || !std::in_range<std::size_t>(level_size)) {
       fail_check("KTX2 level exceeds addressable size");
     }
@@ -160,29 +159,29 @@ namespace detail {
   }
   std::size_t const block_count = ((static_cast<std::size_t>(extent.width) + block_extent - 1) / block_extent)
                                   * ((static_cast<std::size_t>(extent.height) + block_extent - 1) / block_extent);
-  if (extent.width == 0 || extent.height == 0 || image_size != block_count * detail::k_astc_block_bytes
+  if (extent.width == 0 || extent.height == 0 || image_size != block_count * detail::astc_block_bytes
       || payload_offset > bytes.size() || image_size > bytes.size() - payload_offset) {
     fail_check("invalid KTX texture payload");
   }
 
   auto staging = sync_wait_value(vma::factory::make_gpu_buffer(allocator,
     vma::gpu_buffer_create_info{
-      .size = image_size,
-      .memory = vma::buffer_memory::host_visible,
+      .size_ = image_size,
+      .memory_ = vma::buffer_memory::host_visible,
     }));
   std::memcpy(staging.mapped().data(), bytes.subspan(payload_offset, image_size).data(), image_size);
   if (auto flushed = staging.flush(); !flushed) { abort_with_error(flushed.error()); }
 
   auto image = sync_wait_value(allocate_image(allocator,
     image_create_info{
-      .extent = { .width = extent.width, .height = extent.height, .depth = 1 },
-      .format = format,
-      .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-      .queue_families = {},
+      .extent_ = { .width = extent.width, .height = extent.height, .depth = 1 },
+      .format_ = format,
+      .usage_ = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+      .queue_families_ = {},
     }));
   auto view = sync_wait_value(vma::factory::make_image_view(ctx, image));
   return ktx_texture{
-    .image = std::move(image), .view = std::move(view), .staging = std::move(staging), .extent = extent
+    .image_ = std::move(image), .view_ = std::move(view), .staging_ = std::move(staging), .extent_ = extent
   };
 }
 
@@ -191,29 +190,29 @@ inline auto record_ktx_texture_upload(context &ctx, VkCommandBuffer cmd, ktx_tex
   auto before = image_barrier(ctx,
     cmd,
     image_barrier_params{
-      .image = texture.image.handle(),
-      .old_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-      .new_layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-      .dst_stage = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-      .dst_access = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+      .image_ = texture.image_.handle(),
+      .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+      .new_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+      .dst_stage_ = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+      .dst_access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT,
     });
   if (!before) { abort_with_error(before.error()); }
   VkBufferImageCopy copy{};
   copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
   copy.imageSubresource.layerCount = 1;
-  copy.imageExtent = { .width = texture.extent.width, .height = texture.extent.height, .depth = 1 };
+  copy.imageExtent = { .width = texture.extent_.width, .height = texture.extent_.height, .depth = 1 };
   vkCmdCopyBufferToImage(
-    cmd, texture.staging.handle(), texture.image.handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    cmd, texture.staging_.handle(), texture.image_.handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
   auto after = image_barrier(ctx,
     cmd,
     image_barrier_params{
-      .image = texture.image.handle(),
-      .old_layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-      .new_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-      .src_stage = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-      .dst_stage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-      .src_access = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-      .dst_access = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+      .image_ = texture.image_.handle(),
+      .old_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+      .new_layout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+      .src_stage_ = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+      .dst_stage_ = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+      .src_access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+      .dst_access_ = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
     });
   if (!after) { abort_with_error(after.error()); }
 }

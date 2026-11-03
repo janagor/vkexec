@@ -1,7 +1,7 @@
 #ifndef VKEXEC_TEST_RECORDING_BUFFER_HPP
 #define VKEXEC_TEST_RECORDING_BUFFER_HPP
-#include <memory>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vkexec/context.hpp>
 #include <vkexec/error.hpp>
@@ -13,10 +13,10 @@ namespace vkexec::test {
 //! Small native fixture shared by recording tests and benchmarks.
 struct recording_buffer
 {
-  VkDevice device{};
-  VkBuffer buffer{};
-  VkDeviceMemory memory{};
-  static constexpr VkDeviceSize k_byte_size = 64;
+  VkDevice device_{};
+  VkBuffer buffer_{};
+  VkDeviceMemory memory_{};
+  static constexpr VkDeviceSize byte_size = 64;
   recording_buffer() = default;
   recording_buffer(recording_buffer const &) = delete;
   auto operator=(recording_buffer const &) -> recording_buffer & = delete;
@@ -24,27 +24,27 @@ struct recording_buffer
   auto operator=(recording_buffer &&) -> recording_buffer & = delete;
   ~recording_buffer()
   {
-    if (buffer != VK_NULL_HANDLE) { vkDestroyBuffer(device, buffer, nullptr); }
-    if (memory != VK_NULL_HANDLE) { vkFreeMemory(device, memory, nullptr); }
+    if (buffer_ != VK_NULL_HANDLE) { vkDestroyBuffer(device_, buffer_, nullptr); }
+    if (memory_ != VK_NULL_HANDLE) { vkFreeMemory(device_, memory_, nullptr); }
   }
   [[nodiscard]] static auto make(context &ctx, VkMemoryPropertyFlags required_memory = 0)
     -> result<std::unique_ptr<recording_buffer>>
   {
     auto resource = std::make_unique<recording_buffer>();
-    resource->device = ctx.device();
+    resource->device_ = ctx.device();
     VkBufferCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    info.size = k_byte_size;
+    info.size = byte_size;
     info.usage = VkBufferUsageFlags{ VK_BUFFER_USAGE_TRANSFER_SRC_BIT }
                  | VkBufferUsageFlags{ VK_BUFFER_USAGE_TRANSFER_DST_BIT }
                  | VkBufferUsageFlags{ VK_BUFFER_USAGE_STORAGE_BUFFER_BIT }
                  | VkBufferUsageFlags{ VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT };
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    if (vkCreateBuffer(ctx.device(), &info, nullptr, &resource->buffer) != VK_SUCCESS) {
+    if (vkCreateBuffer(ctx.device(), &info, nullptr, &resource->buffer_) != VK_SUCCESS) {
       return fail(errc::vulkan, "recording fixture buffer allocation failed");
     }
     VkMemoryRequirements requirements{};
-    vkGetBufferMemoryRequirements(ctx.device(), resource->buffer, &requirements);
+    vkGetBufferMemoryRequirements(ctx.device(), resource->buffer_, &requirements);
     VkPhysicalDeviceMemoryProperties properties{};
     vkGetPhysicalDeviceMemoryProperties(ctx.physical_device(), &properties);
     std::uint32_t memory_index{};
@@ -58,10 +58,10 @@ struct recording_buffer
       allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
       allocation.allocationSize = requirements.size;
       allocation.memoryTypeIndex = index;
-      if (vkAllocateMemory(ctx.device(), &allocation, nullptr, &resource->memory) != VK_SUCCESS) {
+      if (vkAllocateMemory(ctx.device(), &allocation, nullptr, &resource->memory_) != VK_SUCCESS) {
         return fail(errc::vulkan, "recording fixture memory allocation failed");
       }
-      if (vkBindBufferMemory(ctx.device(), resource->buffer, resource->memory, 0) != VK_SUCCESS) {
+      if (vkBindBufferMemory(ctx.device(), resource->buffer_, resource->memory_, 0) != VK_SUCCESS) {
         return fail(errc::vulkan, "recording fixture buffer binding failed");
       }
       return resource;

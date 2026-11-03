@@ -45,9 +45,8 @@ namespace barrier {
     { return detail::make_expr_closure(*this, params); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr buffer_t buffer{};
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
   inline constexpr image_t image{};
 
   //! Transfer writes -> compute shader reads/writes.
@@ -115,15 +114,14 @@ namespace barrier {
     { return std::forward<Sender>(sender) | (*this)(); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr transfer_to_compute_t transfer_to_compute{};
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
   inline constexpr compute_to_compute_t compute_to_compute{};
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
   inline constexpr compute_to_graphics_t compute_to_graphics{};
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
   inline constexpr graphics_to_compute_t graphics_to_compute{};
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
   inline constexpr compute_read_t compute_read{};
 
 }// namespace barrier
@@ -132,16 +130,16 @@ namespace detail {
 
   struct buffer_barrier_record
   {
-    buffer_barrier_params params;
+    buffer_barrier_params params_;
     [[nodiscard]] auto operator()(context &ctx, VkCommandBuffer cmd) const -> status
-    { return vkexec::buffer_barrier(ctx, cmd, params); }
+    { return vkexec::buffer_barrier(ctx, cmd, params_); }
   };
 
   struct image_barrier_record
   {
-    image_barrier_params params;
+    image_barrier_params params_;
     [[nodiscard]] auto operator()(context &ctx, VkCommandBuffer cmd) const -> status
-    { return vkexec::image_barrier(ctx, cmd, params); }
+    { return vkexec::image_barrier(ctx, cmd, params_); }
   };
 
   template<class Env>

@@ -34,60 +34,60 @@ namespace detail {
 
   struct make_compute_pipeline_spirv_factory
   {
-    context *ctx;
-    std::vector<std::uint32_t> spirv;
-    layout_desc desc;
+    context *ctx_;
+    std::vector<std::uint32_t> spirv_;
+    layout_desc desc_;
 
     [[nodiscard]] auto operator()() const -> result<owned::compute_pipeline>;
   };
 
   struct make_compute_pipeline_glsl_factory
   {
-    context *ctx;
-    std::string glsl;
-    layout_desc desc;
-    std::string name;
+    context *ctx_;
+    std::string glsl_;
+    layout_desc desc_;
+    std::string name_;
 
     [[nodiscard]] auto operator()() const -> result<owned::compute_pipeline>;
   };
 
   struct allocate_set_factory
   {
-    owned::compute_pipeline const *pipe;
+    owned::compute_pipeline const *pipe_;
 
     [[nodiscard]] auto operator()() const -> result<VkDescriptorSet>;
   };
 
   struct update_set_factory
   {
-    owned::compute_pipeline const *pipe;
-    VkDescriptorSet set;
-    std::vector<storage_binding> buffers;
+    owned::compute_pipeline const *pipe_;
+    VkDescriptorSet set_;
+    std::vector<storage_binding> buffers_;
 
     [[nodiscard]] auto operator()() const -> status;
   };
 
   struct bind_storage_factory
   {
-    owned::compute_pipeline const *pipe;
-    std::vector<storage_binding> buffers;
+    owned::compute_pipeline const *pipe_;
+    std::vector<storage_binding> buffers_;
 
     [[nodiscard]] auto operator()() const -> result<bound_compute_pipeline>;
   };
 
   struct bind_resources_factory
   {
-    owned::compute_pipeline const *pipe;
-    resource_table resources;
+    owned::compute_pipeline const *pipe_;
+    resource_table resources_;
 
     [[nodiscard]] auto operator()() const -> result<bound_compute_pipeline>;
   };
 
   struct update_resources_factory
   {
-    owned::compute_pipeline const *pipe;
-    VkDescriptorSet set;
-    resource_table resources;
+    owned::compute_pipeline const *pipe_;
+    VkDescriptorSet set_;
+    resource_table resources_;
 
     [[nodiscard]] auto operator()() const -> status;
   };
@@ -109,7 +109,7 @@ namespace factory {
     [[nodiscard]] auto operator()(context &ctx, std::span<std::uint32_t const> spirv, layout_desc const &desc) const
     {
       return make_sender(::vkexec::detail::make_compute_pipeline_spirv_factory{
-        .ctx = &ctx, .spirv = std::vector<std::uint32_t>(spirv.begin(), spirv.end()), .desc = desc });
+        .ctx_ = &ctx, .spirv_ = std::vector<std::uint32_t>(spirv.begin(), spirv.end()), .desc_ = desc });
     }
 
     /**
@@ -126,7 +126,7 @@ namespace factory {
       std::string_view name = "vkexec.comp") const
     {
       return make_sender(::vkexec::detail::make_compute_pipeline_glsl_factory{
-        .ctx = &ctx, .glsl = std::string{ glsl }, .desc = desc, .name = std::string{ name } });
+        .ctx_ = &ctx, .glsl_ = std::string{ glsl }, .desc_ = desc, .name_ = std::string{ name } });
     }
 
     //! Creates a pipeline through an extension-owned descriptor strategy tag.
@@ -145,7 +145,6 @@ namespace factory {
     { return create_compute_pipeline(strategy, ctx, glsl, desc, name); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_compute_pipeline_t make_compute_pipeline{};
 
 }// namespace factory
@@ -210,18 +209,19 @@ namespace owned {
     { return vkexec::groups_for(*resources_, work_count); }
 
     //! Sender that allocates an empty descriptor set from this pipeline's pool.
-    [[nodiscard]] auto allocate_set_sender() const { return make_sender(detail::allocate_set_factory{ .pipe = this }); }
+    [[nodiscard]] auto allocate_set_sender() const
+    { return make_sender(detail::allocate_set_factory{ .pipe_ = this }); }
     //! Sender that writes `buffers` into `set`.
     [[nodiscard]] auto update_set_sender(VkDescriptorSet set, std::span<storage_binding const> buffers) const
     {
       return make_sender(detail::update_set_factory{
-        .pipe = this, .set = set, .buffers = std::vector<storage_binding>(buffers.begin(), buffers.end()) });
+        .pipe_ = this, .set_ = set, .buffers_ = std::vector<storage_binding>(buffers.begin(), buffers.end()) });
     }
     //! Sender that writes a generic resource table into `set`.
     [[nodiscard]] auto update_set_sender(VkDescriptorSet set, resource_table resources) const
     {
       return make_sender(
-        detail::update_resources_factory{ .pipe = this, .set = set, .resources = std::move(resources) });
+        detail::update_resources_factory{ .pipe_ = this, .set_ = set, .resources_ = std::move(resources) });
     }
 
     //! Allocates an empty descriptor set from this pipeline's pool.
@@ -255,13 +255,13 @@ namespace owned {
  */
 struct bound_compute_pipeline
 {
-  owned::compute_pipeline const *pipe{ nullptr };
-  VkDescriptorSet set{ VK_NULL_HANDLE };
-  resource_table resources;
+  owned::compute_pipeline const *pipe_{ nullptr };
+  VkDescriptorSet set_{ VK_NULL_HANDLE };
+  resource_table resources_;
 
   //! Retains the table's resource uses in the resulting compute binding.
   //! Images need an underlying VkImage and subresource range for graph tracking.
-  [[nodiscard]] auto bind() const -> compute_bind { return bind_compute(pipe->resources(), set, resources); }
+  [[nodiscard]] auto bind() const -> compute_bind { return bind_compute(pipe_->resources(), set_, resources_); }
 };
 
 /**
@@ -274,17 +274,17 @@ struct bound_compute_pipeline
   std::span<storage_binding const> buffers)
 {
   return make_sender(detail::bind_storage_factory{
-    .pipe = &pipe, .buffers = std::vector<storage_binding>(buffers.begin(), buffers.end()) });
+    .pipe_ = &pipe, .buffers_ = std::vector<storage_binding>(buffers.begin(), buffers.end()) });
 }
 
 //! Allocates and writes a descriptor set for generic compute resources.
 [[nodiscard]] inline auto bind_resources_sender(owned::compute_pipeline const &pipe, resource_table resources)
-{ return make_sender(detail::bind_resources_factory{ .pipe = &pipe, .resources = std::move(resources) }); }
+{ return make_sender(detail::bind_resources_factory{ .pipe_ = &pipe, .resources_ = std::move(resources) }); }
 
-//! Uploads push constants using `pipe.resources().pipeline_layout`.
+//! Uploads push constants using `pipe.resources().pipeline_layout_`.
 template<typename T>
 auto upload_push_constants(VkCommandBuffer cmd, owned::compute_pipeline const &pipe, T const &params) -> void
-{ upload_push_constants(cmd, pipe.resources().pipeline_layout, params); }
+{ upload_push_constants(cmd, pipe.resources().pipeline_layout_, params); }
 
 }// namespace vkexec
 

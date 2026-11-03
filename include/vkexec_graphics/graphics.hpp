@@ -34,36 +34,36 @@ namespace detail {
 
   struct make_graphics_pipeline_spirv_factory
   {
-    context *ctx{};
-    VkRenderPass render_pass{ VK_NULL_HANDLE };
-    graphics_pipeline_config cfg{};
-    std::vector<std::uint32_t> vertex_spirv;
-    std::vector<std::uint32_t> fragment_spirv;
-    std::vector<storage_binding> buffers;
+    context *ctx_{};
+    VkRenderPass render_pass_{ VK_NULL_HANDLE };
+    graphics_pipeline_config cfg_{};
+    std::vector<std::uint32_t> vertex_spirv_;
+    std::vector<std::uint32_t> fragment_spirv_;
+    std::vector<storage_binding> buffers_;
 
     [[nodiscard]] auto operator()() -> result<owned::graphics_pipeline>;
   };
 
   struct make_graphics_pipeline_glsl_factory
   {
-    context *ctx{};
-    VkRenderPass render_pass{ VK_NULL_HANDLE };
-    graphics_pipeline_config cfg{};
-    std::string vertex_glsl;
-    std::string fragment_glsl;
-    std::vector<storage_binding> buffers;
+    context *ctx_{};
+    VkRenderPass render_pass_{ VK_NULL_HANDLE };
+    graphics_pipeline_config cfg_{};
+    std::string vertex_glsl_;
+    std::string fragment_glsl_;
+    std::vector<storage_binding> buffers_;
 
     [[nodiscard]] auto operator()() -> result<owned::graphics_pipeline>;
   };
 
   struct make_graphics_pipeline_resources_factory
   {
-    context *ctx{};
-    VkRenderPass render_pass{ VK_NULL_HANDLE };
-    graphics_pipeline_config cfg{};
-    std::vector<std::uint32_t> vertex_spirv;
-    std::vector<std::uint32_t> fragment_spirv;
-    resource_table resources;
+    context *ctx_{};
+    VkRenderPass render_pass_{ VK_NULL_HANDLE };
+    graphics_pipeline_config cfg_{};
+    std::vector<std::uint32_t> vertex_spirv_;
+    std::vector<std::uint32_t> fragment_spirv_;
+    resource_table resources_;
 
     [[nodiscard]] auto operator()() -> result<owned::graphics_pipeline>;
   };
@@ -83,12 +83,12 @@ namespace factory {
       std::span<std::uint32_t const> fragment_spirv,
       resource_table resources) const
     {
-      return make_sender(::vkexec::detail::make_graphics_pipeline_resources_factory{ .ctx = &ctx,
-        .render_pass = render_pass,
-        .cfg = cfg,
-        .vertex_spirv = std::vector<std::uint32_t>(vertex_spirv.begin(), vertex_spirv.end()),
-        .fragment_spirv = std::vector<std::uint32_t>(fragment_spirv.begin(), fragment_spirv.end()),
-        .resources = std::move(resources) });
+      return make_sender(::vkexec::detail::make_graphics_pipeline_resources_factory{ .ctx_ = &ctx,
+        .render_pass_ = render_pass,
+        .cfg_ = cfg,
+        .vertex_spirv_ = std::vector<std::uint32_t>(vertex_spirv.begin(), vertex_spirv.end()),
+        .fragment_spirv_ = std::vector<std::uint32_t>(fragment_spirv.begin(), fragment_spirv.end()),
+        .resources_ = std::move(resources) });
     }
 
     /**
@@ -108,12 +108,12 @@ namespace factory {
       std::span<std::uint32_t const> fragment_spirv,
       std::span<storage_binding const> buffers = {}) const
     {
-      return make_sender(::vkexec::detail::make_graphics_pipeline_spirv_factory{ .ctx = &ctx,
-        .render_pass = render_pass,
-        .cfg = cfg,
-        .vertex_spirv = std::vector<std::uint32_t>(vertex_spirv.begin(), vertex_spirv.end()),
-        .fragment_spirv = std::vector<std::uint32_t>(fragment_spirv.begin(), fragment_spirv.end()),
-        .buffers = std::vector<storage_binding>(buffers.begin(), buffers.end()) });
+      return make_sender(::vkexec::detail::make_graphics_pipeline_spirv_factory{ .ctx_ = &ctx,
+        .render_pass_ = render_pass,
+        .cfg_ = cfg,
+        .vertex_spirv_ = std::vector<std::uint32_t>(vertex_spirv.begin(), vertex_spirv.end()),
+        .fragment_spirv_ = std::vector<std::uint32_t>(fragment_spirv.begin(), fragment_spirv.end()),
+        .buffers_ = std::vector<storage_binding>(buffers.begin(), buffers.end()) });
     }
 
     //! Creates a graphics pipeline from SPIR-V with default config.
@@ -132,12 +132,12 @@ namespace factory {
       std::string_view fragment_glsl,
       std::span<storage_binding const> buffers = {}) const
     {
-      return make_sender(::vkexec::detail::make_graphics_pipeline_glsl_factory{ .ctx = &ctx,
-        .render_pass = render_pass,
-        .cfg = cfg,
-        .vertex_glsl = std::string{ vertex_glsl },
-        .fragment_glsl = std::string{ fragment_glsl },
-        .buffers = std::vector<storage_binding>(buffers.begin(), buffers.end()) });
+      return make_sender(::vkexec::detail::make_graphics_pipeline_glsl_factory{ .ctx_ = &ctx,
+        .render_pass_ = render_pass,
+        .cfg_ = cfg,
+        .vertex_glsl_ = std::string{ vertex_glsl },
+        .fragment_glsl_ = std::string{ fragment_glsl },
+        .buffers_ = std::vector<storage_binding>(buffers.begin(), buffers.end()) });
     }
 
     //! Creates a graphics pipeline by compiling GLSL with default config.
@@ -169,7 +169,6 @@ namespace factory {
     { return create_graphics_pipeline(strategy, ctx, vertex_glsl, fragment_glsl, desc, vertex_name, fragment_name); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_graphics_pipeline_t make_graphics_pipeline{};
 
 }// namespace factory
@@ -210,8 +209,8 @@ namespace owned {
       entries.reserve(buffers.size());
       std::ranges::transform(
         buffers, std::back_inserter(entries), [](storage_binding const &buffer) -> resource_binding {
-          return resource_binding{ .slot = buffer.binding,
-            .resource = buffer_resource(buffer.buffer, buffer.byte_size) };
+          return resource_binding{ .slot_ = buffer.binding_,
+            .resource_ = buffer_resource(buffer.buffer_, buffer.byte_size_) };
         });
       return make(ctx, std::move(resources), set, resource_table{ std::move(entries) });
     }
@@ -244,9 +243,9 @@ namespace owned {
     [[nodiscard]] auto resources() const noexcept -> handles::graphics_pipeline const & { return *resources_; }
 
     //! Vulkan pipeline handle.
-    [[nodiscard]] auto pipeline() const noexcept -> VkPipeline { return resources_->pipeline; }
+    [[nodiscard]] auto pipeline() const noexcept -> VkPipeline { return resources_->pipeline_; }
     //! Config used at creation.
-    [[nodiscard]] auto config() const noexcept -> graphics_pipeline_config const & { return resources_->cfg; }
+    [[nodiscard]] auto config() const noexcept -> graphics_pipeline_config const & { return resources_->cfg_; }
 
     //! Builds a `graphics_bind` for recording with the retained descriptor set.
     [[nodiscard]] auto bind() const -> graphics_bind

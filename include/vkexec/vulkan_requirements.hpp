@@ -59,26 +59,26 @@ private:
 struct vulkan_requirements
 {
   //! Required Vulkan API version. Raised to the library minimum if lower.
-  std::uint32_t api_version_major{ 1 };
-  std::uint32_t api_version_minor{ 0 };
+  std::uint32_t api_version_major_{ 1 };
+  std::uint32_t api_version_minor_{ 0 };
 
   //! Extra instance extensions (in addition to library baselines / surface extras).
-  std::vector<char const *> instance_extensions;
+  std::vector<char const *> instance_extensions_;
 
   //! Extra device extensions that must be present (device select fails otherwise).
-  std::vector<char const *> device_extensions;
+  std::vector<char const *> device_extensions_;
 
   //! Device extensions enabled when available (ignored when missing).
-  std::vector<char const *> optional_device_extensions;
+  std::vector<char const *> optional_device_extensions_;
 
   //! Extra required `VkPhysicalDeviceFeatures` bits.
-  VkPhysicalDeviceFeatures features{};
+  VkPhysicalDeviceFeatures features_{};
 
   //! Feature requests that must be supported.
-  std::vector<extension_feature> required_extension_features;
+  std::vector<extension_feature> required_extension_features_;
 
   //! Feature requests enabled when present.
-  std::vector<extension_feature> optional_extension_features;
+  std::vector<extension_feature> optional_extension_features_;
 };
 
 /**
@@ -88,8 +88,8 @@ struct vulkan_requirements
  */
 namespace vulkan_library {
 
-  constexpr std::uint32_t k_min_api_version_major = 1;
-  constexpr std::uint32_t k_min_api_version_minor = 0;
+  constexpr std::uint32_t min_api_version_major = 1;
+  constexpr std::uint32_t min_api_version_minor = 0;
 
   //! Instance extensions always requested for compute-only contexts.
   [[nodiscard]] auto required_instance_extensions() noexcept -> std::span<char const *const>;

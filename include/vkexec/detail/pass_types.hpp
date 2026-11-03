@@ -52,44 +52,44 @@ using queue_affinity = std::optional<queue_ref>;
 //! to `record()` is valid only for that call.
 struct pass_recording_info
 {
-  queue_ref queue{};
-  mutable std::uint64_t submission_id{};
-  mutable std::uint32_t next_region_index{};
+  queue_ref queue_{};
+  mutable std::uint64_t submission_id_{};
+  mutable std::uint32_t next_region_index_{};
 
   [[nodiscard]] auto ensure_submission_id() const noexcept -> std::uint64_t
   {
-    if (submission_id == 0) { submission_id = detail::allocate_submission_id(); }
-    return submission_id;
+    if (submission_id_ == 0) { submission_id_ = detail::allocate_submission_id(); }
+    return submission_id_;
   }
 
-  [[nodiscard]] auto allocate_region_index() const noexcept -> std::uint32_t { return next_region_index++; }
+  [[nodiscard]] auto allocate_region_index() const noexcept -> std::uint32_t { return next_region_index_++; }
 };
 
 //! Synchronization borrowed from a presenter for one graph execution.
 struct graph_presentation_sync
 {
-  semaphore_submit image_available_wait;
-  semaphore_submit render_finished_signal;
-  VkFence fence{ VK_NULL_HANDLE };
+  semaphore_submit image_available_wait_;
+  semaphore_submit render_finished_signal_;
+  VkFence fence_{ VK_NULL_HANDLE };
 };
 
 //! External swapchain boundary attached to a complete pass graph.
 struct graph_presentation
 {
-  queue_ref queue;
-  VkImage image{ VK_NULL_HANDLE };
-  std::function<result<graph_presentation_sync>()> prepare;
-  std::function<status()> present;
-  std::function<status(presentation_abort_state)> abort;
-  graph_presentation_sync sync;
+  queue_ref queue_;
+  VkImage image_{ VK_NULL_HANDLE };
+  std::function<result<graph_presentation_sync>()> prepare_;
+  std::function<status()> present_;
+  std::function<status(presentation_abort_state)> abort_;
+  graph_presentation_sync sync_;
 };
 
 //! Workgroup counts for `vkCmdDispatch` (X/Y/Z).
 struct dispatch
 {
-  std::uint32_t x{ 1 };
-  std::uint32_t y{ 1 };
-  std::uint32_t z{ 1 };
+  std::uint32_t x_{ 1 };
+  std::uint32_t y_{ 1 };
+  std::uint32_t z_{ 1 };
 };
 
 /**
@@ -100,24 +100,24 @@ struct dispatch
  * @pre local_x > 0
  */
 [[nodiscard]] constexpr auto dispatch_groups_for(std::uint32_t work_count, std::uint32_t local_x) noexcept -> dispatch
-{ return dispatch{ .x = (work_count / local_x) + static_cast<std::uint32_t>(work_count % local_x != 0U) }; }
+{ return dispatch{ .x_ = (work_count / local_x) + static_cast<std::uint32_t>(work_count % local_x != 0U) }; }
 
 //! Arguments for `vkCmdDispatchIndirect`.
 struct indirect_dispatch
 {
-  VkBuffer buffer{ VK_NULL_HANDLE };
-  VkDeviceSize offset{ 0 };
+  VkBuffer buffer_{ VK_NULL_HANDLE };
+  VkDeviceSize offset_{ 0 };
 };
 
 //! Pipeline, layout, and optional descriptor set for one compute dispatch.
 struct compute_bind
 {
-  VkPipeline pipeline{ VK_NULL_HANDLE };
-  VkPipelineLayout layout{ VK_NULL_HANDLE };
-  VkDescriptorSet set{ VK_NULL_HANDLE };
-  std::vector<image_use> images;
-  std::vector<buffer_use> buffers;
-  resource_metadata_state metadata{ resource_metadata_state::none };
+  VkPipeline pipeline_{ VK_NULL_HANDLE };
+  VkPipelineLayout layout_{ VK_NULL_HANDLE };
+  VkDescriptorSet set_{ VK_NULL_HANDLE };
+  std::vector<image_use> images_;
+  std::vector<buffer_use> buffers_;
+  resource_metadata_state metadata_{ resource_metadata_state::none };
 
   //! The caller must include every resource the shader may access, including every
   //! potentially indexed bindless entry and device-address target. Keep them alive
@@ -126,9 +126,9 @@ struct compute_bind
     std::vector<buffer_use> declared_buffers) const -> compute_bind
   {
     auto result = *this;
-    result.images = std::move(declared_images);
-    result.buffers = std::move(declared_buffers);
-    result.metadata = resource_metadata_state::complete;
+    result.images_ = std::move(declared_images);
+    result.buffers_ = std::move(declared_buffers);
+    result.metadata_ = resource_metadata_state::complete;
     return result;
   }
 };

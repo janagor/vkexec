@@ -9,7 +9,7 @@
 namespace vkexec::shaders {
 
 //! Vertex shader: hard-coded triangle positions and per-vertex colors.
-constexpr std::string_view k_triangle_vert = R"(
+constexpr std::string_view triangle_vert = R"(
 #version 450
 layout(location = 0) out vec3 vColor;
 void main() {
@@ -21,7 +21,7 @@ void main() {
 )";
 
 //! Fragment shader: outputs interpolated vertex color.
-constexpr std::string_view k_triangle_frag = R"(
+constexpr std::string_view triangle_frag = R"(
 #version 450
 layout(location = 0) in vec3 vColor;
 layout(location = 0) out vec4 outColor;

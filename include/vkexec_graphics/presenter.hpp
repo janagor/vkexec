@@ -24,8 +24,8 @@
 
 namespace vkexec {
 
-constexpr std::uint32_t k_default_presenter_width = 800;
-constexpr std::uint32_t k_default_presenter_height = 600;
+constexpr std::uint32_t default_presenter_width = 800;
+constexpr std::uint32_t default_presenter_height = 600;
 
 //! Creates a Vulkan surface for an already-created instance.
 using surface_factory = std::function<result<VkSurfaceKHR>(VkInstance)>;
@@ -96,34 +96,34 @@ using depth_attachment_factory = graphics::depth_attachment_factory;
  */
 struct frame
 {
-  VkCommandBuffer command_buffer{ VK_NULL_HANDLE };
-  VkFramebuffer framebuffer{ VK_NULL_HANDLE };
-  VkExtent2D extent{};
-  std::uint32_t image_index{ 0 };
+  VkCommandBuffer command_buffer_{ VK_NULL_HANDLE };
+  VkFramebuffer framebuffer_{ VK_NULL_HANDLE };
+  VkExtent2D extent_{};
+  std::uint32_t image_index_{ 0 };
 };
 
 //! Swapchain image acquired for graph-owned command recording.
 struct acquired_frame
 {
-  VkImage image{ VK_NULL_HANDLE };
-  VkImageView image_view{ VK_NULL_HANDLE };
-  VkFramebuffer framebuffer{ VK_NULL_HANDLE };
-  VkExtent2D extent{};
-  std::uint32_t image_index{ 0 };
+  VkImage image_{ VK_NULL_HANDLE };
+  VkImageView image_view_{ VK_NULL_HANDLE };
+  VkFramebuffer framebuffer_{ VK_NULL_HANDLE };
+  VkExtent2D extent_{};
+  std::uint32_t image_index_{ 0 };
 };
 
 //! Additional GPU waits for the graphics submit that presents a frame.
 struct frame_submit_options
 {
-  std::span<semaphore_submit const> waits;
+  std::span<semaphore_submit const> waits_;
 };
 
 //! Presenter-owned binary semaphores and fence for one external graphics submit.
 struct frame_submit_sync
 {
-  semaphore_submit image_available_wait;
-  semaphore_submit render_finished_signal;
-  VkFence fence{ VK_NULL_HANDLE };
+  semaphore_submit image_available_wait_;
+  semaphore_submit render_finished_signal_;
+  VkFence fence_{ VK_NULL_HANDLE };
 };
 
 /**
@@ -134,13 +134,13 @@ struct frame_submit_sync
  */
 struct presenter_config
 {
-  std::uint32_t width{ k_default_presenter_width };
-  std::uint32_t height{ k_default_presenter_height };
-  bool validation_layers{ false };
-  std::vector<char const *> surface_instance_extensions;
-  surface_factory create_surface;
-  depth_attachment_factory create_depth_attachment;
-  vulkan_requirements requirements{};
+  std::uint32_t width_{ default_presenter_width };
+  std::uint32_t height_{ default_presenter_height };
+  bool validation_layers_{ false };
+  std::vector<char const *> surface_instance_extensions_;
+  surface_factory create_surface_;
+  depth_attachment_factory create_depth_attachment_;
+  vulkan_requirements requirements_{};
 };
 
 namespace owned {
@@ -151,14 +151,14 @@ namespace detail {
 
   struct make_presenter_factory
   {
-    presenter_config cfg;
+    presenter_config cfg_;
 
     [[nodiscard]] auto operator()() -> result<owned::presenter>;
   };
 
   struct make_headless_presenter_factory
   {
-    presenter_config cfg;
+    presenter_config cfg_;
 
     [[nodiscard]] auto operator()() -> result<owned::presenter>;
   };
@@ -176,10 +176,9 @@ namespace factory {
      * @param cfg Initial extent, Vulkan options, extensions, and surface factory.
      */
     [[nodiscard]] auto operator()(presenter_config cfg) const
-    { return make_sender(::vkexec::detail::make_presenter_factory{ .cfg = std::move(cfg) }); }
+    { return make_sender(::vkexec::detail::make_presenter_factory{ .cfg_ = std::move(cfg) }); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_presenter_t make_presenter{};
 
   /**
@@ -190,12 +189,11 @@ namespace factory {
   struct make_headless_presenter_t
   {
     [[nodiscard]] auto operator()(presenter_config cfg) const
-    { return make_sender(::vkexec::detail::make_headless_presenter_factory{ .cfg = std::move(cfg) }); }
+    { return make_sender(::vkexec::detail::make_headless_presenter_factory{ .cfg_ = std::move(cfg) }); }
     //! Headless presenter with default config.
     [[nodiscard]] auto operator()() const { return (*this)(presenter_config{}); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_headless_presenter_t make_headless_presenter{};
 
 }// namespace factory
@@ -300,8 +298,8 @@ namespace owned {
 
     struct frame_sync
     {
-      VkSemaphore image_available{ VK_NULL_HANDLE };
-      VkFence in_flight{ VK_NULL_HANDLE };
+      VkSemaphore image_available_{ VK_NULL_HANDLE };
+      VkFence in_flight_{ VK_NULL_HANDLE };
     };
 
     presenter() = default;
@@ -335,7 +333,7 @@ namespace owned {
 
     VkRenderPass render_pass_{ VK_NULL_HANDLE };
 
-    static constexpr int k_frames = 2;
+    static constexpr int frames = 2;
     std::vector<frame_sync> frames_;
     std::vector<VkCommandPool> command_pools_;
     std::vector<VkCommandBuffer> command_buffers_;

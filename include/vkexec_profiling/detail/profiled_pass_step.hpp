@@ -73,26 +73,26 @@ public:
   auto record(context &ctx, VkCommandBuffer cmd, vkexec::detail::pass_cleanup &cleanup, pass_recording_info const &info)
     -> status
   {
-    constexpr std::uint32_t k_queries_per_region = 2;
-    constexpr std::uint32_t k_end_offset = 1;
+    constexpr std::uint32_t queries_per_region = 2;
+    constexpr std::uint32_t end_offset = 1;
     if (ctx.device() != state_->device()) {
       return fail(errc::invalid_argument, "profiler belongs to a different Vulkan device");
     }
-    auto reserved = state_->reserve(info.queue);
+    auto reserved = state_->reserve(info.queue_);
     if (!reserved) { return fail(reserved); }
     allocation_.emplace(std::move(*reserved));
     submission_id_ = info.ensure_submission_id();
     region_index_ = info.allocate_region_index();
-    auto *const pool = allocation_->page->pool;
-    auto const first = allocation_->first_query;
-    vkCmdResetQueryPool(cmd, pool, first, k_queries_per_region);
+    auto *const pool = allocation_->page_->pool_;
+    auto const first = allocation_->first_query_;
+    vkCmdResetQueryPool(cmd, pool, first, queries_per_region);
     vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, pool, first);
     auto recorded = vkexec::detail::record_step(inner_, ctx, cmd, cleanup, info);
     if (!recorded) {
       allocation_.reset();
       return recorded;
     }
-    vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, first + k_end_offset);
+    vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, first + end_offset);
     return {};
   }
 

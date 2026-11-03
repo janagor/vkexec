@@ -44,13 +44,13 @@ namespace vma {
    */
   struct gpu_buffer_create_info
   {
-    VkDeviceSize size{ 0 };
+    VkDeviceSize size_{ 0 };
     //! Extra Vulkan usage bits, e.g. vertex or index-buffer use.
-    VkBufferUsageFlags usage{ 0 };
-    gpu_buffer_memory memory{ gpu_buffer_memory::host_visible };
+    VkBufferUsageFlags usage_{ 0 };
+    gpu_buffer_memory memory_{ gpu_buffer_memory::host_visible };
     //! Requires bufferDeviceAddress enabled on the device.
-    bool shader_device_address{ false };
-    VkDeviceSize alignment{};
+    bool shader_device_address_{ false };
+    VkDeviceSize alignment_{};
   };
 
 }// namespace vma
@@ -63,8 +63,8 @@ namespace detail {
 
   struct make_gpu_buffer_factory
   {
-    vma::allocator *allocator;
-    vma::gpu_buffer_create_info info;
+    vma::allocator *allocator_;
+    vma::gpu_buffer_create_info info_;
 
     [[nodiscard]] auto operator()() const -> result<vma::gpu_buffer>;
   };
@@ -152,20 +152,19 @@ namespace factory {
   struct make_gpu_buffer_t
   {
     [[nodiscard]] auto operator()(allocator &allocator, gpu_buffer_create_info info) const
-    { return make_sender(::vkexec::detail::make_gpu_buffer_factory{ .allocator = &allocator, .info = info }); }
+    { return make_sender(::vkexec::detail::make_gpu_buffer_factory{ .allocator_ = &allocator, .info_ = info }); }
 
     [[nodiscard]] auto operator()(allocator &allocator, VkDeviceSize size, buffer_memory memory) const
-    { return (*this)(allocator, gpu_buffer_create_info{ .size = size, .memory = memory }); }
+    { return (*this)(allocator, gpu_buffer_create_info{ .size_ = size, .memory_ = memory }); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_gpu_buffer_t make_gpu_buffer{};
 }// namespace factory
 
 [[nodiscard]] inline auto tag_invoke(allocate_buffer_t /*tag*/, allocator &alloc, buffer_create_info info)
 {
   gpu_buffer_memory memory{};
-  switch (info.memory) {
+  switch (info.memory_) {
   case memory_domain::host_visible:
     memory = gpu_buffer_memory::host_visible;
     break;
@@ -178,11 +177,11 @@ namespace factory {
   }
   return factory::make_gpu_buffer(alloc,
     gpu_buffer_create_info{
-      .size = info.size,
-      .usage = info.usage,
-      .memory = memory,
-      .shader_device_address = info.shader_device_address,
-      .alignment = info.alignment,
+      .size_ = info.size_,
+      .usage_ = info.usage_,
+      .memory_ = memory,
+      .shader_device_address_ = info.shader_device_address_,
+      .alignment_ = info.alignment_,
     });
 }
 

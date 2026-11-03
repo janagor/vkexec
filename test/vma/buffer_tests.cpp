@@ -16,9 +16,9 @@
 
 namespace {
 
-constexpr std::size_t k_count = 8;
-constexpr float k_fill = 2.5F;
-constexpr std::uint32_t k_int_fill = 7U;
+constexpr std::size_t count = 8;
+constexpr float fill = 2.5F;
+constexpr std::uint32_t int_fill = 7U;
 
 }// namespace
 
@@ -26,12 +26,12 @@ TEST_CASE("factory::make_buffer sender completes with a filled buffer", "[vkexec
 {
   auto ctx = vkexec::test::require_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
-  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, k_count, k_fill));
-  REQUIRE(values.size() == k_count);
+  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, count, fill));
+  REQUIRE(values.size() == count);
   REQUIRE(values.vk_buffer() != VK_NULL_HANDLE);
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-  REQUIRE(values.data()[0] == k_fill);
-  REQUIRE(values.data()[k_count - 1] == k_fill);
+  REQUIRE(values.data()[0] == fill);
+  REQUIRE(values.data()[count - 1] == fill);
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 }
 
@@ -39,27 +39,27 @@ TEST_CASE("factory::make_buffer works for integral element types", "[vkexec][buf
 {
   auto ctx = vkexec::test::require_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
-  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, k_count, k_int_fill));
-  REQUIRE(values.size() == k_count);
+  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, count, int_fill));
+  REQUIRE(values.size() == count);
 }
 
 TEST_CASE("sync_wait_value completes factory::make_buffer", "[vkexec][buffer][gpu]")
 {
   auto ctx = vkexec::test::require_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
-  auto values = vkexec::sync_wait_value(vkexec::factory::make_buffer(allocator, k_count, k_fill));
-  REQUIRE(values.size() == k_count);
+  auto values = vkexec::sync_wait_value(vkexec::factory::make_buffer(allocator, count, fill));
+  REQUIRE(values.size() == count);
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-  REQUIRE(values.data()[0] == k_fill);
+  REQUIRE(values.data()[0] == fill);
 }
 
 TEST_CASE("try_sync_wait_value completes factory::make_buffer", "[vkexec][buffer][gpu]")
 {
   auto ctx = vkexec::test::require_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
-  auto values = vkexec::try_sync_wait_value(vkexec::factory::make_buffer(allocator, k_count, k_fill));
+  auto values = vkexec::try_sync_wait_value(vkexec::factory::make_buffer(allocator, count, fill));
   REQUIRE(values.has_value());
-  REQUIRE(values->size() == k_count);
+  REQUIRE(values->size() == count);
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)

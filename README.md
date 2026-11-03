@@ -13,7 +13,7 @@ A sender scheduled on a vkexec context can compose a compute pass:
 
 ```cpp
 auto graph = stdexec::schedule(ctx->get_scheduler())
-  | vkexec::compute_pass(resources, bound.set, params, work_count);
+  | vkexec::compute_pass(resources, bound.set_, params, work_count);
 auto completion = vkexec::sync_wait(std::move(graph));
 ```
 

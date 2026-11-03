@@ -29,11 +29,11 @@
 
 namespace {
 
-constexpr std::size_t k_count = 8;
-constexpr float k_fill = 1.5F;
-constexpr std::uint32_t k_local_size = 8;
+constexpr std::size_t count = 8;
+constexpr float fill = 1.5F;
+constexpr std::uint32_t local_size = 8;
 
-constexpr std::string_view k_scale_glsl = R"(
+constexpr std::string_view scale_glsl = R"(
 #version 450
 layout(local_size_x = 8) in;
 layout(set = 0, binding = 0) buffer Values { float data[]; } values;
@@ -45,16 +45,16 @@ void main() {
 
 struct scale_params
 {
-  float scale;
+  float scale_;
 };
 
 [[nodiscard]] auto require_tensor_context() -> std::unique_ptr<vkexec::context>
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 2;
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 2;
   vkexec::feat::configure<vkexec::feat::buffer_device_address>(requirements);
-  return vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements = std::move(requirements) }));
+  return vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements_ = std::move(requirements) }));
 }
 
 }// namespace
@@ -63,17 +63,17 @@ TEST_CASE("tensor_pass uploads, dispatches, and downloads tensors", "[vkexec][te
 {
   auto ctx = require_tensor_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
-  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_tensor(allocator, k_count, k_fill));
+  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_tensor(allocator, count, fill));
 
   auto resources_result = vkexec::create(*ctx,
-    k_scale_glsl,
+    scale_glsl,
     vkexec::layout_desc{
-      .binding_kinds = {},
-      .binding_slots = {},
-      .bindings = { vkexec::buffer_access::readwrite },
-      .push_constant_size = sizeof(scale_params),
-      .specialization = {},
-      .local_size = { k_local_size, 1, 1 },
+      .binding_kinds_ = {},
+      .binding_slots_ = {},
+      .bindings_ = { vkexec::buffer_access::readwrite },
+      .push_constant_size_ = sizeof(scale_params),
+      .specialization_ = {},
+      .local_size_ = { local_size, 1, 1 },
     },
     "tensor_pass.comp");
   REQUIRE(resources_result);
@@ -86,18 +86,18 @@ TEST_CASE("tensor_pass uploads, dispatches, and downloads tensors", "[vkexec][te
   REQUIRE(bound_result);
   auto bound = vkexec::expected_take(bound_result);
 
-  scale_params const params{ .scale = 2.0F };
+  scale_params const params{ .scale_ = 2.0F };
   auto const bind =
-    vkexec::bind_compute(resources, bound.set)
+    vkexec::bind_compute(resources, bound.set_)
       .with_resources({}, { vkexec::read_write(values.vk_buffer(), vkexec::buffer_usage::storage_compute) });
   auto completed = vkexec::test::sync_wait_sender(
     stdexec::schedule(ctx->get_scheduler())
-    | vkexec::tensor_pass(bind, params, vkexec::groups_for(resources, static_cast<std::uint32_t>(k_count)), values));
+    | vkexec::tensor_pass(bind, params, vkexec::groups_for(resources, static_cast<std::uint32_t>(count)), values));
   REQUIRE(vkexec::test::sync_wait_completed(completed));
-  REQUIRE(values.span().front() == k_fill * params.scale);
-  REQUIRE(values.span().back() == k_fill * params.scale);
+  REQUIRE(values.span().front() == fill * params.scale_);
+  REQUIRE(values.span().back() == fill * params.scale_);
 
-  vkexec::free_compute_set(*ctx, resources, bound.set);
+  vkexec::free_compute_set(*ctx, resources, bound.set_);
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)

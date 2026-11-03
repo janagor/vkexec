@@ -26,18 +26,18 @@
 
 namespace {
 
-constexpr std::size_t k_count = 8;
-constexpr float k_fill = 1.5F;
-constexpr float k_host_write = 3.25F;
-constexpr std::uint32_t k_binding = 2;
+constexpr std::size_t count = 8;
+constexpr float fill = 1.5F;
+constexpr float host_write = 3.25F;
+constexpr std::uint32_t binding_index = 2;
 
 [[nodiscard]] auto require_tensor_context() -> std::unique_ptr<vkexec::context>
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 2;
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 2;
   vkexec::feat::configure<vkexec::feat::buffer_device_address>(requirements);
-  return vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements = std::move(requirements) }));
+  return vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements_ = std::move(requirements) }));
 }
 
 }// namespace
@@ -46,14 +46,14 @@ TEST_CASE("factory::make_tensor allocates staging-backed storage with a host mir
 {
   auto ctx = require_tensor_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
-  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_tensor(allocator, k_count, k_fill));
-  REQUIRE(values.size() == k_count);
+  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_tensor(allocator, count, fill));
+  REQUIRE(values.size() == count);
   REQUIRE(values.vk_buffer() != VK_NULL_HANDLE);
   REQUIRE(values.staging().handle() != VK_NULL_HANDLE);
   REQUIRE(values.device().handle() == values.vk_buffer());
-  REQUIRE(values.byte_size() == k_count * sizeof(float));
-  REQUIRE(values.span().front() == k_fill);
-  REQUIRE(values.span().back() == k_fill);
+  REQUIRE(values.byte_size() == count * sizeof(float));
+  REQUIRE(values.span().front() == fill);
+  REQUIRE(values.span().back() == fill);
 
   auto const addr = values.device().device_address();
   REQUIRE(addr.has_value());
@@ -75,34 +75,34 @@ TEST_CASE("tensor::storage_binding exposes the device buffer handle", "[vkexec][
 {
   auto ctx = require_tensor_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
-  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_tensor(allocator, k_count, k_fill));
-  vkexec::storage_binding const binding = values.storage_binding(k_binding);
-  REQUIRE(binding.buffer == values.vk_buffer());
-  REQUIRE(binding.byte_size == values.byte_size());
-  REQUIRE(binding.binding == k_binding);
+  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_tensor(allocator, count, fill));
+  vkexec::storage_binding const binding = values.storage_binding(binding_index);
+  REQUIRE(binding.buffer_ == values.vk_buffer());
+  REQUIRE(binding.byte_size_ == values.byte_size());
+  REQUIRE(binding.binding_ == binding_index);
 }
 
 TEST_CASE("tensor upload/download round-trips host mirror through device storage", "[vkexec][tensor][gpu]")
 {
   auto ctx = require_tensor_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
-  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_tensor(allocator, k_count, k_fill));
-  std::ranges::fill(values.span(), k_host_write);
+  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_tensor(allocator, count, fill));
+  std::ranges::fill(values.span(), host_write);
 
   REQUIRE(values.upload(*ctx));
   std::ranges::fill(values.span(), 0.F);
   REQUIRE(values.download(*ctx));
 
-  REQUIRE(values.span().front() == k_host_write);
-  REQUIRE(values.span().back() == k_host_write);
+  REQUIRE(values.span().front() == host_write);
+  REQUIRE(values.span().back() == host_write);
 }
 
 TEST_CASE("sync_to_device/sync_to_host round-trip via pass graph", "[vkexec][tensor][gpu]")
 {
   auto ctx = require_tensor_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
-  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_tensor(allocator, k_count, k_fill));
-  std::ranges::fill(values.span(), k_host_write);
+  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_tensor(allocator, count, fill));
+  std::ranges::fill(values.span(), host_write);
 
   using upload_pred_t = decltype(stdexec::schedule(ctx->get_scheduler()) | stdexec::then([]() noexcept -> void {}));
   using upload_sender_t = decltype(std::declval<upload_pred_t>() | vkexec::sync_to_device(values));
@@ -118,8 +118,8 @@ TEST_CASE("sync_to_device/sync_to_host round-trip via pass graph", "[vkexec][ten
     vkexec::test::sync_wait_sender(stdexec::schedule(ctx->get_scheduler()) | vkexec::sync_to_host(values));
   REQUIRE(vkexec::test::sync_wait_completed(downloaded));
 
-  REQUIRE(values.span().front() == k_host_write);
-  REQUIRE(values.span().back() == k_host_write);
+  REQUIRE(values.span().front() == host_write);
+  REQUIRE(values.span().back() == host_write);
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)

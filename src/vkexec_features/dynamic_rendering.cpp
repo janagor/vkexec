@@ -13,21 +13,21 @@ namespace vkexec::feat {
 
 namespace {
 
-  constexpr promotion k_promotion{
-    .core_major = 1,
-    .core_minor = 3,
-    .khr_extension = VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME,
+  constexpr promotion feature_promotion{
+    .core_major_ = 1,
+    .core_minor_ = 3,
+    .khr_extension_ = VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME,
   };
 
 }// namespace
 
 auto feature_traits<dynamic_rendering>::available(context const &ctx) -> bool
-{ return ctx.capabilities().dynamic_rendering; }
+{ return ctx.capabilities().dynamic_rendering_; }
 
 auto feature_traits<dynamic_rendering>::configure(vulkan_requirements &req) -> void
 {
   // Prefer core 1.3 feature struct; otherwise require the KHR extension + feature.
-  if (api_at_least(req, k_promotion.core_major, k_promotion.core_minor)) {
+  if (api_at_least(req, feature_promotion.core_major_, feature_promotion.core_minor_)) {
     VkPhysicalDeviceDynamicRenderingFeatures features{};
     features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES;
     features.dynamicRendering = VK_TRUE;
@@ -35,7 +35,7 @@ auto feature_traits<dynamic_rendering>::configure(vulkan_requirements &req) -> v
     return;
   }
 
-  req.device_extensions.push_back(k_promotion.khr_extension);
+  req.device_extensions_.push_back(feature_promotion.khr_extension_);
   VkPhysicalDeviceDynamicRenderingFeaturesKHR features_khr{};
   features_khr.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR;
   features_khr.dynamicRendering = VK_TRUE;

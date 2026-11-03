@@ -24,22 +24,22 @@
 #include <string_view>
 
 namespace {
-constexpr std::uint32_t k_particle_count = 8192;
-constexpr std::uint32_t k_window_width = 800;
-constexpr std::uint32_t k_window_height = 600;
-constexpr float k_aspect = static_cast<float>(k_window_height) / static_cast<float>(k_window_width);
-constexpr float k_spawn_radius = 0.25F;
-constexpr float k_two_pi = 6.28318530718F;
-constexpr float k_epsilon = 1.0E-6F;
-constexpr float k_initial_speed = 0.25F;
-constexpr float k_max_delta_seconds = 0.05F;
-constexpr float k_clear_r = 0.02F;
-constexpr float k_clear_g = 0.02F;
-constexpr float k_clear_b = 0.05F;
-constexpr unsigned k_rng_seed = 42;
-constexpr std::uint32_t k_local_size_x = 64;
+constexpr std::uint32_t particle_count = 8192;
+constexpr std::uint32_t window_width = 800;
+constexpr std::uint32_t window_height = 600;
+constexpr float aspect = static_cast<float>(window_height) / static_cast<float>(window_width);
+constexpr float spawn_radius = 0.25F;
+constexpr float two_pi = 6.28318530718F;
+constexpr float epsilon = 1.0E-6F;
+constexpr float initial_speed = 0.25F;
+constexpr float max_delta_seconds = 0.05F;
+constexpr float clear_r = 0.02F;
+constexpr float clear_g = 0.02F;
+constexpr float clear_b = 0.05F;
+constexpr unsigned rng_seed = 42;
+constexpr std::uint32_t local_size_x = 64;
 
-constexpr std::string_view k_particle_update_glsl = R"(
+constexpr std::string_view particle_update_glsl = R"(
 #version 450
 layout(local_size_x = 64) in;
 layout(set = 0, binding = 0) buffer PosX { float data[]; } pos_x;
@@ -66,7 +66,7 @@ void main() {
 }
 )";
 
-constexpr std::string_view k_particle_vert = R"(
+constexpr std::string_view particle_vert = R"(
 #version 450
 layout(set = 0, binding = 0) readonly buffer PosX { float data[]; } pos_x;
 layout(set = 0, binding = 1) readonly buffer PosY { float data[]; } pos_y;
@@ -83,7 +83,7 @@ void main() {
 }
 )";
 
-constexpr std::string_view k_particle_frag = R"(
+constexpr std::string_view particle_frag = R"(
 #version 450
 layout(location = 0) in vec4 vColor;
 layout(location = 0) out vec4 outColor;
@@ -94,7 +94,7 @@ void main() {
 
 struct particle_params
 {
-  float delta_time;
+  float delta_time_;
 };
 }// namespace
 
@@ -102,22 +102,22 @@ struct particle_params
 static auto run() -> int
 {
   auto win = vkexec::examples::glfw_presenter::create(
-    { .width = k_window_width, .height = k_window_height, .title = "vkexec particles", .validation_layers = true });
+    { .width_ = window_width, .height_ = window_height, .title_ = "vkexec particles", .validation_layers_ = true });
   auto &ctx = win.ctx();
   auto allocator = vkexec::examples::make_vma_allocator(ctx);
 
-  auto pos_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
-  auto pos_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
-  auto vel_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
-  auto vel_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
-  auto col_r = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
-  auto col_g = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
-  auto col_b = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
-  auto col_a = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
+  auto pos_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto pos_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto vel_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto vel_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto col_r = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto col_g = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto col_b = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto col_a = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
 
   {
     // NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
-    std::mt19937 rng{ k_rng_seed };
+    std::mt19937 rng{ rng_seed };
     std::uniform_real_distribution<float> dist(0.0F, 1.0F);
     // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     float *const pos_x_host = pos_x.data();
@@ -128,16 +128,16 @@ static auto run() -> int
     float *const col_g_host = col_g.data();
     float *const col_b_host = col_b.data();
     float *const col_a_host = col_a.data();
-    for (std::uint32_t index = 0; index < k_particle_count; ++index) {
-      float const radius = k_spawn_radius * std::sqrt(dist(rng));
-      float const theta = dist(rng) * k_two_pi;
-      float const spawn_x = radius * std::cos(theta) * k_aspect;
+    for (std::uint32_t index = 0; index < particle_count; ++index) {
+      float const radius = spawn_radius * std::sqrt(dist(rng));
+      float const theta = dist(rng) * two_pi;
+      float const spawn_x = radius * std::cos(theta) * aspect;
       float const spawn_y = radius * std::sin(theta);
-      float const length = std::sqrt((spawn_x * spawn_x) + (spawn_y * spawn_y)) + k_epsilon;
+      float const length = std::sqrt((spawn_x * spawn_x) + (spawn_y * spawn_y)) + epsilon;
       pos_x_host[index] = spawn_x;
       pos_y_host[index] = spawn_y;
-      vel_x_host[index] = (spawn_x / length) * k_initial_speed;
-      vel_y_host[index] = (spawn_y / length) * k_initial_speed;
+      vel_x_host[index] = (spawn_x / length) * initial_speed;
+      vel_y_host[index] = (spawn_y / length) * initial_speed;
       col_r_host[index] = dist(rng);
       col_g_host[index] = dist(rng);
       col_b_host[index] = dist(rng);
@@ -148,43 +148,43 @@ static auto run() -> int
 
   using enum vkexec::buffer_access;
   auto compute_pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(ctx,
-    k_particle_update_glsl,
+    particle_update_glsl,
     vkexec::layout_desc{
-      .binding_kinds = {},
-      .binding_slots = {},
-      .bindings = { readwrite, readwrite, readwrite, readwrite },
-      .push_constant_size = sizeof(particle_params),
-      .specialization = {},
-      .local_size = { k_local_size_x, 1, 1 },
+      .binding_kinds_ = {},
+      .binding_slots_ = {},
+      .bindings_ = { readwrite, readwrite, readwrite, readwrite },
+      .push_constant_size_ = sizeof(particle_params),
+      .specialization_ = {},
+      .local_size_ = { local_size_x, 1, 1 },
     },
     "particle_update.comp"));
 
   std::array<vkexec::storage_binding, 4> const compute_buffers{
-    vkexec::storage_binding{ .buffer = pos_x.vk_buffer(), .byte_size = pos_x.size() * sizeof(float), .binding = 0 },
-    vkexec::storage_binding{ .buffer = pos_y.vk_buffer(), .byte_size = pos_y.size() * sizeof(float), .binding = 1 },
-    vkexec::storage_binding{ .buffer = vel_x.vk_buffer(), .byte_size = vel_x.size() * sizeof(float), .binding = 2 },
-    vkexec::storage_binding{ .buffer = vel_y.vk_buffer(), .byte_size = vel_y.size() * sizeof(float), .binding = 3 },
+    vkexec::storage_binding{ .buffer_ = pos_x.vk_buffer(), .byte_size_ = pos_x.size() * sizeof(float), .binding_ = 0 },
+    vkexec::storage_binding{ .buffer_ = pos_y.vk_buffer(), .byte_size_ = pos_y.size() * sizeof(float), .binding_ = 1 },
+    vkexec::storage_binding{ .buffer_ = vel_x.vk_buffer(), .byte_size_ = vel_x.size() * sizeof(float), .binding_ = 2 },
+    vkexec::storage_binding{ .buffer_ = vel_y.vk_buffer(), .byte_size_ = vel_y.size() * sizeof(float), .binding_ = 3 },
   };
   auto compute_bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(compute_pipe, compute_buffers));
 
   vkexec::graphics_pipeline_config graphics_cfg{};
-  graphics_cfg.topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-  graphics_cfg.alpha_blend = true;
-  graphics_cfg.clear_r = k_clear_r;
-  graphics_cfg.clear_g = k_clear_g;
-  graphics_cfg.clear_b = k_clear_b;
+  graphics_cfg.topology_ = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+  graphics_cfg.alpha_blend_ = true;
+  graphics_cfg.clear_r_ = clear_r;
+  graphics_cfg.clear_g_ = clear_g;
+  graphics_cfg.clear_b_ = clear_b;
 
   std::array<vkexec::storage_binding, 6> const draw_buffers{
-    vkexec::storage_binding{ .buffer = pos_x.vk_buffer(), .byte_size = pos_x.size() * sizeof(float), .binding = 0 },
-    vkexec::storage_binding{ .buffer = pos_y.vk_buffer(), .byte_size = pos_y.size() * sizeof(float), .binding = 1 },
-    vkexec::storage_binding{ .buffer = col_r.vk_buffer(), .byte_size = col_r.size() * sizeof(float), .binding = 2 },
-    vkexec::storage_binding{ .buffer = col_g.vk_buffer(), .byte_size = col_g.size() * sizeof(float), .binding = 3 },
-    vkexec::storage_binding{ .buffer = col_b.vk_buffer(), .byte_size = col_b.size() * sizeof(float), .binding = 4 },
-    vkexec::storage_binding{ .buffer = col_a.vk_buffer(), .byte_size = col_a.size() * sizeof(float), .binding = 5 },
+    vkexec::storage_binding{ .buffer_ = pos_x.vk_buffer(), .byte_size_ = pos_x.size() * sizeof(float), .binding_ = 0 },
+    vkexec::storage_binding{ .buffer_ = pos_y.vk_buffer(), .byte_size_ = pos_y.size() * sizeof(float), .binding_ = 1 },
+    vkexec::storage_binding{ .buffer_ = col_r.vk_buffer(), .byte_size_ = col_r.size() * sizeof(float), .binding_ = 2 },
+    vkexec::storage_binding{ .buffer_ = col_g.vk_buffer(), .byte_size_ = col_g.size() * sizeof(float), .binding_ = 3 },
+    vkexec::storage_binding{ .buffer_ = col_b.vk_buffer(), .byte_size_ = col_b.size() * sizeof(float), .binding_ = 4 },
+    vkexec::storage_binding{ .buffer_ = col_a.vk_buffer(), .byte_size_ = col_a.size() * sizeof(float), .binding_ = 5 },
   };
 
   auto gfx = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(
-    ctx, win.render_pass(), graphics_cfg, k_particle_vert, k_particle_frag, draw_buffers));
+    ctx, win.render_pass(), graphics_cfg, particle_vert, particle_frag, draw_buffers));
 
   auto last = std::chrono::steady_clock::now();
   std::cout << "vkexec particles (compute update + point sprites) - close the window to exit\n";
@@ -195,14 +195,14 @@ static auto run() -> int
     auto const now = std::chrono::steady_clock::now();
     float delta_time = std::chrono::duration<float>(now - last).count();
     last = now;
-    delta_time = std::min(delta_time, k_max_delta_seconds);
+    delta_time = std::min(delta_time, max_delta_seconds);
     particle_params const params{ delta_time };
 
     vkexec::examples::sync_wait_graph(
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::compute_pass(compute_bound, params, k_particle_count));
+      stdexec::schedule(ctx.get_scheduler()) | vkexec::compute_pass(compute_bound, params, particle_count));
 
     vkexec::examples::sync_wait_graph(
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::draw(win.target(), gfx, k_particle_count));
+      stdexec::schedule(ctx.get_scheduler()) | vkexec::draw(win.target(), gfx, particle_count));
   }
 
   win.wait_idle();

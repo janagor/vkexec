@@ -12,26 +12,27 @@ namespace vkexec::detail {
 
 struct uint32_specialization
 {
-  std::vector<VkSpecializationMapEntry> entries;
-  VkSpecializationInfo info{};
+  std::vector<VkSpecializationMapEntry> entries_;
+  VkSpecializationInfo info_{};
 
-  [[nodiscard]] auto get() const noexcept -> VkSpecializationInfo const * { return entries.empty() ? nullptr : &info; }
+  [[nodiscard]] auto get() const noexcept -> VkSpecializationInfo const *
+  { return entries_.empty() ? nullptr : &info_; }
 };
 
 [[nodiscard]] inline auto make_uint32_specialization(std::span<std::uint32_t const> values) -> uint32_specialization
 {
   uint32_specialization specialization{};
-  specialization.entries.resize(values.size());
+  specialization.entries_.resize(values.size());
   for (std::size_t index = 0; index < values.size(); ++index) {
-    specialization.entries.at(index).constantID = static_cast<std::uint32_t>(index);
-    specialization.entries.at(index).offset = static_cast<std::uint32_t>(index * sizeof(std::uint32_t));
-    specialization.entries.at(index).size = sizeof(std::uint32_t);
+    specialization.entries_.at(index).constantID = static_cast<std::uint32_t>(index);
+    specialization.entries_.at(index).offset = static_cast<std::uint32_t>(index * sizeof(std::uint32_t));
+    specialization.entries_.at(index).size = sizeof(std::uint32_t);
   }
   if (!values.empty()) {
-    specialization.info.mapEntryCount = static_cast<std::uint32_t>(specialization.entries.size());
-    specialization.info.pMapEntries = specialization.entries.data();
-    specialization.info.dataSize = values.size_bytes();
-    specialization.info.pData = values.data();
+    specialization.info_.mapEntryCount = static_cast<std::uint32_t>(specialization.entries_.size());
+    specialization.info_.pMapEntries = specialization.entries_.data();
+    specialization.info_.dataSize = values.size_bytes();
+    specialization.info_.pData = values.data();
   }
   return specialization;
 }

@@ -17,46 +17,46 @@
 namespace vkexec {
 
 //! One logical storage-buffer slot in a descriptor schema.
-template<std::uint32_t Slot, buffer_access Access = buffer_access::readwrite> struct storage_buffer
+template<std::uint32_t slot_index, buffer_access access_mode = buffer_access::readwrite> struct storage_buffer
 {
-  // NOLINTNEXTLINE(readability-identifier-naming)
-  static constexpr std::uint32_t slot = Slot;
-  // NOLINTNEXTLINE(readability-identifier-naming)
-  static constexpr buffer_access access = Access;
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
+  static constexpr std::uint32_t slot = slot_index;
+
+  static constexpr buffer_access access = access_mode;
+
   static constexpr resource_kind kind = resource_kind::storage_buffer;
 };
 
 //! One logical storage-image slot in a descriptor schema.
-template<std::uint32_t Slot> struct storage_image
+template<std::uint32_t slot_index> struct storage_image
 {
-  // NOLINTNEXTLINE(readability-identifier-naming)
-  static constexpr std::uint32_t slot = Slot;
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
+  static constexpr std::uint32_t slot = slot_index;
+
   static constexpr buffer_access access = buffer_access::readwrite;
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
   static constexpr resource_kind kind = resource_kind::storage_image;
 };
 
 //! One logical sampled-image slot in a descriptor schema.
-template<std::uint32_t Slot> struct sampled_image
+template<std::uint32_t slot_index> struct sampled_image
 {
-  // NOLINTNEXTLINE(readability-identifier-naming)
-  static constexpr std::uint32_t slot = Slot;
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
+  static constexpr std::uint32_t slot = slot_index;
+
   static constexpr buffer_access access = buffer_access::readonly;
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
   static constexpr resource_kind kind = resource_kind::sampled_image;
 };
 
 //! One logical sampler slot; named to avoid colliding with the owning `sampler` type.
-template<std::uint32_t Slot> struct sampler_binding
+template<std::uint32_t slot_index> struct sampler_binding
 {
-  // NOLINTNEXTLINE(readability-identifier-naming)
-  static constexpr std::uint32_t slot = Slot;
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
+  static constexpr std::uint32_t slot = slot_index;
+
   static constexpr buffer_access access = buffer_access::readonly;
-  // NOLINTNEXTLINE(readability-identifier-naming)
+
   static constexpr resource_kind kind = resource_kind::sampler;
 };
 
@@ -71,10 +71,10 @@ namespace detail {
 
   template<class... Entries> consteval auto descriptor_schema_slots_unique() -> bool
   {
-    constexpr std::array<std::uint32_t, sizeof...(Entries)> k_slots{ Entries::slot... };
-    for (std::size_t current = 0; current < k_slots.size(); ++current) {
-      for (std::size_t other = current + 1; other < k_slots.size(); ++other) {
-        if (k_slots.at(current) == k_slots.at(other)) { return false; }
+    constexpr std::array<std::uint32_t, sizeof...(Entries)> slots{ Entries::slot... };
+    for (std::size_t current = 0; current < slots.size(); ++current) {
+      for (std::size_t other = current + 1; other < slots.size(); ++other) {
+        if (slots.at(current) == slots.at(other)) { return false; }
       }
     }
     return true;
@@ -82,9 +82,9 @@ namespace detail {
 
   template<class... Entries> consteval auto descriptor_schema_slots_sorted() -> bool
   {
-    constexpr std::array<std::uint32_t, sizeof...(Entries)> k_slots{ Entries::slot... };
-    for (std::size_t index = 1; index < k_slots.size(); ++index) {
-      if (k_slots.at(index - 1) > k_slots.at(index)) { return false; }
+    constexpr std::array<std::uint32_t, sizeof...(Entries)> slots{ Entries::slot... };
+    for (std::size_t index = 1; index < slots.size(); ++index) {
+      if (slots.at(index - 1) > slots.at(index)) { return false; }
     }
     return true;
   }
@@ -110,7 +110,7 @@ namespace detail {
           "schema resource must be a resource_ref or a compatible owning resource");
       }
     }();
-    result.kind = Entry::kind;
+    result.kind_ = Entry::kind;
     return result;
   }
 
@@ -123,7 +123,6 @@ template<class... Entries> struct descriptor_schema
   static_assert(detail::descriptor_schema_slots_unique<Entries...>(), "descriptor_schema slots must be unique");
   static_assert(detail::descriptor_schema_slots_sorted<Entries...>(), "descriptor_schema slots must be sorted");
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   static constexpr std::size_t binding_count = sizeof...(Entries);
 };
 
@@ -131,14 +130,14 @@ template<class... Entries> struct descriptor_schema
 template<class... Entries>
 [[nodiscard]] auto layout_desc_from_schema(descriptor_schema<Entries...> /*schema*/,
   std::size_t push_constant_size = 0,
-  std::array<std::uint32_t, 3> shader_local_size = k_default_local_size) -> layout_desc
+  std::array<std::uint32_t, 3> shader_local_size = default_local_size) -> layout_desc
 {
-  return layout_desc{ .binding_kinds = { Entries::kind... },
-    .binding_slots = { Entries::slot... },
-    .bindings = { Entries::access... },
-    .push_constant_size = push_constant_size,
-    .specialization = {},
-    .local_size = shader_local_size };
+  return layout_desc{ .binding_kinds_ = { Entries::kind... },
+    .binding_slots_ = { Entries::slot... },
+    .bindings_ = { Entries::access... },
+    .push_constant_size_ = push_constant_size,
+    .specialization_ = {},
+    .local_size_ = shader_local_size };
 }
 
 //! Builds a resource table whose logical slots come from `schema`.
@@ -150,7 +149,7 @@ template<class... Entries, class... Resources>
   std::vector<resource_binding> entries;
   entries.reserve(sizeof...(Entries));
   (entries.push_back(resource_binding{
-     .slot = Entries::slot, .resource = detail::schema_resource<Entries>(std::forward<Resources>(resources)) }),
+     .slot_ = Entries::slot, .resource_ = detail::schema_resource<Entries>(std::forward<Resources>(resources)) }),
     ...);
   return resource_table{ std::move(entries) };
 }

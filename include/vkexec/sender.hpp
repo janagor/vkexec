@@ -33,10 +33,8 @@ concept vkexec_sender_of = stdexec::sender<Sender> && requires {
 
 namespace detail {
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   template<class T> inline constexpr bool is_factory_result_v = false;
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   template<class T> inline constexpr bool is_factory_result_v<result<T>> = true;
 
   template<class T>
@@ -64,13 +62,13 @@ namespace detail {
 
   template<class T> struct factory_completion
   {
-    std::optional<T> value;
-    std::optional<error> failure;
+    std::optional<T> value_;
+    std::optional<error> failure_;
   };
 
   template<> struct factory_completion<void>
   {
-    std::optional<error> failure;
+    std::optional<error> failure_;
   };
 
 #ifdef _MSC_VER
@@ -88,9 +86,9 @@ namespace detail {
 
     factory_completion<value_type> completion{};
     if (!produced) {
-      completion.failure = std::move(produced.error());
+      completion.failure_ = std::move(produced.error());
     } else if constexpr (!std::is_void_v<value_type>) {
-      completion.value.emplace(expected_take(produced));
+      completion.value_.emplace(expected_take(produced));
     }
     return completion;
   }
@@ -100,12 +98,12 @@ namespace detail {
   // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
   auto deliver_factory_completion(Receiver &&receiver, factory_completion<T> &&completion) noexcept -> void
   {
-    if (completion.failure) {
-      stdexec::set_error(std::forward<Receiver>(receiver), std::move(*completion.failure));
+    if (completion.failure_) {
+      stdexec::set_error(std::forward<Receiver>(receiver), std::move(*completion.failure_));
     } else if constexpr (std::is_void_v<T>) {
       stdexec::set_value(std::forward<Receiver>(receiver));
-    } else if (completion.value) {
-      stdexec::set_value(std::forward<Receiver>(receiver), std::move(*completion.value));
+    } else if (completion.value_) {
+      stdexec::set_value(std::forward<Receiver>(receiver), std::move(*completion.value_));
     } else {
       std::terminate();
     }
@@ -139,17 +137,17 @@ template<factory_callable F> struct factory_sender
   using sender_concept = stdexec::sender_t;
   using completion_signatures = traits::completion_signatures;
 
-  VKEXEC_NO_UNIQUE_ADDRESS F factory;
+  VKEXEC_NO_UNIQUE_ADDRESS F factory_;
 
   template<class Receiver> struct op_state
   {
-    VKEXEC_NO_UNIQUE_ADDRESS F factory;
-    Receiver receiver;
+    VKEXEC_NO_UNIQUE_ADDRESS F factory_;
+    Receiver receiver_;
 
     auto start() noexcept -> void
     {
-      if (detail::receiver_stop_requested(receiver)) {
-        stdexec::set_stopped(std::move(receiver));
+      if (detail::receiver_stop_requested(receiver_)) {
+        stdexec::set_stopped(std::move(receiver_));
         return;
       }
 
@@ -157,15 +155,15 @@ template<factory_callable F> struct factory_sender
 #if VKEXEC_HAS_EXCEPTIONS
       try {
 #endif
-        completion.emplace(detail::invoke_factory(factory));
+        completion.emplace(detail::invoke_factory(factory_));
 #if VKEXEC_HAS_EXCEPTIONS
       } catch (...) {
-        stdexec::set_error(std::move(receiver), unexpected_exception_error());
+        stdexec::set_error(std::move(receiver_), unexpected_exception_error());
         return;
       }
 #endif
 
-      detail::deliver_factory_completion(std::move(receiver), std::move(*completion));
+      detail::deliver_factory_completion(std::move(receiver_), std::move(*completion));
     }
   };
 
@@ -173,20 +171,20 @@ template<factory_callable F> struct factory_sender
     requires std::copy_constructible<F>
   [[nodiscard]] auto connect(Receiver receiver) & noexcept(
     std::is_nothrow_copy_constructible_v<F> && std::is_nothrow_move_constructible_v<Receiver>) -> op_state<Receiver>
-  { return op_state<Receiver>{ .factory = factory, .receiver = std::move(receiver) }; }
+  { return op_state<Receiver>{ .factory_ = factory_, .receiver_ = std::move(receiver) }; }
 
   template<class Receiver>
     requires std::move_constructible<F>
   [[nodiscard]] auto connect(Receiver receiver) && noexcept(
     std::is_nothrow_move_constructible_v<F> && std::is_nothrow_move_constructible_v<Receiver>) -> op_state<Receiver>
-  { return op_state<Receiver>{ .factory = std::move(factory), .receiver = std::move(receiver) }; }
+  { return op_state<Receiver>{ .factory_ = std::move(factory_), .receiver_ = std::move(receiver) }; }
 };
 
 //! Builds a `factory_sender` from a callable returning `result<T>` or `status`.
 template<class F>
   requires factory_callable<std::decay_t<F>>
 [[nodiscard]] auto make_sender(F &&factory) -> factory_sender<std::decay_t<F>>
-{ return factory_sender<std::decay_t<F>>{ .factory = std::forward<F>(factory) }; }
+{ return factory_sender<std::decay_t<F>>{ .factory_ = std::forward<F>(factory) }; }
 
 }// namespace vkexec
 

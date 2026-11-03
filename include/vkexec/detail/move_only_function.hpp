@@ -91,9 +91,9 @@ private:
   using relocator_fn = void (*)(void *, void *) noexcept;
   using destructor_fn = void (*)(void *) noexcept;
 
-  static constexpr std::size_t k_buffer_size = 3 * sizeof(void *);
+  static constexpr std::size_t buffer_size = 3 * sizeof(void *);
 
-  alignas(std::max_align_t) std::array<std::byte, k_buffer_size> buffer_{};
+  alignas(std::max_align_t) std::array<std::byte, buffer_size> buffer_{};
   invoker_fn invoker_{ nullptr };
   relocator_fn relocator_{ nullptr };
   destructor_fn destructor_{ nullptr };
@@ -122,7 +122,7 @@ private:
   template<typename F> void init(F &&callable)
   {
     using fn = std::remove_cvref_t<F>;
-    if constexpr (sizeof(fn) <= k_buffer_size && alignof(fn) <= alignof(std::max_align_t)
+    if constexpr (sizeof(fn) <= buffer_size && alignof(fn) <= alignof(std::max_align_t)
                   && std::is_nothrow_move_constructible_v<fn>) {
       new (storage()) fn(std::forward<F>(callable));
       invoker_ = invoke<fn>;
@@ -236,9 +236,9 @@ private:
   using relocator_fn = void (*)(void *, void *) noexcept;
   using destructor_fn = void (*)(void *) noexcept;
 
-  static constexpr std::size_t k_buffer_size = 3 * sizeof(void *);
+  static constexpr std::size_t buffer_size = 3 * sizeof(void *);
 
-  alignas(std::max_align_t) std::array<std::byte, k_buffer_size> buffer_{};
+  alignas(std::max_align_t) std::array<std::byte, buffer_size> buffer_{};
   invoker_fn invoker_{ nullptr };
   relocator_fn relocator_{ nullptr };
   destructor_fn destructor_{ nullptr };
@@ -267,7 +267,7 @@ private:
   template<typename F> void init(F &&callable)
   {
     using fn = std::remove_cvref_t<F>;
-    if constexpr (sizeof(fn) <= k_buffer_size && alignof(fn) <= alignof(std::max_align_t)
+    if constexpr (sizeof(fn) <= buffer_size && alignof(fn) <= alignof(std::max_align_t)
                   && std::is_nothrow_move_constructible_v<fn>) {
       new (storage()) fn(std::forward<F>(callable));
       invoker_ = invoke<fn>;

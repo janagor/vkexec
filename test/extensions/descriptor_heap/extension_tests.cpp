@@ -20,7 +20,7 @@ TEST_CASE("descriptor heap configuration requests untyped shader support", "[vke
   vkexec::vulkan_requirements requirements{};
   vkexec::ext::configure<vkexec::ext::descriptor_heap>(requirements);
   bool found{};
-  for (char const *extension : requirements.optional_device_extensions) {
+  for (char const *extension : requirements.optional_device_extensions_) {
     if (std::string_view{ extension } == VK_KHR_SHADER_UNTYPED_POINTERS_EXTENSION_NAME) { found = true; }
   }
   REQUIRE(found);
@@ -29,11 +29,11 @@ TEST_CASE("descriptor heap configuration requests untyped shader support", "[vke
 TEST_CASE("ext::configure enables descriptor_heap when device supports it", "[vkexec][extension][gpu]")
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 4;
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 4;
   vkexec::ext::configure<vkexec::ext::descriptor_heap>(requirements);
 
-  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements = std::move(requirements) }));
+  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements_ = std::move(requirements) }));
   // configure() requests the extension optionally; skip when the device lacks it.
   if (!vkexec::ext::available<vkexec::ext::descriptor_heap>(*ctx)) {
     ctx.reset();
@@ -46,22 +46,22 @@ TEST_CASE("extension proc tables follow context lifetimes", "[vkexec][extension]
 {
   struct fake_procs
   {
-    int generation{};
+    int generation_{};
   };
 
-  constexpr int k_first_generation = 1;
-  constexpr int k_context_count = 2;
+  constexpr int first_generation = 1;
+  constexpr int context_count = 2;
   int loads{};
-  for (int generation = k_first_generation; generation <= k_context_count; ++generation) {
+  for (int generation = first_generation; generation <= context_count; ++generation) {
     auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context());
     auto load = [&loads, generation](VkDevice /*device*/) -> fake_procs {
       ++loads;
-      return { .generation = generation };
+      return { .generation_ = generation };
     };
     auto const &first = ctx->cached_extension_procs<fake_procs>("test.fake_procs", load);
     auto const &again = ctx->cached_extension_procs<fake_procs>("test.fake_procs", load);
     REQUIRE(&first == &again);
-    REQUIRE(first.generation == generation);
+    REQUIRE(first.generation_ == generation);
     REQUIRE(loads == generation);
   }
 }

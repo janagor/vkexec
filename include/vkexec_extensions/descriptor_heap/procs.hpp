@@ -19,11 +19,11 @@ namespace vkexec {
  */
 struct descriptor_heap_procs
 {
-  PFN_vkWriteResourceDescriptorsEXT write_resource_descriptors{};
-  PFN_vkWriteSamplerDescriptorsEXT write_sampler_descriptors{};
-  PFN_vkCmdBindResourceHeapEXT cmd_bind_resource_heap{};
-  PFN_vkCmdBindSamplerHeapEXT cmd_bind_sampler_heap{};
-  PFN_vkCmdPushDataEXT cmd_push_data{};
+  PFN_vkWriteResourceDescriptorsEXT write_resource_descriptors_{};
+  PFN_vkWriteSamplerDescriptorsEXT write_sampler_descriptors_{};
+  PFN_vkCmdBindResourceHeapEXT cmd_bind_resource_heap_{};
+  PFN_vkCmdBindSamplerHeapEXT cmd_bind_sampler_heap_{};
+  PFN_vkCmdPushDataEXT cmd_push_data_{};
 };
 
 //! Loads descriptor-heap PFNs for `device` (may return null members).

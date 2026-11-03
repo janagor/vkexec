@@ -22,19 +22,19 @@
 
 namespace {
 
-constexpr std::uint32_t k_window_width = 800;
-constexpr std::uint32_t k_window_height = 600;
-constexpr float k_clear_base = 0.35F;
-constexpr float k_clear_amplitude = 0.25F;
-constexpr float k_phase_step = 0.05F;
-constexpr float k_phase_green = 2.094395102F;// 2*pi/3
-constexpr float k_phase_blue = 4.188790205F;// 4*pi/3
+constexpr std::uint32_t window_width = 800;
+constexpr std::uint32_t window_height = 600;
+constexpr float clear_base = 0.35F;
+constexpr float clear_amplitude = 0.25F;
+constexpr float phase_step = 0.05F;
+constexpr float phase_green = 2.094395102F;// 2*pi/3
+constexpr float phase_blue = 4.188790205F;// 4*pi/3
 
 auto make_requirements() -> vkexec::vulkan_requirements
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 3;
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 3;
   vkexec::feat::configure<vkexec::feat::dynamic_rendering>(requirements);
   return requirements;
 }
@@ -45,40 +45,40 @@ auto record_swapchain_clear(vkexec::context &ctx,
   vkexec::frame const &frame,
   float phase) -> vkexec::status
 {
-  if (frame.image_index >= chain.images().size()) {
+  if (frame.image_index_ >= chain.images().size()) {
     return vkexec::fail(vkexec::errc::out_of_range, "swapchain image index out of range");
   }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-  VkImage image = chain.images()[frame.image_index];
+  VkImage image = chain.images()[frame.image_index_];
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-  VkImageView view = chain.image_views()[frame.image_index];
+  VkImageView view = chain.image_views()[frame.image_index_];
 
   VKEXEC_TRY(vkexec::image_barrier(ctx,
     cmd,
     {
-      .image = image,
-      .old_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-      .new_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-      .src_stage = VK_PIPELINE_STAGE_2_NONE,
-      .dst_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-      .src_access = 0,
-      .dst_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+      .image_ = image,
+      .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+      .new_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+      .src_stage_ = VK_PIPELINE_STAGE_2_NONE,
+      .dst_stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+      .src_access_ = 0,
+      .dst_access_ = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
     }));
 
   vkexec::color_attachment color{};
-  color.view = view;
-  color.clear.color = {
-    { k_clear_base + (k_clear_amplitude * std::sin(phase)),
-      k_clear_base + (k_clear_amplitude * std::sin(phase + k_phase_green)),
-      k_clear_base + (k_clear_amplitude * std::sin(phase + k_phase_blue)),
+  color.view_ = view;
+  color.clear_.color = {
+    { clear_base + (clear_amplitude * std::sin(phase)),
+      clear_base + (clear_amplitude * std::sin(phase + phase_green)),
+      clear_base + (clear_amplitude * std::sin(phase + phase_blue)),
       1.0F },
   };
   std::array<vkexec::color_attachment, 1> const colors{ color };
 
   if (auto began = vkexec::cmd_begin_rendering(cmd,
         vkexec::rendering_info{
-          .extent = frame.extent,
-          .color = colors,
+          .extent_ = frame.extent_,
+          .color_ = colors,
         });
     !began) {
     return vkexec::fail(std::move(began.error()));
@@ -88,23 +88,23 @@ auto record_swapchain_clear(vkexec::context &ctx,
   VKEXEC_TRY(vkexec::image_barrier(ctx,
     cmd,
     {
-      .image = image,
-      .old_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-      .new_layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-      .src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-      .dst_stage = VK_PIPELINE_STAGE_2_NONE,
-      .src_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-      .dst_access = 0,
+      .image_ = image,
+      .old_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+      .new_layout_ = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+      .src_stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+      .dst_stage_ = VK_PIPELINE_STAGE_2_NONE,
+      .src_access_ = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+      .dst_access_ = 0,
     }));
   return {};
 }
 
 auto run() -> int
 {
-  auto win = vkexec::examples::glfw_presenter::create({ .width = k_window_width,
-    .height = k_window_height,
-    .title = "vkexec dynamic_rendering",
-    .requirements = make_requirements() });
+  auto win = vkexec::examples::glfw_presenter::create({ .width_ = window_width,
+    .height_ = window_height,
+    .title_ = "vkexec dynamic_rendering",
+    .requirements_ = make_requirements() });
 
   std::cout << "dynamic_rendering: close the window to exit\n";
 
@@ -123,12 +123,12 @@ auto run() -> int
       return 1;
     }
 
-    if (auto recorded = record_swapchain_clear(win.ctx(), *chain, frame.command_buffer, frame, phase); !recorded) {
+    if (auto recorded = record_swapchain_clear(win.ctx(), *chain, frame.command_buffer_, frame, phase); !recorded) {
       vkexec::examples::abort_with_error(recorded.error());
     }
     if (auto fence = win.end_frame(frame); !fence) { vkexec::examples::abort_with_error(fence.error()); }
 
-    phase += k_phase_step;
+    phase += phase_step;
   }
 
   win.wait_idle();

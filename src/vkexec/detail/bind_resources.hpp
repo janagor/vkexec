@@ -12,9 +12,9 @@ namespace vkexec::detail {
 
 template<class Backend> struct bound_release_state
 {
-  context_handle state;
-  handles::compute_pipeline const *pipe{ nullptr };
-  std::optional<typename Backend::bound_type> bound;
+  context_handle state_;
+  handles::compute_pipeline const *pipe_{ nullptr };
+  std::optional<typename Backend::bound_type> bound_;
 
   bound_release_state() = default;
   bound_release_state(bound_release_state const &) = delete;
@@ -24,13 +24,13 @@ template<class Backend> struct bound_release_state
 
   auto release() noexcept -> void
   {
-    if (state && pipe != nullptr && bound.has_value()) {
-      auto facade = context_access::facade(state);
-      Backend::release(facade, *pipe, *bound);
-      bound.reset();
+    if (state_ && pipe_ != nullptr && bound_.has_value()) {
+      auto facade = context_access::facade(state_);
+      Backend::release(facade, *pipe_, *bound_);
+      bound_.reset();
     }
-    state.reset();
-    pipe = nullptr;
+    state_.reset();
+    pipe_ = nullptr;
   }
 
   ~bound_release_state() { release(); }

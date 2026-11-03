@@ -19,16 +19,16 @@
 
 namespace vkexec::detail {
 
-inline constexpr std::uint32_t k_descriptor_sets_per_pool = 64;
+inline constexpr std::uint32_t descriptor_sets_per_pool = 64;
 
 struct descriptor_layout_info
 {
-  std::span<VkDescriptorSetLayoutBinding const> bindings;
-  VkShaderStageFlags push_stages{ 0 };
-  std::uint32_t push_bytes{ 0 };
-  std::uint32_t sets_per_pool{ k_descriptor_sets_per_pool };
-  bool create_set_layout{ true };
-  bool create_pool{ true };
+  std::span<VkDescriptorSetLayoutBinding const> bindings_;
+  VkShaderStageFlags push_stages_{ 0 };
+  std::uint32_t push_bytes_{ 0 };
+  std::uint32_t sets_per_pool_{ descriptor_sets_per_pool };
+  bool create_set_layout_{ true };
+  bool create_pool_{ true };
 };
 
 template<class Backend>
@@ -59,31 +59,31 @@ struct set_descriptor_backend
   [[nodiscard]] static auto
     create_set_and_pipeline_layout(VkDevice device, Resources &resources, descriptor_layout_info const &info) -> status
   {
-    if (info.create_set_layout) {
+    if (info.create_set_layout_) {
       VkDescriptorSetLayoutCreateInfo set_info{};
       set_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-      set_info.bindingCount = static_cast<std::uint32_t>(info.bindings.size());
-      set_info.pBindings = info.bindings.data();
-      if (VkResult const result = vkCreateDescriptorSetLayout(device, &set_info, nullptr, &resources.set_layout);
+      set_info.bindingCount = static_cast<std::uint32_t>(info.bindings_.size());
+      set_info.pBindings = info.bindings_.data();
+      if (VkResult const result = vkCreateDescriptorSetLayout(device, &set_info, nullptr, &resources.set_layout_);
         result != VK_SUCCESS) {
         return fail(result, "vkCreateDescriptorSetLayout failed");
       }
     }
 
     VkPushConstantRange push_range{};
-    push_range.stageFlags = info.push_stages;
-    push_range.size = info.push_bytes;
+    push_range.stageFlags = info.push_stages_;
+    push_range.size = info.push_bytes_;
     VkPipelineLayoutCreateInfo pipeline_info{};
     pipeline_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    if (resources.set_layout != VK_NULL_HANDLE) {
+    if (resources.set_layout_ != VK_NULL_HANDLE) {
       pipeline_info.setLayoutCount = 1;
-      pipeline_info.pSetLayouts = &resources.set_layout;
+      pipeline_info.pSetLayouts = &resources.set_layout_;
     }
-    if (info.push_bytes > 0) {
+    if (info.push_bytes_ > 0) {
       pipeline_info.pushConstantRangeCount = 1;
       pipeline_info.pPushConstantRanges = &push_range;
     }
-    if (VkResult const result = vkCreatePipelineLayout(device, &pipeline_info, nullptr, &resources.pipeline_layout);
+    if (VkResult const result = vkCreatePipelineLayout(device, &pipeline_info, nullptr, &resources.pipeline_layout_);
       result != VK_SUCCESS) {
       return fail(result, "vkCreatePipelineLayout failed");
     }
@@ -94,12 +94,12 @@ struct set_descriptor_backend
   [[nodiscard]] static auto
     create_descriptor_pool(VkDevice device, Resources &resources, descriptor_layout_info const &info) -> status
   {
-    if (!info.create_pool) { return {}; }
+    if (!info.create_pool_) { return {}; }
     std::vector<VkDescriptorPoolSize> pool_sizes;
-    for (VkDescriptorSetLayoutBinding const &binding : info.bindings) {
+    for (VkDescriptorSetLayoutBinding const &binding : info.bindings_) {
       auto const found = std::ranges::find_if(pool_sizes,
         [&binding](VkDescriptorPoolSize const &size) -> bool { return size.type == binding.descriptorType; });
-      std::uint32_t const count = binding.descriptorCount * info.sets_per_pool;
+      std::uint32_t const count = binding.descriptorCount * info.sets_per_pool_;
       if (found == pool_sizes.end()) {
         pool_sizes.push_back(VkDescriptorPoolSize{ .type = binding.descriptorType, .descriptorCount = count });
       } else {
@@ -108,15 +108,15 @@ struct set_descriptor_backend
     }
     if (pool_sizes.empty()) {
       pool_sizes.push_back(
-        VkDescriptorPoolSize{ .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = info.sets_per_pool });
+        VkDescriptorPoolSize{ .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = info.sets_per_pool_ });
     }
     VkDescriptorPoolCreateInfo pool_info{};
     pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pool_info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    pool_info.maxSets = info.sets_per_pool;
+    pool_info.maxSets = info.sets_per_pool_;
     pool_info.poolSizeCount = static_cast<std::uint32_t>(pool_sizes.size());
     pool_info.pPoolSizes = pool_sizes.data();
-    if (VkResult const result = vkCreateDescriptorPool(device, &pool_info, nullptr, &resources.descriptor_pool);
+    if (VkResult const result = vkCreateDescriptorPool(device, &pool_info, nullptr, &resources.descriptor_pool_);
       result != VK_SUCCESS) {
       return fail(result, "vkCreateDescriptorPool failed");
     }
@@ -125,23 +125,25 @@ struct set_descriptor_backend
 
   template<class Resources> static auto destroy_binding_objects(VkDevice device, Resources &resources) -> void
   {
-    if (resources.pipeline_layout != VK_NULL_HANDLE) {
-      vkDestroyPipelineLayout(device, resources.pipeline_layout, nullptr);
+    if (resources.pipeline_layout_ != VK_NULL_HANDLE) {
+      vkDestroyPipelineLayout(device, resources.pipeline_layout_, nullptr);
     }
-    if (resources.descriptor_pool != VK_NULL_HANDLE) {
-      vkDestroyDescriptorPool(device, resources.descriptor_pool, nullptr);
+    if (resources.descriptor_pool_ != VK_NULL_HANDLE) {
+      vkDestroyDescriptorPool(device, resources.descriptor_pool_, nullptr);
     }
-    if (resources.set_layout != VK_NULL_HANDLE) { vkDestroyDescriptorSetLayout(device, resources.set_layout, nullptr); }
-    resources.pipeline_layout = VK_NULL_HANDLE;
-    resources.descriptor_pool = VK_NULL_HANDLE;
-    resources.set_layout = VK_NULL_HANDLE;
+    if (resources.set_layout_ != VK_NULL_HANDLE) {
+      vkDestroyDescriptorSetLayout(device, resources.set_layout_, nullptr);
+    }
+    resources.pipeline_layout_ = VK_NULL_HANDLE;
+    resources.descriptor_pool_ = VK_NULL_HANDLE;
+    resources.set_layout_ = VK_NULL_HANDLE;
   }
 
   template<class Bind>
   static auto bind_resources(VkCommandBuffer cmd, VkPipelineBindPoint bind_point, Bind const &bind) -> void
   {
-    if (bind.set != VK_NULL_HANDLE) {
-      vkCmdBindDescriptorSets(cmd, bind_point, bind.layout, 0, 1, &bind.set, 0, nullptr);
+    if (bind.set_ != VK_NULL_HANDLE) {
+      vkCmdBindDescriptorSets(cmd, bind_point, bind.layout_, 0, 1, &bind.set_, 0, nullptr);
     }
   }
 
@@ -152,12 +154,12 @@ struct set_descriptor_backend
     Bind const &bind,
     std::span<std::byte const> bytes) -> status
   {
-    if (bind.layout != VK_NULL_HANDLE && !bytes.empty()) {
+    if (bind.layout_ != VK_NULL_HANDLE && !bytes.empty()) {
       VkShaderStageFlags const stages = bind_point == VK_PIPELINE_BIND_POINT_COMPUTE
                                           ? static_cast<VkShaderStageFlags>(VK_SHADER_STAGE_COMPUTE_BIT)
                                           : static_cast<VkShaderStageFlags>(VK_SHADER_STAGE_VERTEX_BIT)
                                               | static_cast<VkShaderStageFlags>(VK_SHADER_STAGE_FRAGMENT_BIT);
-      vkCmdPushConstants(cmd, bind.layout, stages, 0, static_cast<std::uint32_t>(bytes.size()), bytes.data());
+      vkCmdPushConstants(cmd, bind.layout_, stages, 0, static_cast<std::uint32_t>(bytes.size()), bytes.data());
     }
     return {};
   }
@@ -166,7 +168,7 @@ struct set_descriptor_backend
     lower(context &ctx, handles::compute_pipeline const &pipe, resource_table const &table, lower_env const & /*env*/)
       -> result<bound_type>
   {
-    if (table.size() != pipe.binding_count) {
+    if (table.size() != pipe.binding_count_) {
       return fail(errc::invalid_argument, "resource_table size must match pipeline binding count");
     }
     auto allocated = allocate_compute_set(ctx, pipe);

@@ -23,9 +23,9 @@ namespace vkexec {
 enum class buffer_access : std::uint8_t { readonly, writeonly, readwrite };
 
 //! Default local size X for compute shaders when not specialized.
-inline constexpr std::uint32_t k_default_local_size_x = 64;
+inline constexpr std::uint32_t default_local_size_x = 64;
 //! Default local size XYZ for compute shaders.
-inline constexpr std::array<std::uint32_t, 3> k_default_local_size{ k_default_local_size_x, 1, 1 };
+inline constexpr std::array<std::uint32_t, 3> default_local_size{ default_local_size_x, 1, 1 };
 
 /**
  * One storage-buffer binding for descriptor updates.
@@ -35,9 +35,9 @@ inline constexpr std::array<std::uint32_t, 3> k_default_local_size{ k_default_lo
  */
 struct storage_binding
 {
-  VkBuffer buffer{ VK_NULL_HANDLE };
-  VkDeviceSize byte_size{ 0 };
-  std::uint32_t binding{ 0 };
+  VkBuffer buffer_{ VK_NULL_HANDLE };
+  VkDeviceSize byte_size_{ 0 };
+  std::uint32_t binding_{ 0 };
 };
 
 /**
@@ -57,14 +57,14 @@ auto write_storage_descriptors(VkDevice device, VkDescriptorSet set, std::span<s
 struct layout_desc
 {
   //! Optional descriptor resource kind for each entry in `bindings`.
-  std::vector<resource_kind> binding_kinds;
+  std::vector<resource_kind> binding_kinds_;
   //! Optional explicit descriptor binding index for each entry in `bindings`.
-  std::vector<std::uint32_t> binding_slots;
+  std::vector<std::uint32_t> binding_slots_;
   //! Binding index is the position in this list (0, 1, ...).
-  std::vector<buffer_access> bindings;
-  std::size_t push_constant_size{ 0 };
-  std::vector<std::uint32_t> specialization;
-  std::array<std::uint32_t, 3> local_size{ k_default_local_size };
+  std::vector<buffer_access> bindings_;
+  std::size_t push_constant_size_{ 0 };
+  std::vector<std::uint32_t> specialization_;
+  std::array<std::uint32_t, 3> local_size_{ default_local_size };
 };
 
 static_assert(std::is_nothrow_move_constructible_v<layout_desc>);
@@ -89,18 +89,18 @@ namespace handles {
    */
   struct compute_pipeline
   {
-    VkShaderModule shader{ VK_NULL_HANDLE };
-    VkDescriptorSetLayout set_layout{ VK_NULL_HANDLE };
-    VkPipelineLayout pipeline_layout{ VK_NULL_HANDLE };
-    VkPipeline pipeline{ VK_NULL_HANDLE };
-    VkDescriptorPool descriptor_pool{ VK_NULL_HANDLE };
-    std::uint32_t binding_count{ 0 };
-    bool opaque_descriptors{ false };
-    std::size_t push_bytes{ 0 };
-    std::array<std::uint32_t, 3> local_size{ k_default_local_size };
-    std::vector<buffer_access> binding_accesses;
-    std::vector<std::uint32_t> binding_slots;
-    std::vector<resource_kind> binding_kinds;
+    VkShaderModule shader_{ VK_NULL_HANDLE };
+    VkDescriptorSetLayout set_layout_{ VK_NULL_HANDLE };
+    VkPipelineLayout pipeline_layout_{ VK_NULL_HANDLE };
+    VkPipeline pipeline_{ VK_NULL_HANDLE };
+    VkDescriptorPool descriptor_pool_{ VK_NULL_HANDLE };
+    std::uint32_t binding_count_{ 0 };
+    bool opaque_descriptors_{ false };
+    std::size_t push_bytes_{ 0 };
+    std::array<std::uint32_t, 3> local_size_{ default_local_size };
+    std::vector<buffer_access> binding_accesses_;
+    std::vector<std::uint32_t> binding_slots_;
+    std::vector<resource_kind> binding_kinds_;
   };
 
 }// namespace handles
@@ -134,11 +134,11 @@ auto destroy(context const &ctx, handles::compute_pipeline &resources) noexcept 
  */
 struct bound_compute
 {
-  handles::compute_pipeline const *pipe{ nullptr };
-  VkDescriptorSet set{ VK_NULL_HANDLE };
+  handles::compute_pipeline const *pipe_{ nullptr };
+  VkDescriptorSet set_{ VK_NULL_HANDLE };
 };
 
-//! Allocates an empty descriptor set from `pipe.descriptor_pool`.
+//! Allocates an empty descriptor set from `pipe.descriptor_pool_`.
 //!
 //! Return the set with `free_compute_set` when finished, or free all sets by
 //! destroying the pool via `destroy`.
@@ -150,7 +150,7 @@ struct bound_compute
  *
  * @param buffers Must use `storage_binding::binding` indices matching the layout.
  *
- * The returned set is loaned from `pipe.descriptor_pool`. Call `free_compute_set`
+ * The returned set is loaned from `pipe.descriptor_pool_`. Call `free_compute_set`
  * after GPU work that uses it has finished if you will allocate again; otherwise
  * destroy the resources when done.
  */
@@ -159,7 +159,7 @@ struct bound_compute
   std::span<storage_binding const> buffers) -> result<bound_compute>;
 
 /**
- * Returns `set` to `pipe.descriptor_pool`.
+ * Returns `set` to `pipe.descriptor_pool_`.
  *
  * No-op when `set` or the pool is null. Safe to call after the GPU has finished
  * using the set; do not free a set still referenced by in-flight command buffers.

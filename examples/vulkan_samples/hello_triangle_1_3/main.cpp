@@ -15,9 +15,9 @@
 #include "vkexec/context.hpp"
 
 namespace {
-constexpr std::uint32_t k_window_width = 800;
-constexpr std::uint32_t k_window_height = 600;
-constexpr std::uint32_t k_triangle_vertices = 3;
+constexpr std::uint32_t window_width = 800;
+constexpr std::uint32_t window_height = 600;
+constexpr std::uint32_t triangle_vertices = 3;
 
 // NOLINTNEXTLINE(bugprone-exception-escape)
 auto run(int argc, char const *const *argv) -> int
@@ -25,11 +25,11 @@ auto run(int argc, char const *const *argv) -> int
   auto frames = vkexec::examples::smoke_frames::parse(argc, argv);
   vkexec::examples::smoke_frames::reject_other_arguments(argc, argv);
   auto win = vkexec::examples::glfw_presenter::create({
-    .width = k_window_width,
-    .height = k_window_height,
-    .title = "vkexec Vulkan Samples: Hello Triangle",
-    .validation_layers = true,
-    .requirements = vkexec::examples::vulkan_sample_requirements(),
+    .width_ = window_width,
+    .height_ = window_height,
+    .title_ = "vkexec Vulkan Samples: Hello Triangle",
+    .validation_layers_ = true,
+    .requirements_ = vkexec::examples::vulkan_sample_requirements(),
   });
 
   std::filesystem::path const shader_dir{ VKEXEC_SAMPLE_SHADER_DIR };
@@ -42,7 +42,7 @@ auto run(int argc, char const *const *argv) -> int
   while (!win.should_close() && frames.should_continue()) {
     win.poll_events();
     vkexec::examples::sync_wait_graph(
-      stdexec::schedule(win.ctx().get_scheduler()) | vkexec::draw(win.target(), pipeline, k_triangle_vertices));
+      stdexec::schedule(win.ctx().get_scheduler()) | vkexec::draw(win.target(), pipeline, triangle_vertices));
     frames.schedule();
   }
   win.wait_idle();

@@ -89,17 +89,17 @@ TEST_CASE("synchronization backend follows enabled capability", "[vkexec][sync]"
   using vkexec::detail::synchronization_backend;
   vkexec::device_capabilities caps{};
   REQUIRE(select_synchronization_backend(caps) == synchronization_backend::legacy);
-  caps.synchronization2 = true;
+  caps.synchronization2_ = true;
   REQUIRE(select_synchronization_backend(caps) == synchronization_backend::synchronization2_khr);
-  caps.api_version = VK_API_VERSION_1_3;
+  caps.api_version_ = VK_API_VERSION_1_3;
   REQUIRE(select_synchronization_backend(caps) == synchronization_backend::synchronization2_core);
-  caps.synchronization2 = false;
+  caps.synchronization2_ = false;
   REQUIRE(select_synchronization_backend(caps) == synchronization_backend::legacy);
 }
 
 TEST_CASE("submission stages preserve synchronization2 semantics", "[vkexec][sync]")
 {
-  REQUIRE(vkexec::semaphore_submit{}.stage == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+  REQUIRE(vkexec::semaphore_submit{}.stage_ == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
   REQUIRE(vkexec::detail::legacy_wait_stage(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT).value()
           == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
   REQUIRE(vkexec::detail::legacy_wait_stage(VK_PIPELINE_STAGE_2_COPY_BIT).value() == VK_PIPELINE_STAGE_TRANSFER_BIT);
@@ -114,49 +114,49 @@ TEST_CASE("legacy submission attaches timeline values only when supported", "[vk
 {
   std::array<VkCommandBuffer, 1> const commands{ VK_NULL_HANDLE };
   std::array<vkexec::semaphore_submit, 1> const waits{ vkexec::semaphore_submit{
-    .value = 0, .stage = VK_PIPELINE_STAGE_2_COPY_BIT } };
-  vkexec::queue_submit const request{ .command_buffers = commands, .waits = waits };
+    .value_ = 0, .stage_ = VK_PIPELINE_STAGE_2_COPY_BIT } };
+  vkexec::queue_submit const request{ .command_buffers_ = commands, .waits_ = waits };
 
   auto binary_only = vkexec::detail::lower_legacy_submit(request, false);
   REQUIRE(binary_only);
   auto const binary_view = binary_only->make_submit_info(request);
-  REQUIRE(binary_view.submit.pNext == nullptr);
-  REQUIRE(binary_only->wait_stages.at(0) == VK_PIPELINE_STAGE_TRANSFER_BIT);
-  REQUIRE(binary_view.submit.pWaitDstStageMask == binary_only->wait_stages.data());
-  REQUIRE(binary_view.submit.pWaitSemaphores != nullptr);
+  REQUIRE(binary_view.submit_.pNext == nullptr);
+  REQUIRE(binary_only->wait_stages_.at(0) == VK_PIPELINE_STAGE_TRANSFER_BIT);
+  REQUIRE(binary_view.submit_.pWaitDstStageMask == binary_only->wait_stages_.data());
+  REQUIRE(binary_view.submit_.pWaitSemaphores != nullptr);
 
   auto timeline_enabled = vkexec::detail::lower_legacy_submit(request, true);
   REQUIRE(timeline_enabled);
   auto const view = timeline_enabled->make_submit_info(request);
-  REQUIRE(view.submit.pNext == &view.timeline);
-  REQUIRE(view.timeline.waitSemaphoreValueCount == 1);
-  REQUIRE(timeline_enabled->wait_values.at(0) == 0);
-  REQUIRE(view.timeline.pWaitSemaphoreValues == timeline_enabled->wait_values.data());
-  REQUIRE(view.timeline.signalSemaphoreValueCount == 0);
-  REQUIRE(view.timeline.pSignalSemaphoreValues == nullptr);
+  REQUIRE(view.submit_.pNext == &view.timeline_);
+  REQUIRE(view.timeline_.waitSemaphoreValueCount == 1);
+  REQUIRE(timeline_enabled->wait_values_.at(0) == 0);
+  REQUIRE(view.timeline_.pWaitSemaphoreValues == timeline_enabled->wait_values_.data());
+  REQUIRE(view.timeline_.signalSemaphoreValueCount == 0);
+  REQUIRE(view.timeline_.pSignalSemaphoreValues == nullptr);
 }
 
 TEST_CASE("synchronization2 submission lowering preserves stages and values", "[vkexec][sync]")
 {
   std::array<VkCommandBuffer, 1> const commands{ VK_NULL_HANDLE };
   std::array<vkexec::semaphore_submit, 1> const waits{ vkexec::semaphore_submit{
-    .value = 17, .stage = VK_PIPELINE_STAGE_2_COPY_BIT } };
+    .value_ = 17, .stage_ = VK_PIPELINE_STAGE_2_COPY_BIT } };
   std::array<vkexec::semaphore_submit, 1> const signals{ vkexec::semaphore_submit{
-    .value = 23, .stage = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT } };
-  vkexec::queue_submit const request{ .command_buffers = commands, .waits = waits, .signals = signals };
+    .value_ = 23, .stage_ = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT } };
+  vkexec::queue_submit const request{ .command_buffers_ = commands, .waits_ = waits, .signals_ = signals };
 
   auto const lowered = vkexec::detail::lower_synchronization2_submit(request);
-  REQUIRE(lowered.commands.size() == 1);
-  REQUIRE(lowered.commands.at(0).deviceMask == 1);
-  REQUIRE(lowered.waits.at(0).stageMask == VK_PIPELINE_STAGE_2_COPY_BIT);
-  REQUIRE(lowered.waits.at(0).value == 17);
-  REQUIRE(lowered.signals.at(0).stageMask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-  REQUIRE(lowered.signals.at(0).value == 23);
+  REQUIRE(lowered.commands_.size() == 1);
+  REQUIRE(lowered.commands_.at(0).deviceMask == 1);
+  REQUIRE(lowered.waits_.at(0).stageMask == VK_PIPELINE_STAGE_2_COPY_BIT);
+  REQUIRE(lowered.waits_.at(0).value == 17);
+  REQUIRE(lowered.signals_.at(0).stageMask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+  REQUIRE(lowered.signals_.at(0).value == 23);
   auto const submission = lowered.submit_info();
   REQUIRE(submission.commandBufferInfoCount == 1);
-  REQUIRE(submission.pCommandBufferInfos == lowered.commands.data());
-  REQUIRE(submission.pWaitSemaphoreInfos == lowered.waits.data());
-  REQUIRE(submission.pSignalSemaphoreInfos == lowered.signals.data());
+  REQUIRE(submission.pCommandBufferInfos == lowered.commands_.data());
+  REQUIRE(submission.pWaitSemaphoreInfos == lowered.waits_.data());
+  REQUIRE(submission.pSignalSemaphoreInfos == lowered.signals_.data());
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)

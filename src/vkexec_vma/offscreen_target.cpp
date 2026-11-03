@@ -36,19 +36,19 @@ struct offscreen_target::state
   auto operator=(state const &) -> state & = delete;
   state(state &&) = delete;
   auto operator=(state &&) -> state & = delete;
-  context *ctx{ nullptr };
-  VkExtent2D extent{};
-  std::vector<image> colors;
-  std::vector<owned::image_view> color_views;
-  std::optional<image> depth;
-  std::optional<owned::image_view> depth_view;
-  VkRenderPass pass{ VK_NULL_HANDLE };
-  VkFramebuffer framebuffer{ VK_NULL_HANDLE };
+  context *ctx_{ nullptr };
+  VkExtent2D extent_{};
+  std::vector<image> colors_;
+  std::vector<owned::image_view> color_views_;
+  std::optional<image> depth_;
+  std::optional<owned::image_view> depth_view_;
+  VkRenderPass pass_{ VK_NULL_HANDLE };
+  VkFramebuffer framebuffer_{ VK_NULL_HANDLE };
 
   ~state()
   {
-    if (framebuffer != VK_NULL_HANDLE) { vkDestroyFramebuffer(ctx->device(), framebuffer, nullptr); }
-    if (pass != VK_NULL_HANDLE) { vkDestroyRenderPass(ctx->device(), pass, nullptr); }
+    if (framebuffer_ != VK_NULL_HANDLE) { vkDestroyFramebuffer(ctx_->device(), framebuffer_, nullptr); }
+    if (pass_ != VK_NULL_HANDLE) { vkDestroyRenderPass(ctx_->device(), pass_, nullptr); }
   }
 };
 
@@ -60,33 +60,33 @@ offscreen_target::~offscreen_target() = default;
 auto offscreen_target::create(context &ctx, allocator &alloc, offscreen_target_config const &config)
   -> result<offscreen_target>
 {
-  if (config.extent.width == 0 || config.extent.height == 0
-      || (config.color_formats.empty() && config.depth_format == VK_FORMAT_UNDEFINED)) {
+  if (config.extent_.width == 0 || config.extent_.height == 0
+      || (config.color_formats_.empty() && config.depth_format_ == VK_FORMAT_UNDEFINED)) {
     return fail(errc::invalid_argument, "offscreen target needs an extent and attachment format");
   }
   auto target = std::make_unique<state>();
-  target->ctx = &ctx;
-  target->extent = config.extent;
+  target->ctx_ = &ctx;
+  target->extent_ = config.extent_;
   std::vector<VkAttachmentDescription> attachments;
   std::vector<VkAttachmentReference> color_refs;
   std::vector<VkImageView> framebuffer_views;
-  attachments.reserve(config.color_formats.size() + 1);
-  color_refs.reserve(config.color_formats.size());
-  framebuffer_views.reserve(config.color_formats.size() + 1);
+  attachments.reserve(config.color_formats_.size() + 1);
+  color_refs.reserve(config.color_formats_.size());
+  framebuffer_views.reserve(config.color_formats_.size() + 1);
 
-  for (VkFormat const format : config.color_formats) {
+  for (VkFormat const format : config.color_formats_) {
     auto allocated = try_sync_wait_value(allocate_image(alloc,
       ::vkexec::image_create_info{
-        .extent = VkExtent3D{ .width = config.extent.width, .height = config.extent.height, .depth = 1 },
-        .format = format,
-        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-        .queue_families = {} }));
+        .extent_ = VkExtent3D{ .width = config.extent_.width, .height = config.extent_.height, .depth = 1 },
+        .format_ = format,
+        .usage_ = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+        .queue_families_ = {} }));
     if (!allocated) { return fail(allocated); }
-    target->colors.push_back(std::move(*allocated));
-    auto view = try_sync_wait_value(factory::make_image_view(ctx, target->colors.back()));
+    target->colors_.push_back(std::move(*allocated));
+    auto view = try_sync_wait_value(factory::make_image_view(ctx, target->colors_.back()));
     if (!view) { return fail(view); }
-    target->color_views.push_back(std::move(*view));
-    framebuffer_views.push_back(target->color_views.back().handle());
+    target->color_views_.push_back(std::move(*view));
+    framebuffer_views.push_back(target->color_views_.back().handle());
     color_refs.push_back(VkAttachmentReference{
       .attachment = static_cast<std::uint32_t>(color_refs.size()),
       .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -105,30 +105,30 @@ auto offscreen_target::create(context &ctx, allocator &alloc, offscreen_target_c
   }
 
   VkAttachmentReference depth_ref{};
-  if (config.depth_format != VK_FORMAT_UNDEFINED) {
+  if (config.depth_format_ != VK_FORMAT_UNDEFINED) {
     auto allocated = try_sync_wait_value(allocate_image(alloc,
       ::vkexec::image_create_info{
-        .extent = VkExtent3D{ .width = config.extent.width, .height = config.extent.height, .depth = 1 },
-        .format = config.depth_format,
-        .usage = static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)
-                 | (config.sample_depth ? static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_SAMPLED_BIT) : 0U),
-        .queue_families = {} }));
+        .extent_ = VkExtent3D{ .width = config.extent_.width, .height = config.extent_.height, .depth = 1 },
+        .format_ = config.depth_format_,
+        .usage_ = static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)
+                  | (config.sample_depth_ ? static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_SAMPLED_BIT) : 0U),
+        .queue_families_ = {} }));
     if (!allocated) { return fail(allocated); }
-    target->depth.emplace(std::move(*allocated));
-    auto view = try_sync_wait_value(factory::make_image_view(ctx, *target->depth));
+    target->depth_.emplace(std::move(*allocated));
+    auto view = try_sync_wait_value(factory::make_image_view(ctx, *target->depth_));
     if (!view) { return fail(view); }
-    target->depth_view.emplace(std::move(*view));
-    framebuffer_views.push_back(target->depth_view->handle());
+    target->depth_view_.emplace(std::move(*view));
+    framebuffer_views.push_back(target->depth_view_->handle());
     depth_ref = VkAttachmentReference{
       .attachment = static_cast<std::uint32_t>(attachments.size()),
       .layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
     };
     // NOLINTNEXTLINE(bugprone-invalid-enum-default-initialization)
     VkAttachmentDescription attachment{};
-    attachment.format = config.depth_format;
+    attachment.format = config.depth_format_;
     attachment.samples = VK_SAMPLE_COUNT_1_BIT;
     attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    attachment.storeOp = config.sample_depth ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachment.storeOp = config.sample_depth_ ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     attachment.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
@@ -140,47 +140,47 @@ auto offscreen_target::create(context &ctx, allocator &alloc, offscreen_target_c
   subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
   subpass.colorAttachmentCount = static_cast<std::uint32_t>(color_refs.size());
   subpass.pColorAttachments = color_refs.data();
-  subpass.pDepthStencilAttachment = target->depth.has_value() ? &depth_ref : nullptr;
+  subpass.pDepthStencilAttachment = target->depth_.has_value() ? &depth_ref : nullptr;
   VkRenderPassCreateInfo pass_info{};
   pass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
   pass_info.attachmentCount = static_cast<std::uint32_t>(attachments.size());
   pass_info.pAttachments = attachments.data();
   pass_info.subpassCount = 1;
   pass_info.pSubpasses = &subpass;
-  if (VkResult const created = vkCreateRenderPass(ctx.device(), &pass_info, nullptr, &target->pass);
+  if (VkResult const created = vkCreateRenderPass(ctx.device(), &pass_info, nullptr, &target->pass_);
     created != VK_SUCCESS) {
     return fail(created, "vkCreateRenderPass failed for offscreen target");
   }
   VkFramebufferCreateInfo framebuffer_info{};
   framebuffer_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-  framebuffer_info.renderPass = target->pass;
+  framebuffer_info.renderPass = target->pass_;
   framebuffer_info.attachmentCount = static_cast<std::uint32_t>(framebuffer_views.size());
   framebuffer_info.pAttachments = framebuffer_views.data();
-  framebuffer_info.width = config.extent.width;
-  framebuffer_info.height = config.extent.height;
+  framebuffer_info.width = config.extent_.width;
+  framebuffer_info.height = config.extent_.height;
   framebuffer_info.layers = 1;
-  if (VkResult const created = vkCreateFramebuffer(ctx.device(), &framebuffer_info, nullptr, &target->framebuffer);
+  if (VkResult const created = vkCreateFramebuffer(ctx.device(), &framebuffer_info, nullptr, &target->framebuffer_);
     created != VK_SUCCESS) {
     return fail(created, "vkCreateFramebuffer failed for offscreen target");
   }
   return offscreen_target{ std::move(target) };
 }
 
-auto offscreen_target::render_pass() const noexcept -> VkRenderPass { return state_->pass; }
-auto offscreen_target::framebuffer() const noexcept -> VkFramebuffer { return state_->framebuffer; }
-auto offscreen_target::extent() const noexcept -> VkExtent2D { return state_->extent; }
-auto offscreen_target::color_image(std::size_t index) const -> VkImage { return state_->colors.at(index).handle(); }
+auto offscreen_target::render_pass() const noexcept -> VkRenderPass { return state_->pass_; }
+auto offscreen_target::framebuffer() const noexcept -> VkFramebuffer { return state_->framebuffer_; }
+auto offscreen_target::extent() const noexcept -> VkExtent2D { return state_->extent_; }
+auto offscreen_target::color_image(std::size_t index) const -> VkImage { return state_->colors_.at(index).handle(); }
 auto offscreen_target::color_view(std::size_t index) const -> VkImageView
-{ return state_->color_views.at(index).handle(); }
+{ return state_->color_views_.at(index).handle(); }
 auto offscreen_target::depth_image() const noexcept -> VkImage
-{ return state_->depth.has_value() ? state_->depth->handle() : VK_NULL_HANDLE; }
+{ return state_->depth_.has_value() ? state_->depth_->handle() : VK_NULL_HANDLE; }
 auto offscreen_target::depth_view() const noexcept -> VkImageView
-{ return state_->depth_view.has_value() ? state_->depth_view->handle() : VK_NULL_HANDLE; }
+{ return state_->depth_view_.has_value() ? state_->depth_view_->handle() : VK_NULL_HANDLE; }
 auto offscreen_target::clear_values() const -> std::vector<VkClearValue>
 {
-  std::vector<VkClearValue> clears(state_->colors.size());
+  std::vector<VkClearValue> clears(state_->colors_.size());
   for (VkClearValue &clear : clears) { clear.color = VkClearColorValue{ .float32 = { 0.0F, 0.0F, 0.0F, 1.0F } }; }
-  if (state_->depth.has_value()) {
+  if (state_->depth_.has_value()) {
     clears.push_back(VkClearValue{ .depthStencil = VkClearDepthStencilValue{ .depth = 1.0F, .stencil = 0 } });
   }
   return clears;

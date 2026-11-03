@@ -44,8 +44,8 @@ namespace vkexec::profiling {
 
 struct manual_capture::sample
 {
-  detail::query_allocation allocation;
-  std::string name;
+  detail::query_allocation allocation_;
+  std::string name_;
 };
 
 manual_capture::manual_capture(std::shared_ptr<detail::profiler_state> state,
@@ -57,7 +57,7 @@ manual_capture::manual_capture(std::shared_ptr<detail::profiler_state> state,
 auto manual_capture::create(profiler const &profiler, context &ctx, VkCommandBuffer command_buffer, queue_ref queue)
   -> result<manual_capture>
 {
-  if (command_buffer == VK_NULL_HANDLE || queue.queue == VK_NULL_HANDLE || !profiler.state_
+  if (command_buffer == VK_NULL_HANDLE || queue.queue_ == VK_NULL_HANDLE || !profiler.state_
       || profiler.state_->device() != ctx.device()) {
     return fail(errc::invalid_argument, "manual capture requires a command buffer and matching context");
   }
@@ -95,31 +95,31 @@ manual_capture::~manual_capture() { release(); }
 
 auto manual_capture::scoped_region(std::string name) -> result<region>
 {
-  constexpr std::uint32_t k_queries_per_region = 2;
+  constexpr std::uint32_t queries_per_region = 2;
   if (!state_ || submitted_) { return fail(errc::invalid_argument, "capture is not recording"); }
   auto reserved = state_->reserve(queue_);
   if (!reserved) { return fail(reserved); }
   auto const index = static_cast<std::uint32_t>(samples_.size());
   auto entry = std::make_unique<sample>();
-  entry->allocation = std::move(*reserved);
-  entry->name = std::move(name);
+  entry->allocation_ = std::move(*reserved);
+  entry->name_ = std::move(name);
   samples_.push_back(std::move(entry));
-  auto const &allocation = samples_.back()->allocation;
-  vkCmdResetQueryPool(command_buffer_, allocation.page->pool, allocation.first_query, k_queries_per_region);
+  auto const &allocation = samples_.back()->allocation_;
+  vkCmdResetQueryPool(command_buffer_, allocation.page_->pool_, allocation.first_query_, queries_per_region);
   vkCmdWriteTimestamp(
-    command_buffer_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, allocation.page->pool, allocation.first_query);
+    command_buffer_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, allocation.page_->pool_, allocation.first_query_);
   ++active_regions_;
   return region{ *this, index };
 }
 
 auto manual_capture::end_region(std::uint32_t index) noexcept -> void
 {
-  constexpr std::uint32_t k_end_offset = 1;
+  constexpr std::uint32_t end_offset = 1;
   auto &entry = *samples_.at(index);
   vkCmdWriteTimestamp(command_buffer_,
     VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-    entry.allocation.page->pool,
-    entry.allocation.first_query + k_end_offset);
+    entry.allocation_.page_->pool_,
+    entry.allocation_.first_query_ + end_offset);
   --active_regions_;
 }
 
@@ -166,7 +166,7 @@ auto manual_capture::resolve_after_gpu() -> status
 #endif
     for (std::uint32_t index = 0; index < samples_.size(); ++index) {
       auto &entry = *samples_.at(index);
-      state_->publish(state_->resolve(entry.allocation, std::move(entry.name), submission_id_, index));
+      state_->publish(state_->resolve(entry.allocation_, std::move(entry.name_), submission_id_, index));
     }
 #if VKEXEC_HAS_EXCEPTIONS
   } catch (...) {
@@ -199,7 +199,7 @@ auto manual_capture::quarantine() noexcept -> void
 {
   // Device loss is terminal for GPU work. Keep slots out of the free list
   // until the profiler state and device are destroyed.
-  for (auto &entry : samples_) { entry->allocation.quarantine(); }
+  for (auto &entry : samples_) { entry->allocation_.quarantine(); }
   resolved_ = true;
   release();
 }

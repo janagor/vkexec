@@ -92,7 +92,7 @@ static auto read_vec3_positions(tg3_model const &model, std::int32_t accessor_in
   if (!accessor_result) { return fail(accessor_result); }
   tg3_accessor const &accessor = *accessor_result.value();
 
-  if (accessor.type != k_gltf_type_vec3 || accessor.component_type != k_gltf_component_float) {
+  if (accessor.type != gltf_type_vec3 || accessor.component_type != gltf_component_float) {
     return fail(errc::parse_error, "gltf POSITION accessor must be VEC3/float");
   }
   if (accessor.buffer_view < 0) { return fail(errc::parse_error, "gltf POSITION accessor missing buffer view"); }
@@ -113,13 +113,13 @@ static auto read_vec3_positions(tg3_model const &model, std::int32_t accessor_in
     static_cast<std::size_t>(view.byte_offset) + static_cast<std::size_t>(accessor.byte_offset);
   std::vector<vec3> positions(static_cast<std::size_t>(accessor.count));
   for (std::size_t index = 0; index < positions.size(); ++index) {
-    std::array<float, k_mesh_vertex_components> values{};
+    std::array<float, mesh_vertex_components> values{};
     std::size_t const byte_offset = base_offset + (index * static_cast<std::size_t>(stride));
     if (byte_offset + sizeof(values) > bytes.size()) {
       return fail(errc::parse_error, "gltf POSITION accessor exceeds buffer bounds");
     }
     std::memcpy(values.data(), bytes.subspan(byte_offset, sizeof(values)).data(), sizeof(values));
-    positions.at(index) = vec3{ .x = values.at(0), .y = values.at(1), .z = values.at(2) };
+    positions.at(index) = vec3{ .x_ = values.at(0), .y_ = values.at(1), .z_ = values.at(2) };
   }
   return positions;
 }
@@ -131,7 +131,7 @@ static auto read_vec3_normals(tg3_model const &model, std::int32_t accessor_inde
   if (!accessor_result) { return fail(accessor_result); }
   tg3_accessor const &accessor = *accessor_result.value();
 
-  if (accessor.type != k_gltf_type_vec3 || accessor.component_type != k_gltf_component_float) {
+  if (accessor.type != gltf_type_vec3 || accessor.component_type != gltf_component_float) {
     return fail(errc::parse_error, "gltf NORMAL accessor must be VEC3/float");
   }
   if (accessor.buffer_view < 0) { return fail(errc::parse_error, "gltf NORMAL accessor missing buffer view"); }
@@ -153,13 +153,13 @@ static auto read_vec3_normals(tg3_model const &model, std::int32_t accessor_inde
   std::size_t const count = std::min(static_cast<std::size_t>(accessor.count), expected_count);
   std::vector<vec3> normals(count);
   for (std::size_t index = 0; index < count; ++index) {
-    std::array<float, k_mesh_vertex_components> values{};
+    std::array<float, mesh_vertex_components> values{};
     std::size_t const byte_offset = base_offset + (index * static_cast<std::size_t>(stride));
     if (byte_offset + sizeof(values) > bytes.size()) {
       return fail(errc::parse_error, "gltf NORMAL accessor exceeds buffer bounds");
     }
     std::memcpy(values.data(), bytes.subspan(byte_offset, sizeof(values)).data(), sizeof(values));
-    normals.at(index) = vec3{ .x = values.at(0), .y = values.at(1), .z = values.at(2) };
+    normals.at(index) = vec3{ .x_ = values.at(0), .y_ = values.at(1), .z_ = values.at(2) };
   }
   return normals;
 }
@@ -170,7 +170,7 @@ static auto read_vec2_texcoords(tg3_model const &model, std::int32_t accessor_in
   auto accessor_result = accessor_at(model, accessor_index);
   if (!accessor_result) { return fail(accessor_result); }
   tg3_accessor const &accessor = *accessor_result.value();
-  if (accessor.type != k_gltf_type_vec2 || accessor.component_type != k_gltf_component_float
+  if (accessor.type != gltf_type_vec2 || accessor.component_type != gltf_component_float
       || static_cast<std::size_t>(accessor.count) != expected_count) {
     return fail(errc::parse_error, "gltf TEXCOORD_0 accessor must be VEC2/float with one value per vertex");
   }
@@ -204,10 +204,10 @@ static auto read_indices(tg3_model const &model, std::int32_t accessor_index)
   if (!accessor_result) { return fail(accessor_result); }
   tg3_accessor const &accessor = *accessor_result.value();
 
-  if (accessor.type != k_gltf_type_scalar
-      || (accessor.component_type != k_gltf_component_unsigned_int
-          && accessor.component_type != k_gltf_component_unsigned_short
-          && accessor.component_type != k_gltf_component_unsigned_byte)) {
+  if (accessor.type != gltf_type_scalar
+      || (accessor.component_type != gltf_component_unsigned_int
+          && accessor.component_type != gltf_component_unsigned_short
+          && accessor.component_type != gltf_component_unsigned_byte)) {
     return fail(errc::parse_error, "gltf indices accessor must be unsigned scalar");
   }
   auto bytes_result = accessor_bytes(model, accessor_index);
@@ -216,11 +216,11 @@ static auto read_indices(tg3_model const &model, std::int32_t accessor_index)
 
   std::vector<std::uint32_t> indices(static_cast<std::size_t>(accessor.count));
   for (std::size_t index = 0; index < indices.size(); ++index) {
-    if (accessor.component_type == k_gltf_component_unsigned_int) {
+    if (accessor.component_type == gltf_component_unsigned_int) {
       std::uint32_t value = 0;
       std::memcpy(&value, bytes.subspan(index * sizeof(value), sizeof(value)).data(), sizeof(value));
       indices.at(index) = value;
-    } else if (accessor.component_type == k_gltf_component_unsigned_short) {
+    } else if (accessor.component_type == gltf_component_unsigned_short) {
       std::uint16_t value = 0;
       std::memcpy(&value, bytes.subspan(index * sizeof(value), sizeof(value)).data(), sizeof(value));
       indices.at(index) = value;
@@ -247,10 +247,10 @@ static auto append_primitive(tg3_model const &model,
   gltf_mesh_data &mesh_data,
   bool bake_vertex_lighting) -> vkexec::status
 {
-  auto &vertices = mesh_data.vertices;
-  auto &indices = mesh_data.indices;
-  int const mode = primitive.mode < 0 ? k_gltf_mode_triangles : primitive.mode;
-  if (mode != k_gltf_mode_triangles) { return {}; }
+  auto &vertices = mesh_data.vertices_;
+  auto &indices = mesh_data.indices_;
+  int const mode = primitive.mode < 0 ? gltf_mode_triangles : primitive.mode;
+  if (mode != gltf_mode_triangles) { return {}; }
 
   std::int32_t const position_accessor = find_primitive_attribute(primitive, "POSITION");
   if (position_accessor < 0) { return fail(errc::parse_error, "gltf primitive missing POSITION"); }
@@ -264,7 +264,7 @@ static auto append_primitive(tg3_model const &model,
   if (!local_indices_result) { return fail(local_indices_result); }
   std::vector<std::uint32_t> const &local_indices = local_indices_result.value();
 
-  std::array<float, k_mesh_vertex_components> const base_color = material_color(model, primitive.material);
+  std::array<float, mesh_vertex_components> const base_color = material_color(model, primitive.material);
 
   std::int32_t const normal_accessor = find_primitive_attribute(primitive, "NORMAL");
   std::vector<vec3> local_normals;
@@ -289,18 +289,18 @@ static auto append_primitive(tg3_model const &model,
   vertices.reserve(vertices.size() + local_positions.size());
   for (std::size_t index = 0; index < local_positions.size(); ++index) {
     vec3 const world_position = transform_point(world, local_positions.at(index));
-    std::array<float, k_mesh_vertex_components> color = base_color;
-    std::array<float, k_mesh_vertex_components> normal{ 0.0F, 0.0F, 1.0F };
+    std::array<float, mesh_vertex_components> color = base_color;
+    std::array<float, mesh_vertex_components> normal{ 0.0F, 0.0F, 1.0F };
     if (has_normals) {
       vec3 const world_normal = normalize_vec3(transform_normal(world, local_normals.at(index)));
       if (bake_vertex_lighting) { color = shade_vertex(world_normal, base_color); }
-      normal = { world_normal.x, world_normal.y, world_normal.z };
+      normal = { world_normal.x_, world_normal.y_, world_normal.z_ };
     }
     vertices.push_back(mesh_vertex{
-      .position = { world_position.x, world_position.y, world_position.z },
-      .color = color,
-      .normal = normal,
-      .texcoord = texcoords.empty() ? std::array<float, 2>{} : texcoords.at(index),
+      .position_ = { world_position.x_, world_position.y_, world_position.z_ },
+      .color_ = color,
+      .normal_ = normal,
+      .texcoord_ = texcoords.empty() ? std::array<float, 2>{} : texcoords.at(index),
     });
   }
 
@@ -308,10 +308,10 @@ static auto append_primitive(tg3_model const &model,
   std::ranges::transform(local_indices,
     std::back_inserter(indices),
     [base_vertex](std::uint32_t local_index) -> std::uint32_t { return base_vertex + local_index; });
-  mesh_data.draws.push_back(gltf_mesh_data::primitive_draw{
-    .first_index = first_index,
-    .index_count = static_cast<std::uint32_t>(local_indices.size()),
-    .material_index = primitive.material,
+  mesh_data.draws_.push_back(gltf_mesh_data::primitive_draw{
+    .first_index_ = first_index,
+    .index_count_ = static_cast<std::uint32_t>(local_indices.size()),
+    .material_index_ = primitive.material,
   });
   return {};
 }
@@ -364,33 +364,33 @@ static auto traverse_nodes(tg3_model const &model,
 static auto fit_mesh_to_clip_space(std::vector<mesh_vertex> &vertices) -> void
 {
   if (vertices.empty()) { return; }
-  float minimum_x = vertices.front().position.at(0);
-  float minimum_y = vertices.front().position.at(1);
-  float minimum_z = vertices.front().position.at(2);
+  float minimum_x = vertices.front().position_.at(0);
+  float minimum_y = vertices.front().position_.at(1);
+  float minimum_z = vertices.front().position_.at(2);
   float maximum_x = minimum_x;
   float maximum_y = minimum_y;
   float maximum_z = minimum_z;
   for (mesh_vertex const &vertex : vertices) {
-    minimum_x = std::min(minimum_x, vertex.position.at(0));
-    minimum_y = std::min(minimum_y, vertex.position.at(1));
-    minimum_z = std::min(minimum_z, vertex.position.at(2));
-    maximum_x = std::max(maximum_x, vertex.position.at(0));
-    maximum_y = std::max(maximum_y, vertex.position.at(1));
-    maximum_z = std::max(maximum_z, vertex.position.at(2));
+    minimum_x = std::min(minimum_x, vertex.position_.at(0));
+    minimum_y = std::min(minimum_y, vertex.position_.at(1));
+    minimum_z = std::min(minimum_z, vertex.position_.at(2));
+    maximum_x = std::max(maximum_x, vertex.position_.at(0));
+    maximum_y = std::max(maximum_y, vertex.position_.at(1));
+    maximum_z = std::max(maximum_z, vertex.position_.at(2));
   }
-  float const center_x = (minimum_x + maximum_x) * k_center_scale;
-  float const center_y = (minimum_y + maximum_y) * k_center_scale;
-  float const center_z = (minimum_z + maximum_z) * k_center_scale;
+  float const center_x = (minimum_x + maximum_x) * center_scale;
+  float const center_y = (minimum_y + maximum_y) * center_scale;
+  float const center_z = (minimum_z + maximum_z) * center_scale;
   float const extent_x = maximum_x - minimum_x;
   float const extent_y = maximum_y - minimum_y;
   float const extent_z = maximum_z - minimum_z;
   float const max_extent = std::max({ extent_x, extent_y, extent_z });
   if (max_extent <= 0.0F) { return; }
-  float const scale = k_fit_extent / max_extent;
+  float const scale = fit_extent / max_extent;
   for (mesh_vertex &vertex : vertices) {
-    vertex.position.at(0) = (vertex.position.at(0) - center_x) * scale;
-    vertex.position.at(1) = -((vertex.position.at(1) - center_y) * scale);
-    vertex.position.at(2) = (vertex.position.at(2) - center_z) * scale;
+    vertex.position_.at(0) = (vertex.position_.at(0) - center_x) * scale;
+    vertex.position_.at(1) = -((vertex.position_.at(1) - center_y) * scale);
+    vertex.position_.at(2) = (vertex.position_.at(2) - center_z) * scale;
   }
 }
 
@@ -420,9 +420,9 @@ auto detail::load_gltf_mesh_factory::operator()() const -> vkexec::result<gltf_m
   tg3_parse_options_init(&options);
 
   tg3_error_code const parse_error =
-    tg3_parse_file(model.get(), errors.get(), path.c_str(), static_cast<std::uint32_t>(path.size()), &options);
+    tg3_parse_file(model.get(), errors.get(), path_.c_str(), static_cast<std::uint32_t>(path_.size()), &options);
   if (parse_error != TG3_OK || errors.has_error()) {
-    return fail(errc::io_error, "tinygltf failed to load " + path + ": " + format_tg3_errors(errors.get()));
+    return fail(errc::io_error, "tinygltf failed to load " + path_ + ": " + format_tg3_errors(errors.get()));
   }
 
   tg3_model const &gltf = *model.get();
@@ -437,18 +437,18 @@ auto detail::load_gltf_mesh_factory::operator()() const -> vkexec::result<gltf_m
   tg3_scene const &scene = gltf.scenes[static_cast<std::size_t>(scene_index)];
   for (std::uint32_t node_index = 0; node_index < scene.nodes_count; ++node_index) {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    if (auto status = traverse_nodes(gltf, scene.nodes[node_index], identity, mesh_data, fit_to_clip_space); !status) {
+    if (auto status = traverse_nodes(gltf, scene.nodes[node_index], identity, mesh_data, fit_to_clip_space_); !status) {
       return fail(status);
     }
   }
 
-  mesh_data.base_color_textures.reserve(gltf.materials_count);
+  mesh_data.base_color_textures_.reserve(gltf.materials_count);
   for (std::uint32_t index = 0; index < gltf.materials_count; ++index) {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     tg3_material const &material = gltf.materials[index];
     std::int32_t const texture_index = material.pbr_metallic_roughness.base_color_texture.index;
     if (texture_index < 0 || std::cmp_greater_equal(texture_index, gltf.textures_count)) {
-      mesh_data.base_color_textures.emplace_back();
+      mesh_data.base_color_textures_.emplace_back();
       continue;
     }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
@@ -458,13 +458,13 @@ auto detail::load_gltf_mesh_factory::operator()() const -> vkexec::result<gltf_m
     }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     tg3_str const uri = gltf.images[static_cast<std::size_t>(image_index)].uri;
-    mesh_data.base_color_textures.emplace_back(uri.data, uri.len);
+    mesh_data.base_color_textures_.emplace_back(uri.data, uri.len);
   }
 
-  if (mesh_data.vertices.empty() || mesh_data.indices.empty()) {
+  if (mesh_data.vertices_.empty() || mesh_data.indices_.empty()) {
     return fail(errc::empty_result, "gltf file contained no triangle geometry");
   }
-  if (fit_to_clip_space) { fit_mesh_to_clip_space(mesh_data.vertices); }
+  if (fit_to_clip_space_) { fit_mesh_to_clip_space(mesh_data.vertices_); }
   return mesh_data;
 }
 

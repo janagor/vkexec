@@ -19,9 +19,9 @@ namespace vkexec::feat {
  */
 struct promotion
 {
-  std::uint32_t core_major{ 1 };
-  std::uint32_t core_minor{ 0 };
-  char const *khr_extension{ nullptr };
+  std::uint32_t core_major_{ 1 };
+  std::uint32_t core_minor_{ 0 };
+  char const *khr_extension_{ nullptr };
 };
 
 /**
@@ -30,8 +30,8 @@ struct promotion
 [[nodiscard]] constexpr auto
   api_at_least(vulkan_requirements const &req, std::uint32_t major, std::uint32_t minor) noexcept -> bool
 {
-  if (req.api_version_major != major) { return req.api_version_major > major; }
-  return req.api_version_minor >= minor;
+  if (req.api_version_major_ != major) { return req.api_version_major_ > major; }
+  return req.api_version_minor_ >= minor;
 }
 
 /**

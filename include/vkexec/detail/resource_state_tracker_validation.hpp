@@ -8,29 +8,29 @@ namespace vkexec::detail {
 template<class Access>
 [[nodiscard]] inline auto frontier_handoff_queue(access_frontier<Access> const &frontier) -> VkQueue
 {
-  if (!frontier.readers.empty()) { return frontier.readers.back().queue; }
-  if (frontier.anchor) { return frontier.anchor->queue; }
+  if (!frontier.readers_.empty()) { return frontier.readers_.back().queue_; }
+  if (frontier.anchor_) { return frontier.anchor_->queue_; }
   return VK_NULL_HANDLE;
 }
 
 [[nodiscard]] inline auto clamp_image_region(image_region &region, image_extent const &extent) -> status
 {
-  if (region.mips.begin >= extent.mip_levels || (region.mips.end && *region.mips.end > extent.mip_levels)
-      || region.layers.begin >= extent.array_layers
-      || (region.layers.end && *region.layers.end > extent.array_layers)) {
+  if (region.mips_.begin_ >= extent.mip_levels_ || (region.mips_.end_ && *region.mips_.end_ > extent.mip_levels_)
+      || region.layers_.begin_ >= extent.array_layers_
+      || (region.layers_.end_ && *region.layers_.end_ > extent.array_layers_)) {
     return fail(errc::invalid_argument, "graph image range exceeds registered extent");
   }
-  if (!region.mips.end) { region.mips.end = extent.mip_levels; }
-  if (!region.layers.end) { region.layers.end = extent.array_layers; }
+  if (!region.mips_.end_) { region.mips_.end_ = extent.mip_levels_; }
+  if (!region.layers_.end_) { region.layers_.end_ = extent.array_layers_; }
   return {};
 }
 
 [[nodiscard]] inline auto clamp_buffer_range(buffer_range &range, VkDeviceSize size) -> status
 {
-  if (range.begin >= size || (range.end && *range.end > size)) {
+  if (range.begin_ >= size || (range.end_ && *range.end_ > size)) {
     return fail(errc::invalid_argument, "graph buffer range exceeds registered extent");
   }
-  if (!range.end) { range.end = size; }
+  if (!range.end_) { range.end_ = size; }
   return {};
 }
 
@@ -38,7 +38,7 @@ template<class Access>
   image_region const &region) -> status
 {
   if (std::ranges::any_of(states, [&region](image_region_state const &state) -> bool {
-        return (state.region.aspects & region.aspects) != 0 && state.region.aspects != region.aspects;
+        return (state.region_.aspects_ & region.aspects_) != 0 && state.region_.aspects_ != region.aspects_;
       })) {
     return fail(errc::unsupported, "cannot mix coupled and separate depth/stencil declarations for one image");
   }
@@ -57,22 +57,22 @@ template<class Access>
   bool render_pass_transition) -> status
 {
   for (auto const &state : regions) {
-    if (!overlaps(state.region, region)) { continue; }
-    auto const &frontier = state.accesses;
-    if (!frontier.anchor && frontier.readers.empty()) {
-      if (declaration.access != resource_access::write && declaration.initial_layout == VK_IMAGE_LAYOUT_UNDEFINED) {
+    if (!overlaps(state.region_, region)) { continue; }
+    auto const &frontier = state.accesses_;
+    if (!frontier.anchor_ && frontier.readers_.empty()) {
+      if (declaration.access_ != resource_access::write && declaration.initial_layout_ == VK_IMAGE_LAYOUT_UNDEFINED) {
         return fail(errc::invalid_argument, "first graph image read requires an initial layout");
       }
       continue;
     }
-    bool const compatible_read = declaration.access == resource_access::read && (!exclusive || state.family == family)
-                                 && state.layout == next.layout && after.layout == next.layout
+    bool const compatible_read = declaration.access_ == resource_access::read && (!exclusive || state.family_ == family)
+                                 && state.layout_ == next.layout_ && after.layout_ == next.layout_
                                  && !render_pass_transition;
     auto const conflicts = [step, queue, compatible_read](tracked_image const &access) -> bool {
-      return access.step == step
-             && (!compatible_read || access.access != resource_access::read || access.queue != queue);
+      return access.step_ == step
+             && (!compatible_read || access.access_ != resource_access::read || access.queue_ != queue);
     };
-    if ((frontier.anchor && frontier.anchor->step == step) || std::ranges::any_of(frontier.readers, conflicts)) {
+    if ((frontier.anchor_ && frontier.anchor_->step_ == step) || std::ranges::any_of(frontier.readers_, conflicts)) {
       return fail(errc::invalid_argument, "overlapping image uses in one pass require one combined declaration");
     }
   }
@@ -87,14 +87,14 @@ template<class Access>
   VkQueue queue) -> status
 {
   for (auto const &region : regions) {
-    if (!overlaps(region.range, range)) { continue; }
+    if (!overlaps(region.range_, range)) { continue; }
     auto const conflicts = [declaration, step, family, queue](tracked_buffer const &access) -> bool {
-      return access.step == step
-             && (access.access != resource_access::read || declaration.access != resource_access::read
-                 || access.family != family || access.queue != queue);
+      return access.step_ == step
+             && (access.access_ != resource_access::read || declaration.access_ != resource_access::read
+                 || access.family_ != family || access.queue_ != queue);
     };
-    if ((region.accesses.anchor && region.accesses.anchor->step == step)
-        || std::ranges::any_of(region.accesses.readers, conflicts)) {
+    if ((region.accesses_.anchor_ && region.accesses_.anchor_->step_ == step)
+        || std::ranges::any_of(region.accesses_.readers_, conflicts)) {
       return fail(errc::invalid_argument, "overlapping buffer uses in one pass require one combined declaration");
     }
   }
@@ -106,15 +106,15 @@ template<class Access>
 {
   usage_scope combined{};
   auto const include = [&combined, queue](Access const &access) -> void {
-    if (access.queue == VK_NULL_HANDLE || queue == VK_NULL_HANDLE || access.queue == queue) {
-      combined.stage |= access.scope.stage;
-      combined.access |= access.scope.access;
+    if (access.queue_ == VK_NULL_HANDLE || queue == VK_NULL_HANDLE || access.queue_ == queue) {
+      combined.stage_ |= access.scope_.stage_;
+      combined.access_ |= access.scope_.access_;
     }
   };
-  if (frontier.readers.empty()) {
-    if (frontier.anchor) { include(*frontier.anchor); }
+  if (frontier.readers_.empty()) {
+    if (frontier.anchor_) { include(*frontier.anchor_); }
   } else {
-    for (auto const &reader : frontier.readers) { include(reader); }
+    for (auto const &reader : frontier.readers_) { include(reader); }
   }
   return combined;
 }

@@ -46,11 +46,11 @@ template<class Sender> [[nodiscard]] auto sync_wait_value(Sender &&sender)
 
 template<class... Values>
 [[nodiscard]] inline auto sync_wait_completed(sync_wait_outcome<Values...> const &outcome) -> bool
-{ return !outcome.failed() && outcome.values.has_value() && !outcome.stopped; }
+{ return !outcome.failed() && outcome.values_.has_value() && !outcome.stopped_; }
 
 template<class... Values>
 [[nodiscard]] inline auto sync_wait_stopped(sync_wait_outcome<Values...> const &outcome) -> bool
-{ return !outcome.failed() && (outcome.stopped || !outcome.values.has_value()); }
+{ return !outcome.failed() && (outcome.stopped_ || !outcome.values_.has_value()); }
 
 template<class Sender> [[nodiscard]] auto sync_wait_sender(Sender &&sender)
 { return try_sync_wait(std::forward<Sender>(sender)); }
@@ -64,7 +64,7 @@ template<class Sender> [[nodiscard]] auto sync_wait_sender(Sender &&sender)
 #else
     false;
 #endif
-  if (require_validation) { configured.validation_layers = true; }
+  if (require_validation) { configured.validation_layers_ = true; }
   auto outcome = vkexec::try_sync_wait_value(factory::make_context(configured));
   if (outcome) { return std::move(*outcome); }
 

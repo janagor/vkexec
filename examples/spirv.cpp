@@ -15,18 +15,18 @@
 #include <string_view>
 
 namespace {
-constexpr std::size_t k_element_count = 1024;
-constexpr std::size_t k_mat4_floats = 16;
-constexpr std::size_t k_mat4_bytes = k_mat4_floats * sizeof(float);
-constexpr std::size_t k_addr_offset = k_mat4_bytes;
-constexpr std::size_t k_count_offset = k_addr_offset + sizeof(std::uint64_t);
-constexpr float k_initial = 3.0F;
-constexpr float k_scale = 2.0F;
-constexpr float k_epsilon = 1.0E-4F;
-constexpr std::uint32_t k_local_size_x = 64;
-constexpr std::uint64_t k_placeholder_bda = 0x1111222233334444ULL;
+constexpr std::size_t element_count = 1024;
+constexpr std::size_t mat4_floats = 16;
+constexpr std::size_t mat4_bytes = mat4_floats * sizeof(float);
+constexpr std::size_t addr_offset = mat4_bytes;
+constexpr std::size_t count_offset = addr_offset + sizeof(std::uint64_t);
+constexpr float initial = 3.0F;
+constexpr float scale = 2.0F;
+constexpr float epsilon = 1.0E-4F;
+constexpr std::uint32_t local_size_x = 64;
+constexpr std::uint64_t placeholder_bda = 0x1111222233334444ULL;
 
-constexpr std::string_view k_scale_glsl = R"(
+constexpr std::string_view scale_glsl = R"(
 #version 450
 layout(local_size_x = 64) in;
 layout(set = 0, binding = 0) readonly buffer In { float data[]; } src;
@@ -46,60 +46,61 @@ void main() {
 /// Host POD matching the GLSL push block
 struct host_push
 {
-  std::array<float, k_mat4_floats> xform{};
-  std::uint64_t addr{};
-  std::uint32_t count{};
+  std::array<float, mat4_floats> xform_{};
+  std::uint64_t addr_{};
+  std::uint32_t count_{};
 };
-static_assert(offsetof(host_push, addr) == k_addr_offset);
-static_assert(offsetof(host_push, count) == k_count_offset);
+static_assert(offsetof(host_push, addr_) == addr_offset);
+static_assert(offsetof(host_push, count_) == count_offset);
 }// namespace
 
 // NOLINTNEXTLINE(bugprone-exception-escape)
 static auto run() -> int
 {
-  auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context({ .validation_layers = true }));
+  auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context({ .validation_layers_ = true }));
   auto allocator = vkexec::examples::make_vma_allocator(*ctx);
-  auto input = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_element_count, k_initial));
-  auto output = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_element_count, 0.0F));
+  auto input = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, initial));
+  auto output = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, 0.0F));
 
   using enum vkexec::buffer_access;
   auto pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx,
-    k_scale_glsl,
+    scale_glsl,
     vkexec::layout_desc{
-      .binding_kinds = {},
-      .binding_slots = {},
-      .bindings = { readonly, writeonly },
-      .push_constant_size = sizeof(host_push),
-      .specialization = {},
-      .local_size = { k_local_size_x, 1, 1 },
+      .binding_kinds_ = {},
+      .binding_slots_ = {},
+      .bindings_ = { readonly, writeonly },
+      .push_constant_size_ = sizeof(host_push),
+      .specialization_ = {},
+      .local_size_ = { local_size_x, 1, 1 },
     },
     "scale.comp"));
 
   std::array<vkexec::storage_binding, 2> const buffers{
-    vkexec::storage_binding{ .buffer = input.vk_buffer(), .byte_size = input.size() * sizeof(float), .binding = 0 },
-    vkexec::storage_binding{ .buffer = output.vk_buffer(), .byte_size = output.size() * sizeof(float), .binding = 1 },
+    vkexec::storage_binding{ .buffer_ = input.vk_buffer(), .byte_size_ = input.size() * sizeof(float), .binding_ = 0 },
+    vkexec::storage_binding{
+      .buffer_ = output.vk_buffer(), .byte_size_ = output.size() * sizeof(float), .binding_ = 1 },
   };
   auto bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(pipe, buffers));
 
   host_push push{};
-  push.xform.at(0) = k_scale;
-  push.addr = k_placeholder_bda;
-  push.count = static_cast<std::uint32_t>(k_element_count);
+  push.xform_.at(0) = scale;
+  push.addr_ = placeholder_bda;
+  push.count_ = static_cast<std::uint32_t>(element_count);
 
   auto graph = stdexec::schedule(ctx->get_scheduler())
-               | vkexec::compute_pass(bound, push, static_cast<std::uint32_t>(k_element_count));
+               | vkexec::compute_pass(bound, push, static_cast<std::uint32_t>(element_count));
   vkexec::examples::sync_wait_graph(graph);
 
-  float const expected = k_initial * k_scale;
+  float const expected = initial * scale;
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-  for (std::size_t index = 0; index < k_element_count; ++index) {
-    if (std::fabs(output.data()[index] - expected) > k_epsilon) {
+  for (std::size_t index = 0; index < element_count; ++index) {
+    if (std::fabs(output.data()[index] - expected) > epsilon) {
       std::cerr << "spirv pass mismatch at " << index << ": got " << output.data()[index] << " expected " << expected
                 << '\n';
       vkexec::examples::fail_check("spirv pass result mismatch");
     }
   }
-  std::cout << "vkexec spirv pass ok: N=" << k_element_count << " result=" << output.data()[0] << '\n';
+  std::cout << "vkexec spirv pass ok: N=" << element_count << " result=" << output.data()[0] << '\n';
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   return 0;
 }

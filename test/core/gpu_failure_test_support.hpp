@@ -69,17 +69,17 @@ template<class Value> [[nodiscard]] auto environment_number(char const *name, Va
 }
 
 
-constexpr auto k_completion_timeout = std::chrono::seconds(5);
-constexpr int k_one_completion = 1;
-constexpr int k_max_terminal_signals = 16;
-constexpr int k_stress_threads = 4;
-constexpr int k_expected_branch_submits = 2;
-constexpr int k_default_stress_iterations = 8;
-constexpr std::uint32_t k_default_stress_seed = 0x7A61C2D3U;
-constexpr std::uint32_t k_random_multiplier = 1'664'525U;
-constexpr std::uint32_t k_random_increment = 1'013'904'223U;
-constexpr std::uint32_t k_cancellation_modes = 3U;
-constexpr int k_fatal_exit_code = 73;
+constexpr auto completion_timeout = std::chrono::seconds(5);
+constexpr int one_completion = 1;
+constexpr int max_terminal_signals = 16;
+constexpr int stress_threads = 4;
+constexpr int expected_branch_submits = 2;
+constexpr int default_stress_iterations = 8;
+constexpr std::uint32_t default_stress_seed = 0x7A61C2D3U;
+constexpr std::uint32_t random_multiplier = 1'664'525U;
+constexpr std::uint32_t random_increment = 1'013'904'223U;
+constexpr std::uint32_t cancellation_modes = 3U;
+constexpr int fatal_exit_code = 73;
 
 inline std::atomic<int> retirement_wait_calls{ 0 };
 inline std::atomic<int> retirement_wait_failures{ 0 };
@@ -112,50 +112,50 @@ inline std::atomic<int> retirement_wait_failures{ 0 };
 
 struct terminal_counts
 {
-  std::atomic<int> values{ 0 };
-  std::atomic<int> errors{ 0 };
-  std::atomic<int> stopped{ 0 };
-  std::atomic<int> completions{ 0 };
-  std::atomic<int> error_code{ 0 };
-  std::counting_semaphore<k_max_terminal_signals> done{ 0 };
+  std::atomic<int> values_{ 0 };
+  std::atomic<int> errors_{ 0 };
+  std::atomic<int> stopped_{ 0 };
+  std::atomic<int> completions_{ 0 };
+  std::atomic<int> error_code_{ 0 };
+  std::counting_semaphore<max_terminal_signals> done_{ 0 };
 
   auto signal(std::atomic<int> &counter) noexcept -> void
   {
     counter.fetch_add(1, std::memory_order_relaxed);
-    if (completions.fetch_add(1, std::memory_order_acq_rel) != 0) { std::terminate(); }
-    done.release();
+    if (completions_.fetch_add(1, std::memory_order_acq_rel) != 0) { std::terminate(); }
+    done_.release();
   }
 
-  [[nodiscard]] auto wait() -> bool { return done.try_acquire_for(k_completion_timeout); }
+  [[nodiscard]] auto wait() -> bool { return done_.try_acquire_for(completion_timeout); }
   [[nodiscard]] auto exactly_one() const noexcept -> bool
-  { return completions.load(std::memory_order_acquire) == k_one_completion; }
+  { return completions_.load(std::memory_order_acquire) == one_completion; }
 };
 
 struct recording_receiver
 {
   using receiver_concept = stdexec::receiver_t;
 
-  terminal_counts *counts{ nullptr };
-  stdexec::inplace_stop_token token;
+  terminal_counts *counts_{ nullptr };
+  stdexec::inplace_stop_token token_;
 
-  auto set_value() && noexcept -> void { counts->signal(counts->values); }
+  auto set_value() && noexcept -> void { counts_->signal(counts_->values_); }
   auto set_error(vkexec::error err) && noexcept -> void
   {
-    counts->error_code.store(err.code.value(), std::memory_order_relaxed);
-    counts->signal(counts->errors);
+    counts_->error_code_.store(err.code_.value(), std::memory_order_relaxed);
+    counts_->signal(counts_->errors_);
   }
-  auto set_stopped() && noexcept -> void { counts->signal(counts->stopped); }
+  auto set_stopped() && noexcept -> void { counts_->signal(counts_->stopped_); }
 
-  [[nodiscard]] auto get_env() const noexcept -> decltype(stdexec::prop{ stdexec::get_stop_token, token })
-  { return stdexec::prop{ stdexec::get_stop_token, token }; }
+  [[nodiscard]] auto get_env() const noexcept -> decltype(stdexec::prop{ stdexec::get_stop_token, token_ })
+  { return stdexec::prop{ stdexec::get_stop_token, token_ }; }
 };
 
 struct dispatch_reset
 {
   explicit dispatch_reset(vkexec::detail::test_vulkan_dispatch &dispatch, vkexec::context const &ctx)
   {
-    dispatch.device = ctx.device();
-    dispatch.queues = { ctx.compute_queue(), ctx.graphics_queue(), ctx.present_queue() };
+    dispatch.device_ = ctx.device();
+    dispatch.queues_ = { ctx.compute_queue(), ctx.graphics_queue(), ctx.present_queue() };
     vkexec::detail::set_test_vulkan_dispatch(&dispatch);
   }
 
@@ -167,10 +167,10 @@ struct dispatch_reset
 
 struct submit_gate
 {
-  std::binary_semaphore submitted{ 0 };
-  std::binary_semaphore release{ 0 };
-  std::atomic<int> calls{ 0 };
-  PFN_vkQueueSubmit2 real_submit2{ nullptr };
+  std::binary_semaphore submitted_{ 0 };
+  std::binary_semaphore release_{ 0 };
+  std::atomic<int> calls_{ 0 };
+  PFN_vkQueueSubmit2 real_submit2_{ nullptr };
 };
 
 inline std::atomic<submit_gate *> active_gate{ nullptr };
@@ -185,9 +185,9 @@ inline auto checkpoint_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo c
   if (thread_submit_calls != nullptr) { ++(*thread_submit_calls); }
   auto *gate = thread_gate != nullptr ? thread_gate : active_gate.load(std::memory_order_acquire);
   if (gate && result == VK_SUCCESS) {
-    gate->calls.fetch_add(1, std::memory_order_relaxed);
-    gate->submitted.release();
-    gate->release.acquire();
+    gate->calls_.fetch_add(1, std::memory_order_relaxed);
+    gate->submitted_.release();
+    gate->release_.acquire();
   }
   return result;
 }
@@ -196,13 +196,13 @@ inline auto checkpoint_submit2(VkQueue queue, std::uint32_t count, VkSubmitInfo2
   -> VkResult
 {
   auto *gate = thread_gate != nullptr ? thread_gate : active_gate.load(std::memory_order_acquire);
-  auto *submit2 = gate != nullptr ? gate->real_submit2 : normal_submit2.load(std::memory_order_acquire);
+  auto *submit2 = gate != nullptr ? gate->real_submit2_ : normal_submit2.load(std::memory_order_acquire);
   VkResult const result = submit2(queue, count, submits, fence);
   if (thread_submit_calls != nullptr) { ++(*thread_submit_calls); }
   if (gate != nullptr && result == VK_SUCCESS) {
-    gate->calls.fetch_add(1, std::memory_order_relaxed);
-    gate->submitted.release();
-    gate->release.acquire();
+    gate->calls_.fetch_add(1, std::memory_order_relaxed);
+    gate->submitted_.release();
+    gate->release_.acquire();
   }
   return result;
 }
@@ -217,14 +217,14 @@ struct gate_reset
 
 struct failing_record_step
 {
-  int *recorded{ nullptr };
-  bool fail{ false };
+  int *recorded_{ nullptr };
+  bool fail_{ false };
 
   auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/) const
     -> vkexec::status
   {
-    ++(*recorded);
-    if (fail) { return vkexec::fail(vkexec::errc::invalid_argument); }
+    ++(*recorded_);
+    if (fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
     return {};
   }
 };
@@ -240,7 +240,7 @@ struct failing_record_step
 
 [[nodiscard]] inline auto submit2_proc(vkexec::context const &ctx) -> PFN_vkQueueSubmit2
 {
-  auto const *name = ctx.capabilities().api_version >= VK_API_VERSION_1_3 ? "vkQueueSubmit2" : "vkQueueSubmit2KHR";
+  auto const *name = ctx.capabilities().api_version_ >= VK_API_VERSION_1_3 ? "vkQueueSubmit2" : "vkQueueSubmit2KHR";
   return reinterpret_cast<PFN_vkQueueSubmit2>(vkGetDeviceProcAddr(ctx.device(), name));
 }
 

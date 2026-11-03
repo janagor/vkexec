@@ -50,32 +50,32 @@ TEST_CASE("null schedule reports invalid argument", "[vkexec][scheduler]")
 {
   auto outcome = vkexec::test::sync_wait_sender(stdexec::schedule(vkexec::scheduler{ nullptr }));
   REQUIRE(outcome.failed());
-  REQUIRE(outcome.error.value_or(vkexec::error{}).code == vkexec::make_error_code(vkexec::errc::invalid_argument));
+  REQUIRE(outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
 }
 
 TEST_CASE("null static pass graph reports invalid argument", "[vkexec][scheduler][pass]")
 {
   auto graph = stdexec::schedule(vkexec::scheduler{ nullptr })
-               | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x = 1 });
+               | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 });
   auto outcome = vkexec::test::sync_wait_sender(graph);
   REQUIRE(outcome.failed());
-  REQUIRE(outcome.error.value_or(vkexec::error{}).code == vkexec::make_error_code(vkexec::errc::invalid_argument));
+  REQUIRE(outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
 }
 
 TEST_CASE("null dynamic pass graph reports invalid argument", "[vkexec][scheduler][pass]")
 {
   auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(vkexec::scheduler{ nullptr }));
-  graph.append(vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x = 1 }));
+  graph.append(vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 }));
   auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(outcome.failed());
-  REQUIRE(outcome.error.value_or(vkexec::error{}).code == vkexec::make_error_code(vkexec::errc::invalid_argument));
+  REQUIRE(outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
 }
 
 TEST_CASE("null submit scope reports invalid argument", "[vkexec][scheduler][pass]")
 {
   auto outcome = vkexec::test::sync_wait_sender(vkexec::detail::enter_submit_scope(nullptr));
   REQUIRE(outcome.failed());
-  REQUIRE(outcome.error.value_or(vkexec::error{}).code == vkexec::make_error_code(vkexec::errc::invalid_argument));
+  REQUIRE(outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
 }
 
 TEST_CASE("scheduler retains runtime after context destruction", "[vkexec][scheduler][gpu]")
@@ -101,7 +101,7 @@ TEST_CASE("schedule sender and connected operation retain runtime", "[vkexec][sc
   auto ready = completed.get_future();
   ctx.reset();
   REQUIRE(!runtime.expired());
-  auto operation = stdexec::connect(std::move(sender), completion_probe_receiver{ .completed = &completed });
+  auto operation = stdexec::connect(std::move(sender), completion_probe_receiver{ .completed_ = &completed });
   REQUIRE(!runtime.expired());
   stdexec::start(operation);
   REQUIRE(ready.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
@@ -218,8 +218,8 @@ TEST_CASE("schedule observes stop while queued", "[vkexec][scheduler][gpu]")
     stdexec::schedule(ctx->get_scheduler()), stdexec::prop{ stdexec::get_stop_token, source.get_token() });
   auto operation = stdexec::connect(std::move(sender),
     schedule_outcome_receiver{
-      .outcome = &outcome,
-      .completed = &completed,
+      .outcome_ = &outcome,
+      .completed_ = &completed,
     });
   stdexec::start(operation);
   source.request_stop();
@@ -259,14 +259,14 @@ TEST_CASE("compute submit scopes check out distinct pools and reuse released poo
   REQUIRE(second_result.has_value());
   auto first = vkexec::expected_take(first_result);
   auto second = vkexec::expected_take(second_result);
-  REQUIRE(first.pool != second.pool);
-  auto *const released = first.pool;
+  REQUIRE(first.pool_ != second.pool_);
+  auto *const released = first.pool_;
   REQUIRE(first.end_recording().has_value());
   first.release();
   auto third_result = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(third_result.has_value());
   auto third = vkexec::expected_take(third_result);
-  REQUIRE(third.pool == released);
+  REQUIRE(third.pool_ == released);
   REQUIRE(second.end_recording().has_value());
   REQUIRE(third.end_recording().has_value());
 }
@@ -427,17 +427,18 @@ TEST_CASE("throwing after_gpu completes with sender error", "[vkexec][scheduler]
     throw std::runtime_error("after_gpu failed");
   });
   vkexec::pass_graph_sender<decltype(step)> graph{
-    .state = vkexec::detail::context_access::state(*ctx),
-    .steps = { step },
-    .step_queues = {},
-    .step_predecessors = {},
-    .presentation = {},
-    .current_queue = {},
+    .state_ = vkexec::detail::context_access::state(*ctx),
+    .steps_ = { step },
+    .step_queues_ = {},
+    .step_predecessors_ = {},
+    .presentation_ = {},
+    .current_queue_ = {},
   };
 
   auto outcome = vkexec::test::sync_wait_sender(graph);
   REQUIRE(outcome.failed());
-  REQUIRE(outcome.error.value_or(vkexec::error{}).code == vkexec::make_error_code(vkexec::errc::unexpected_exception));
+  REQUIRE(
+    outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::unexpected_exception));
   REQUIRE(after_gpu_thread == ctx->host_agent_thread_id());
   auto opened = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(opened.has_value());
@@ -459,7 +460,8 @@ TEST_CASE("throwing dynamic after_gpu completes with sender error", "[vkexec][sc
 
   auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(outcome.failed());
-  REQUIRE(outcome.error.value_or(vkexec::error{}).code == vkexec::make_error_code(vkexec::errc::unexpected_exception));
+  REQUIRE(
+    outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::unexpected_exception));
   REQUIRE(after_gpu_thread == ctx->host_agent_thread_id());
   auto opened = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(opened.has_value());

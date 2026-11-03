@@ -24,10 +24,10 @@ struct query_pool_page
   auto operator=(query_pool_page &&) -> query_pool_page & = delete;
   ~query_pool_page();
 
-  VkDevice device{ VK_NULL_HANDLE };
-  VkQueryPool pool{ VK_NULL_HANDLE };
-  std::uint32_t family{ 0 };
-  std::vector<std::uint32_t> free_pairs;
+  VkDevice device_{ VK_NULL_HANDLE };
+  VkQueryPool pool_{ VK_NULL_HANDLE };
+  std::uint32_t family_{ 0 };
+  std::vector<std::uint32_t> free_pairs_;
 };
 
 class profiler_state;
@@ -48,8 +48,8 @@ public:
   auto release() noexcept -> void;
   auto quarantine() noexcept -> void;
 
-  std::shared_ptr<query_pool_page> page;
-  std::uint32_t first_query{ 0 };
+  std::shared_ptr<query_pool_page> page_;
+  std::uint32_t first_query_{ 0 };
 
 private:
   std::shared_ptr<profiler_state> owner_;

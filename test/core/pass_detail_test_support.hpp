@@ -28,24 +28,24 @@
 
 inline namespace vkexec_pass_detail_test_support {
 
-constexpr VkDeviceSize k_byte_size = 64;
-constexpr std::size_t k_first_step = 0;
-constexpr std::size_t k_second_step = 1;
-constexpr std::size_t k_pair_step_count = 2;
-constexpr std::size_t k_single_step_count = 1;
-constexpr std::size_t k_dag_step_count = 4;
-constexpr std::size_t k_third_step = 2;
-constexpr std::size_t k_fourth_step = 3;
-constexpr std::uint32_t k_default_family = 0;
-constexpr std::uint32_t k_other_family = 1;
-constexpr std::uint32_t k_sampled_binding = 0;
-constexpr std::uint32_t k_one_binding_count = 1;
+constexpr VkDeviceSize byte_size = 64;
+constexpr std::size_t first_step = 0;
+constexpr std::size_t second_step = 1;
+constexpr std::size_t pair_step_count = 2;
+constexpr std::size_t single_step_count = 1;
+constexpr std::size_t dag_step_count = 4;
+constexpr std::size_t third_step = 2;
+constexpr std::size_t fourth_step = 3;
+constexpr std::uint32_t default_family = 0;
+constexpr std::uint32_t other_family = 1;
+constexpr std::uint32_t sampled_binding = 0;
+constexpr std::uint32_t one_binding_count = 1;
 
 [[nodiscard]] inline auto fake_buffer(void *storage) -> VkBuffer { return static_cast<VkBuffer>(storage); }
 
 [[nodiscard]] inline auto fake_image(void *storage) -> VkImage { return static_cast<VkImage>(storage); }
 
-constexpr VkImageSubresourceRange k_color_range{
+constexpr VkImageSubresourceRange color_range{
   .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
   .baseMipLevel = 0,
   .levelCount = 1,

@@ -6,9 +6,9 @@
 TEST_CASE("dynamic rendering defaults to one layer", "[vkexec][dynamic_rendering]")
 {
   vkexec::rendering_info const info{};
-  REQUIRE(info.layer_count == 1);
-  REQUIRE(info.depth == nullptr);
-  REQUIRE(info.color.empty());
+  REQUIRE(info.layer_count_ == 1);
+  REQUIRE(info.depth_ == nullptr);
+  REQUIRE(info.color_.empty());
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)

@@ -29,96 +29,96 @@ namespace detail {
 #if VKEXEC_HAS_EXCEPTIONS
   [[noreturn]] inline auto throw_error(error const &err) -> void
   {
-    if (err.detail.empty()) { throw std::system_error(err.code); }
-    throw std::system_error(err.code, err.detail);
+    if (err.detail_.empty()) { throw std::system_error(err.code_); }
+    throw std::system_error(err.code_, err.detail_);
   }
 #endif
 
   struct sync_wait_env
   {
-    // NOLINTNEXTLINE(readability-identifier-naming,readability-convert-member-functions-to-static)
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] constexpr auto query(stdexec::get_scheduler_t /*query*/) const noexcept
       -> stdexec::run_loop::scheduler
-    { return loop->get_scheduler(); }
+    { return loop_->get_scheduler(); }
 
-    // NOLINTNEXTLINE(readability-identifier-naming,readability-convert-member-functions-to-static)
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] constexpr auto query(stdexec::get_start_scheduler_t /*query*/) const noexcept
       -> stdexec::run_loop::scheduler
-    { return loop->get_scheduler(); }
+    { return loop_->get_scheduler(); }
 
-    // NOLINTNEXTLINE(readability-identifier-naming,readability-convert-member-functions-to-static)
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] constexpr auto query(stdexec::get_delegation_scheduler_t /*query*/) const noexcept
       -> stdexec::run_loop::scheduler
-    { return loop->get_scheduler(); }
+    { return loop_->get_scheduler(); }
 
-    // NOLINTNEXTLINE(readability-identifier-naming,readability-convert-member-functions-to-static)
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] static constexpr auto query(stdexec_compat::root_t /*query*/) noexcept -> bool { return true; }
 
-    stdexec::run_loop *loop{ nullptr };
+    stdexec::run_loop *loop_{ nullptr };
   };
 
   struct sync_wait_state
   {
-    std::optional<error> wait_error;
-    bool stopped{ false };
-    stdexec::run_loop loop;
+    std::optional<error> wait_error_;
+    bool stopped_{ false };
+    stdexec::run_loop loop_;
   };
 
   template<class... Values> struct sync_wait_receiver
   {
     using receiver_concept = stdexec::receiver_t;
 
-    sync_wait_state *state{ nullptr };
-    std::optional<std::tuple<Values...>> *values{ nullptr };
+    sync_wait_state *state_{ nullptr };
+    std::optional<std::tuple<Values...>> *values_{ nullptr };
 
     template<class... As> auto set_value(As &&...args) noexcept -> void
     {
 #if VKEXEC_HAS_EXCEPTIONS
       try {
-        values->emplace(std::forward<As>(args)...);
+        values_->emplace(std::forward<As>(args)...);
       } catch (...) {
-        state->wait_error = unexpected_exception_error();
+        state_->wait_error_ = unexpected_exception_error();
       }
 #else
-      values->emplace(std::forward<As>(args)...);
+      values_->emplace(std::forward<As>(args)...);
 #endif
-      state->loop.finish();
+      state_->loop_.finish();
     }
 
     auto set_error(error &&err) noexcept -> void
     {
-      state->wait_error = std::move(err);
-      state->loop.finish();
+      state_->wait_error_ = std::move(err);
+      state_->loop_.finish();
     }
 
     auto set_error(error const &err) noexcept -> void
     {
 #if VKEXEC_HAS_EXCEPTIONS
       try {
-        state->wait_error.emplace(err);
+        state_->wait_error_.emplace(err);
       } catch (...) {
-        state->wait_error = unexpected_exception_error();
+        state_->wait_error_ = unexpected_exception_error();
       }
 #else
-      state->wait_error.emplace(err);
+      state_->wait_error_.emplace(err);
 #endif
-      state->loop.finish();
+      state_->loop_.finish();
     }
 
     // stdexec adaptors (then, etc.) still advertise exception_ptr even under -fno-exceptions.
     auto set_error(std::exception_ptr const & /*exception*/) noexcept -> void
     {
-      state->wait_error = unexpected_exception_error();
-      state->loop.finish();
+      state_->wait_error_ = unexpected_exception_error();
+      state_->loop_.finish();
     }
 
     auto set_stopped() noexcept -> void
     {
-      state->stopped = true;
-      state->loop.finish();
+      state_->stopped_ = true;
+      state_->loop_.finish();
     }
 
-    [[nodiscard]] auto get_env() const noexcept -> sync_wait_env { return sync_wait_env{ &state->loop }; }
+    [[nodiscard]] auto get_env() const noexcept -> sync_wait_env { return sync_wait_env{ &state_->loop_ }; }
   };
 
   template<class... Ts> using decayed_tuple_t = std::tuple<std::decay_t<Ts>...>;
@@ -165,14 +165,16 @@ namespace detail {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wnull-dereference"
 #endif
-    state.loop.run();
+    state.loop_.run();
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
 
-    if (state.wait_error) { return { .values = std::nullopt, .error = std::move(state.wait_error), .stopped = false }; }
-    if (state.stopped) { return { .values = std::nullopt, .error = std::nullopt, .stopped = true }; }
-    return { .values = std::move(values), .error = std::nullopt, .stopped = false };
+    if (state.wait_error_) {
+      return { .values_ = std::nullopt, .error_ = std::move(state.wait_error_), .stopped_ = false };
+    }
+    if (state.stopped_) { return { .values_ = std::nullopt, .error_ = std::nullopt, .stopped_ = true }; }
+    return { .values_ = std::move(values), .error_ = std::nullopt, .stopped_ = false };
   }
 
 }// namespace detail
@@ -196,7 +198,7 @@ template<detail::sync_waitable_sender Sender>
     std::terminate();
 #endif
   }
-  return std::move(outcome.values);
+  return std::move(outcome.values_);
 }
 
 /**
@@ -222,10 +224,10 @@ template<detail::sync_waitable_sender Sender>
 {
   auto outcome = try_sync_wait(std::forward<Sender>(sender));
   if (outcome.failed()) { return unexpected(outcome.take_error()); }
-  if (outcome.stopped || !outcome.values.has_value()) {
+  if (outcome.stopped_ || !outcome.values_.has_value()) {
     return fail(errc::cancelled, "sender completed with set_stopped");
   }
-  return detail::take_sync_value(std::move(*outcome.values));
+  return detail::take_sync_value(std::move(*outcome.values_));
 }
 
 /**

@@ -36,7 +36,7 @@ namespace detail {
 
   template<typename T, readback_buffer_resource B> struct tensor_sync_data
   {
-    tensor<T, B> *target{ nullptr };
+    tensor<T, B> *target_{ nullptr };
   };
 
   template<typename T, readback_buffer_resource B> [[nodiscard]] auto make_sync_to_device_step(tensor<T, B> *target)
@@ -167,7 +167,7 @@ struct sync_to_device_t
   template<typename T, readback_buffer_resource B>
   [[nodiscard]] auto operator()(tensor<T, B> &values) const
     -> detail::expr_closure<sync_to_device_t, detail::tensor_sync_data<T, B>>
-  { return detail::make_expr_closure(*this, detail::tensor_sync_data<T, B>{ .target = &values }); }
+  { return detail::make_expr_closure(*this, detail::tensor_sync_data<T, B>{ .target_ = &values }); }
 
   template<vkexec_predecessor Sender, typename T, readback_buffer_resource B>
   [[nodiscard]] auto operator()(Sender &&sender, tensor<T, B> &values) const
@@ -180,7 +180,7 @@ struct sync_to_host_t
   template<typename T, readback_buffer_resource B>
   [[nodiscard]] auto operator()(tensor<T, B> &values) const
     -> detail::expr_closure<sync_to_host_t, detail::tensor_sync_data<T, B>>
-  { return detail::make_expr_closure(*this, detail::tensor_sync_data<T, B>{ .target = &values }); }
+  { return detail::make_expr_closure(*this, detail::tensor_sync_data<T, B>{ .target_ = &values }); }
 
   template<vkexec_predecessor Sender, typename T, readback_buffer_resource B>
   [[nodiscard]] auto operator()(Sender &&sender, tensor<T, B> &values) const
@@ -188,22 +188,21 @@ struct sync_to_host_t
   { return std::forward<Sender>(sender) | (*this)(values); }
 };
 
-// NOLINTNEXTLINE(readability-identifier-naming)
 inline constexpr sync_to_device_t sync_to_device{};
-// NOLINTNEXTLINE(readability-identifier-naming)
+
 inline constexpr sync_to_host_t sync_to_host{};
 
 namespace detail {
 
   template<typename T, readback_buffer_resource B, class Env>
   [[nodiscard]] auto lower_vkexec_pass_step(sync_to_device_t /*tag*/, tensor_sync_data<T, B> data, Env const & /*env*/)
-    -> decltype(make_sync_to_device_step(data.target))
-  { return make_sync_to_device_step(data.target); }
+    -> decltype(make_sync_to_device_step(data.target_))
+  { return make_sync_to_device_step(data.target_); }
 
   template<typename T, readback_buffer_resource B, class Env>
   [[nodiscard]] auto lower_vkexec_pass_step(sync_to_host_t /*tag*/, tensor_sync_data<T, B> data, Env const & /*env*/)
-    -> decltype(make_sync_to_host_step(data.target))
-  { return make_sync_to_host_step(data.target); }
+    -> decltype(make_sync_to_host_step(data.target_))
+  { return make_sync_to_host_step(data.target_); }
 
 }// namespace detail
 

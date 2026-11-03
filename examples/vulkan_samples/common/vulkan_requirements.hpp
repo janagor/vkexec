@@ -8,8 +8,8 @@ namespace vkexec::examples {
 [[nodiscard]] inline auto vulkan_sample_requirements() -> vulkan_requirements
 {
   vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 3;
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 3;
   return requirements;
 }
 

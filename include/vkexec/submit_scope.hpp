@@ -38,19 +38,19 @@ struct descriptor_cleanup
 {
   struct allocated_set
   {
-    VkDescriptorPool pool{ VK_NULL_HANDLE };
-    VkDescriptorSet set{ VK_NULL_HANDLE };
+    VkDescriptorPool pool_{ VK_NULL_HANDLE };
+    VkDescriptorSet set_{ VK_NULL_HANDLE };
   };
 
   struct pipeline_set_entry
   {
-    handles::compute_pipeline *pipeline{ nullptr };
-    std::vector<storage_binding> buffers;
-    VkDescriptorSet set{ VK_NULL_HANDLE };
+    handles::compute_pipeline *pipeline_{ nullptr };
+    std::vector<storage_binding> buffers_;
+    VkDescriptorSet set_{ VK_NULL_HANDLE };
   };
 
-  std::vector<pipeline_set_entry> sets;
-  std::vector<allocated_set> allocated;
+  std::vector<pipeline_set_entry> sets_;
+  std::vector<allocated_set> allocated_;
 
   //! Frees all tracked descriptor sets on `ctx`'s device.
   //!
@@ -60,7 +60,7 @@ struct descriptor_cleanup
 
   //! Records a pool/set pair for later release.
   auto track(VkDescriptorPool pool, VkDescriptorSet set) -> void
-  { allocated.push_back(allocated_set{ .pool = pool, .set = set }); }
+  { allocated_.push_back(allocated_set{ .pool_ = pool, .set_ = set }); }
 };
 
 static_assert(std::is_nothrow_move_constructible_v<descriptor_cleanup>);
@@ -105,35 +105,35 @@ auto bind_or_allocate_set(context const &ctx,
  */
 struct submit_scope
 {
-  context_handle state;
-  VkCommandPool pool{ VK_NULL_HANDLE };
-  VkCommandBuffer cmd{ VK_NULL_HANDLE };
-  queue_ref queue{};
-  descriptor_cleanup cleanup{};
+  context_handle state_;
+  VkCommandPool pool_{ VK_NULL_HANDLE };
+  VkCommandBuffer cmd_{ VK_NULL_HANDLE };
+  queue_ref queue_{};
+  descriptor_cleanup cleanup_{};
 
   submit_scope() = default;
   submit_scope(submit_scope const &) = delete;
   auto operator=(submit_scope const &) -> submit_scope & = delete;
 
   submit_scope(submit_scope &&other) noexcept
-    : state(std::move(other.state)), pool(other.pool), cmd(other.cmd), queue(other.queue),
-      cleanup(std::move(other.cleanup))
+    : state_(std::move(other.state_)), pool_(other.pool_), cmd_(other.cmd_), queue_(other.queue_),
+      cleanup_(std::move(other.cleanup_))
   {
-    other.pool = VK_NULL_HANDLE;
-    other.cmd = VK_NULL_HANDLE;
+    other.pool_ = VK_NULL_HANDLE;
+    other.cmd_ = VK_NULL_HANDLE;
   }
 
   auto operator=(submit_scope &&other) noexcept -> submit_scope &
   {
     if (this == &other) { return *this; }
     release();
-    state = std::move(other.state);
-    pool = other.pool;
-    cmd = other.cmd;
-    queue = other.queue;
-    cleanup = std::move(other.cleanup);
-    other.pool = VK_NULL_HANDLE;
-    other.cmd = VK_NULL_HANDLE;
+    state_ = std::move(other.state_);
+    pool_ = other.pool_;
+    cmd_ = other.cmd_;
+    queue_ = other.queue_;
+    cleanup_ = std::move(other.cleanup_);
+    other.pool_ = VK_NULL_HANDLE;
+    other.cmd_ = VK_NULL_HANDLE;
     return *this;
   }
 
@@ -153,7 +153,7 @@ struct submit_scope
 
   //! Tracks `set` (from `pipe`'s pool) for release with this scope.
   auto track_set(handles::compute_pipeline const &pipe, VkDescriptorSet set) -> void
-  { cleanup.track(pipe.descriptor_pool, set); }
+  { cleanup_.track(pipe.descriptor_pool_, set); }
 
   //! Frees the command buffer and descriptor loans; safe to call more than once.
   //!
@@ -214,8 +214,8 @@ struct enter_submit_scope_sender
   using completion_signatures = stdexec::
     completion_signatures<stdexec::set_value_t(submit_scope), stdexec::set_error_t(error), stdexec::set_stopped_t()>;
 
-  context_handle state;
-  queue_ref queue{};
+  context_handle state_;
+  queue_ref queue_{};
 
   // cppcheck-suppress functionStatic
   // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
@@ -223,40 +223,41 @@ struct enter_submit_scope_sender
 
   template<class Receiver> struct op_state
   {
-    context_handle state;
-    queue_ref queue{};
-    Receiver receiver;
+    context_handle state_;
+    queue_ref queue_{};
+    Receiver receiver_;
 
     auto start() noexcept -> void
     {
-      if (detail::receiver_stop_requested(receiver)) {
-        stdexec::set_stopped(std::move(receiver));
+      if (detail::receiver_stop_requested(receiver_)) {
+        stdexec::set_stopped(std::move(receiver_));
         return;
       }
 
-      if (!state) {
-        stdexec::set_error(std::move(receiver), error{ .code = make_error_code(errc::invalid_argument), .detail = {} });
+      if (!state_) {
+        stdexec::set_error(
+          std::move(receiver_), error{ .code_ = make_error_code(errc::invalid_argument), .detail_ = {} });
         return;
       }
 
       result<submit_scope> opened;
 #if VKEXEC_HAS_EXCEPTIONS
       try {
-        auto facade = context_access::facade(state);
-        opened = submit_scope::open(facade, queue);
+        auto facade = context_access::facade(state_);
+        opened = submit_scope::open(facade, queue_);
       } catch (...) {
-        stdexec::set_error(std::move(receiver), unexpected_exception_error());
+        stdexec::set_error(std::move(receiver_), unexpected_exception_error());
         return;
       }
 #else
-      auto facade = context_access::facade(state);
-      opened = submit_scope::open(facade, queue);
+      auto facade = context_access::facade(state_);
+      opened = submit_scope::open(facade, queue_);
 #endif
       if (!opened) {
-        stdexec::set_error(std::move(receiver), std::move(opened.error()));
+        stdexec::set_error(std::move(receiver_), std::move(opened.error()));
         return;
       }
-      stdexec::set_value(std::move(receiver), expected_take(opened));
+      stdexec::set_value(std::move(receiver_), expected_take(opened));
     }
   };
 
@@ -264,13 +265,13 @@ struct enter_submit_scope_sender
   // cppcheck-suppress functionStatic
   [[nodiscard]] auto connect(Receiver receiver) & noexcept(std::is_nothrow_move_constructible_v<Receiver>)
     -> op_state<Receiver>
-  { return op_state<Receiver>{ state, queue, std::move(receiver) }; }
+  { return op_state<Receiver>{ state_, queue_, std::move(receiver) }; }
 
   template<class Receiver>
   // cppcheck-suppress functionStatic
   [[nodiscard]] auto connect(Receiver receiver) && noexcept(std::is_nothrow_move_constructible_v<Receiver>)
     -> op_state<Receiver>
-  { return op_state<Receiver>{ std::move(state), queue, std::move(receiver) }; }
+  { return op_state<Receiver>{ std::move(state_), queue_, std::move(receiver) }; }
 };
 
 //! Returns a sender that opens a `submit_scope` on `ctx`; null completes with invalid_argument.
@@ -296,7 +297,7 @@ struct submit_and_wait_sender
   using completion_signatures =
     stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(error), stdexec::set_stopped_t()>;
 
-  submit_scope scope;
+  submit_scope scope_;
 
   // cppcheck-suppress functionStatic
   // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
@@ -304,38 +305,38 @@ struct submit_and_wait_sender
 
   template<class Receiver> struct op_state
   {
-    submit_scope scope;
-    Receiver receiver;
+    submit_scope scope_;
+    Receiver receiver_;
 
     auto start() noexcept -> void
     {
-      if (detail::receiver_stop_requested(receiver)) {
-        scope.release();
-        stdexec::set_stopped(std::move(receiver));
+      if (detail::receiver_stop_requested(receiver_)) {
+        scope_.release();
+        stdexec::set_stopped(std::move(receiver_));
         return;
       }
 
-      auto facade = context_access::facade(scope.state);
+      auto facade = context_access::facade(scope_.state_);
       context *const host = &facade;
       status submitted;
 #if VKEXEC_HAS_EXCEPTIONS
       try {
-        submitted = host->submit_and_wait(scope.cmd, scope.queue);
+        submitted = host->submit_and_wait(scope_.cmd_, scope_.queue_);
       } catch (...) {
-        scope.release();
-        stdexec::set_error(std::move(receiver), unexpected_exception_error());
+        scope_.release();
+        stdexec::set_error(std::move(receiver_), unexpected_exception_error());
         return;
       }
 #else
-      submitted = host->submit_and_wait(scope.cmd, scope.queue);
+      submitted = host->submit_and_wait(scope_.cmd_, scope_.queue_);
 #endif
       if (!submitted) {
-        scope.release();
-        stdexec::set_error(std::move(receiver), std::move(submitted.error()));
+        scope_.release();
+        stdexec::set_error(std::move(receiver_), std::move(submitted.error()));
         return;
       }
-      scope.release();
-      stdexec::set_value(std::move(receiver));
+      scope_.release();
+      stdexec::set_value(std::move(receiver_));
     }
   };
 
@@ -346,7 +347,7 @@ struct submit_and_wait_sender
     -> op_state<Receiver>
   {
     return op_state<Receiver>{
-      std::move(scope),
+      std::move(scope_),
       std::move(receiver),
     };
   }
@@ -371,7 +372,7 @@ struct submit_fence_sender
   using completion_signatures =
     stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(error), stdexec::set_stopped_t()>;
 
-  submit_scope scope;
+  submit_scope scope_;
 
   // cppcheck-suppress functionStatic
   // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
@@ -379,19 +380,19 @@ struct submit_fence_sender
 
   template<class Receiver> struct op_state
   {
-    submit_scope scope;
-    Receiver receiver;
+    submit_scope scope_;
+    Receiver receiver_;
 
     auto start() noexcept -> void
     {
-      auto const token = detail::receiver_stop_token(receiver);
+      auto const token = detail::receiver_stop_token(receiver_);
       if (detail::stop_requested(token)) {
-        scope.release();
-        stdexec::set_stopped(std::move(receiver));
+        scope_.release();
+        stdexec::set_stopped(std::move(receiver_));
         return;
       }
 
-      auto facade = context_access::facade(scope.state);
+      auto facade = context_access::facade(scope_.state_);
       context *const host = &facade;
       VkFence fence{ VK_NULL_HANDLE };
       VkSemaphore done{ VK_NULL_HANDLE };
@@ -399,10 +400,10 @@ struct submit_fence_sender
       bool submitted_to_gpu = false;
       try {
 #endif
-        if (auto submitted = host->submit_async(scope.cmd, &done, &fence, scope.queue); !submitted) {
-          reclaim_submission_sync(*host, scope.queue.queue, done, fence);
-          scope.release();
-          stdexec::set_error(std::move(receiver), std::move(submitted.error()));
+        if (auto submitted = host->submit_async(scope_.cmd_, &done, &fence, scope_.queue_); !submitted) {
+          reclaim_submission_sync(*host, scope_.queue_.queue_, done, fence);
+          scope_.release();
+          stdexec::set_error(std::move(receiver_), std::move(submitted.error()));
           return;
         }
 #if VKEXEC_HAS_EXCEPTIONS
@@ -414,7 +415,7 @@ struct submit_fence_sender
         auto enqueued = host->enqueue_fence_wait(
           done, fence, token, [this](std::optional<error> &&wait_error, bool stopped) mutable noexcept -> void {
             std::optional<error> owned_wait_error = std::move(wait_error);
-            release_scope_and_complete(scope, std::move(receiver), std::move(owned_wait_error), stopped);
+            release_scope_and_complete(scope_, std::move(receiver_), std::move(owned_wait_error), stopped);
           });
         if (!enqueued) {
           // enqueue_fence_wait has already reclaimed the submission and synchronously completed the receiver.
@@ -422,9 +423,9 @@ struct submit_fence_sender
         }
 #if VKEXEC_HAS_EXCEPTIONS
       } catch (...) {
-        if (submitted_to_gpu) { reclaim_submission_sync(*host, scope.queue.queue, done, fence); }
-        scope.release();
-        stdexec::set_error(std::move(receiver), unexpected_exception_error());
+        if (submitted_to_gpu) { reclaim_submission_sync(*host, scope_.queue_.queue_, done, fence); }
+        scope_.release();
+        stdexec::set_error(std::move(receiver_), unexpected_exception_error());
       }
 #endif
     }
@@ -437,7 +438,7 @@ struct submit_fence_sender
     -> op_state<Receiver>
   {
     return op_state<Receiver>{
-      std::move(scope),
+      std::move(scope_),
       std::move(receiver),
     };
   }

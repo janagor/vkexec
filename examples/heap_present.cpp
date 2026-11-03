@@ -46,33 +46,33 @@
 
 namespace {
 
-constexpr std::uint32_t k_width = 64;
-constexpr std::uint32_t k_height = 64;
-constexpr std::uint32_t k_present_frames = 3;
-constexpr std::uint32_t k_triangle_vertices = 3;
-constexpr std::uint32_t k_work_count = 64;
-constexpr std::size_t k_heap_slots = 1;
-constexpr VkDeviceSize k_storage_bytes = 256;
-constexpr float k_clear_r = 0.15F;
-constexpr float k_clear_g = 0.35F;
-constexpr float k_clear_b = 0.55F;
-constexpr float k_clear_a = 1.0F;
-constexpr VkFormat k_heap_graphics_format = VK_FORMAT_R8G8B8A8_UNORM;
-constexpr std::string_view k_heap_glsl = R"(#version 460
+constexpr std::uint32_t width = 64;
+constexpr std::uint32_t height = 64;
+constexpr std::uint32_t present_frame_count = 3;
+constexpr std::uint32_t triangle_vertices = 3;
+constexpr std::uint32_t work_count = 64;
+constexpr std::size_t heap_slots = 1;
+constexpr VkDeviceSize storage_bytes = 256;
+constexpr float clear_r = 0.15F;
+constexpr float clear_g = 0.35F;
+constexpr float clear_b = 0.55F;
+constexpr float clear_a = 1.0F;
+constexpr VkFormat heap_graphics_format = VK_FORMAT_R8G8B8A8_UNORM;
+constexpr std::string_view heap_glsl = R"(#version 460
 layout(local_size_x = 64) in;
 void main() {}
 )";
 
 struct heap_push
 {
-  std::uint32_t count;
+  std::uint32_t count_;
 };
 
 auto make_requirements() -> vkexec::vulkan_requirements
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 3;
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 3;
   vkexec::feat::configure_vulkan_13(requirements);
   vkexec::ext::configure<vkexec::ext::descriptor_heap>(requirements);
   return requirements;
@@ -83,9 +83,9 @@ auto run_dynamic_rendering(vkexec::context &ctx) -> vkexec::status
   auto allocator = vkexec::examples::make_vma_allocator(ctx);
   auto img = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_image(allocator,
     vkexec::vma::image_create_info{
-      .width = k_width,
-      .height = k_height,
-      .usage = vkexec::vma::image_usage::color_storage,
+      .width_ = width,
+      .height_ = height,
+      .usage_ = vkexec::vma::image_usage::color_storage,
     }));
   auto view = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_image_view(ctx, img));
 
@@ -102,23 +102,23 @@ auto run_dynamic_rendering(vkexec::context &ctx) -> vkexec::status
   VKEXEC_TRY(vkexec::image_barrier(ctx,
     cmd,
     {
-      .image = img.handle(),
-      .old_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-      .new_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-      .src_stage = VK_PIPELINE_STAGE_2_NONE,
-      .dst_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-      .src_access = 0,
-      .dst_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+      .image_ = img.handle(),
+      .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+      .new_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+      .src_stage_ = VK_PIPELINE_STAGE_2_NONE,
+      .dst_stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+      .src_access_ = 0,
+      .dst_access_ = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
     }));
 
   vkexec::color_attachment color{};
-  color.view = view.handle();
-  color.clear.color = { { k_clear_r, k_clear_g, k_clear_b, k_clear_a } };
+  color.view_ = view.handle();
+  color.clear_.color = { { clear_r, clear_g, clear_b, clear_a } };
   std::array<vkexec::color_attachment, 1> const colors{ color };
   if (auto began = vkexec::cmd_begin_rendering(cmd,
         vkexec::rendering_info{
-          .extent = img.extent(),
-          .color = colors,
+          .extent_ = img.extent(),
+          .color_ = colors,
         });
     !began) {
     ctx.free_command_buffer(cmd);
@@ -144,9 +144,9 @@ auto run_dynamic_rendering(vkexec::context &ctx) -> vkexec::status
   }
 
   if (auto submitted = ctx.submit(vkexec::queue_submit{
-        .command_buffers = cmds,
-        .fence = fence,
-        .queue = ctx.graphics_queue() != VK_NULL_HANDLE ? ctx.graphics_queue() : ctx.compute_queue(),
+        .command_buffers_ = cmds,
+        .fence_ = fence,
+        .queue_ = ctx.graphics_queue() != VK_NULL_HANDLE ? ctx.graphics_queue() : ctx.compute_queue(),
       });
     !submitted) {
     vkDestroyFence(ctx.device(), fence, nullptr);
@@ -170,21 +170,21 @@ auto run_heap_graphics(vkexec::context &ctx) -> bool
 
   auto pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(vkexec::descriptor_heap,
     ctx,
-    vkexec::shaders::k_triangle_vert,
-    vkexec::shaders::k_triangle_frag,
+    vkexec::shaders::triangle_vert,
+    vkexec::shaders::triangle_frag,
     vkexec::heap_graphics_layout_desc{
-      .blend = vkexec::blend_mode::premultiplied,
-      .depth_test = false,
-      .depth_write = false,
-      .color_formats = { k_heap_graphics_format },
+      .blend_ = vkexec::blend_mode::premultiplied,
+      .depth_test_ = false,
+      .depth_write_ = false,
+      .color_formats_ = { heap_graphics_format },
     }));
 
   auto img = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_image(allocator,
     vkexec::vma::image_create_info{
-      .width = k_width,
-      .height = k_height,
-      .usage = vkexec::vma::image_usage::color_storage,
-      .format = k_heap_graphics_format,
+      .width_ = width,
+      .height_ = height,
+      .usage_ = vkexec::vma::image_usage::color_storage,
+      .format_ = heap_graphics_format,
     }));
   auto view = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_image_view(ctx, img));
 
@@ -202,33 +202,33 @@ auto run_heap_graphics(vkexec::context &ctx) -> bool
   if (!vkexec::image_barrier(ctx,
         cmd,
         {
-          .image = img.handle(),
-          .old_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-          .new_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-          .src_stage = VK_PIPELINE_STAGE_2_NONE,
-          .dst_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-          .src_access = 0,
-          .dst_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+          .image_ = img.handle(),
+          .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+          .new_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+          .src_stage_ = VK_PIPELINE_STAGE_2_NONE,
+          .dst_stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+          .src_access_ = 0,
+          .dst_access_ = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
         })) {
     ctx.free_command_buffer(cmd);
     return false;
   }
 
   vkexec::color_attachment color{};
-  color.view = view.handle();
-  color.clear.color = { { k_clear_r, k_clear_g, k_clear_b, k_clear_a } };
+  color.view_ = view.handle();
+  color.clear_.color = { { clear_r, clear_g, clear_b, clear_a } };
   std::array<vkexec::color_attachment, 1> const colors{ color };
   if (auto began = vkexec::cmd_begin_rendering(cmd,
         vkexec::rendering_info{
-          .extent = img.extent(),
-          .color = colors,
+          .extent_ = img.extent(),
+          .color_ = colors,
         });
     !began) {
     ctx.free_command_buffer(cmd);
     return false;
   }
 
-  vkexec::record_draw(ctx, cmd, pipe.bind(), img.extent(), k_triangle_vertices);
+  vkexec::record_draw(ctx, cmd, pipe.bind(), img.extent(), triangle_vertices);
 
   if (auto ended = vkexec::cmd_end_rendering(cmd); !ended) {
     ctx.free_command_buffer(cmd);
@@ -250,9 +250,9 @@ auto run_heap_graphics(vkexec::context &ctx) -> bool
   }
 
   if (auto submitted = ctx.submit(vkexec::queue_submit{
-        .command_buffers = cmds,
-        .fence = fence,
-        .queue = ctx.graphics_queue() != VK_NULL_HANDLE ? ctx.graphics_queue() : ctx.compute_queue(),
+        .command_buffers_ = cmds,
+        .fence_ = fence,
+        .queue_ = ctx.graphics_queue() != VK_NULL_HANDLE ? ctx.graphics_queue() : ctx.compute_queue(),
       });
     !submitted) {
     vkDestroyFence(ctx.device(), fence, nullptr);
@@ -280,18 +280,18 @@ auto run_heap_compute(vkexec::context &ctx) -> bool
 
   auto storage = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
     vkexec::vma::gpu_buffer_create_info{
-      .size = k_storage_bytes,
-      .memory = vkexec::vma::buffer_memory::device_local,
-      .shader_device_address = true,
+      .size_ = storage_bytes,
+      .memory_ = vkexec::vma::buffer_memory::device_local,
+      .shader_device_address_ = true,
     }));
   auto heap = vkexec::examples::sync_wait_value(vkexec::factory::make_descriptor_heap_buffer(
-    allocator, vkexec::descriptor_heap_byte_size(layout, k_heap_slots), layout.resource_heap_alignment));
+    allocator, vkexec::descriptor_heap_byte_size(layout, heap_slots), layout.resource_heap_alignment_));
 
   auto const storage_addr = storage.device_address();
   if (!storage_addr) { return false; }
   auto mapped = heap.mapped();
   if (auto const written = vkexec::write_storage_buffer_descriptor(
-        ctx, *storage_addr, storage.size(), mapped.subspan(0, layout.buffer_descriptor_size));
+        ctx, *storage_addr, storage.size(), mapped.subspan(0, layout.buffer_descriptor_size_));
     !written) {
     return false;
   }
@@ -299,26 +299,26 @@ auto run_heap_compute(vkexec::context &ctx) -> bool
 
   auto pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(vkexec::descriptor_heap,
     ctx,
-    k_heap_glsl,
-    vkexec::heap_layout_desc{ .specialization = {}, .local_size = vkexec::k_default_local_size },
+    heap_glsl,
+    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size },
     "heap_present.comp"));
 
-  heap_push const params{ .count = k_work_count };
+  heap_push const params{ .count_ = work_count };
   auto outcome = vkexec::try_sync_wait(stdexec::schedule(ctx.get_scheduler())
                                        | vkexec::compute_pass(vkexec::descriptor_heap,
                                          pipe,
                                          std::vector<vkexec::image_use>{},
                                          std::vector<vkexec::buffer_use>{},
                                          params,
-                                         k_work_count));
-  return !outcome.failed() && outcome.values.has_value() && !outcome.stopped;
+                                         work_count));
+  return !outcome.failed() && outcome.values_.has_value() && !outcome.stopped_;
 }
 
 auto present_frames(vkexec::owned::presenter &win, vkexec::owned::graphics_pipeline &pipeline) -> void
 {
-  for (std::uint32_t frame = 0; frame < k_present_frames; ++frame) {
+  for (std::uint32_t frame = 0; frame < present_frame_count; ++frame) {
     vkexec::examples::sync_wait_graph(
-      stdexec::schedule(win.ctx().get_scheduler()) | vkexec::draw(win, pipeline, k_triangle_vertices) | vkexec::submit);
+      stdexec::schedule(win.ctx().get_scheduler()) | vkexec::draw(win, pipeline, triangle_vertices) | vkexec::submit);
   }
 }
 
@@ -329,13 +329,13 @@ static auto run() -> int
 {
   auto win =
     vkexec::examples::sync_wait_value(vkexec::factory::make_headless_presenter(vkexec::owned::presenter::config{
-      .width = k_width,
-      .height = k_height,
-      .validation_layers = false,
-      .surface_instance_extensions = {},
-      .create_surface = {},
-      .create_depth_attachment = vkexec::vma::make_depth_attachment_factory(),
-      .requirements = make_requirements(),
+      .width_ = width,
+      .height_ = height,
+      .validation_layers_ = false,
+      .surface_instance_extensions_ = {},
+      .create_surface_ = {},
+      .create_depth_attachment_ = vkexec::vma::make_depth_attachment_factory(),
+      .requirements_ = make_requirements(),
     }));
 
   std::cout << "heap_present: window ready\n";
@@ -355,11 +355,11 @@ static auto run() -> int
   }
 
   auto pipeline = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(
-    win.ctx(), win.render_pass(), vkexec::shaders::k_triangle_vert, vkexec::shaders::k_triangle_frag));
+    win.ctx(), win.render_pass(), vkexec::shaders::triangle_vert, vkexec::shaders::triangle_frag));
 
   present_frames(win, pipeline);
   win.wait_idle();
-  std::cout << "heap_present: completed (" << k_present_frames << " headless frames)\n";
+  std::cout << "heap_present: completed (" << present_frame_count << " headless frames)\n";
   return 0;
 }
 

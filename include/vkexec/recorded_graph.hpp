@@ -12,9 +12,9 @@ class recorded_graph
 {
   struct storage
   {
-    detail::context_handle state;
-    detail::pass_cleanup cleanup;
-    explicit storage(detail::context_handle value) : state(std::move(value)) {}
+    detail::context_handle state_;
+    detail::pass_cleanup cleanup_;
+    explicit storage(detail::context_handle value) : state_(std::move(value)) {}
     storage(storage const &) = delete;
     auto operator=(storage const &) -> storage & = delete;
     storage(storage &&) = delete;
@@ -26,8 +26,8 @@ class recorded_graph
 #if VKEXEC_HAS_EXCEPTIONS
       try {
 #endif
-        auto ctx = detail::context_access::facade(state);
-        cleanup.release(ctx);
+        auto ctx = detail::context_access::facade(state_);
+        cleanup_.release(ctx);
 #if VKEXEC_HAS_EXCEPTIONS
       } catch (...) {
         std::terminate();
@@ -37,12 +37,12 @@ class recorded_graph
   };
   template<class Steps> struct model final : storage
   {
-    Steps steps;
-    model(detail::context_handle state, Steps value) : storage(std::move(state)), steps(std::move(value)) {}
+    Steps steps_;
+    model(detail::context_handle state, Steps value) : storage(std::move(state)), steps_(std::move(value)) {}
     auto finish() -> void override
     {
-      detail::run_after_gpu(steps);
-      detail::commit_after_gpu(steps);
+      detail::run_after_gpu(steps_);
+      detail::commit_after_gpu(steps_);
     }
   };
   std::unique_ptr<storage> storage_;
@@ -122,7 +122,7 @@ public:
 #if VKEXEC_HAS_EXCEPTIONS
     try {
 #endif
-      recorded = detail::record_external(ctx, cmd, queue, plan, owned->steps, owned->cleanup);
+      recorded = detail::record_external(ctx, cmd, queue, plan, owned->steps_, owned->cleanup_);
 #if VKEXEC_HAS_EXCEPTIONS
     } catch (...) {
       owned->release();

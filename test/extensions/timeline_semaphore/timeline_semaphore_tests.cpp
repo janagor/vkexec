@@ -21,18 +21,18 @@
 
 namespace {
 
-constexpr std::uint64_t k_signal_value = 7;
+constexpr std::uint64_t signal_value = 7;
 
 }// namespace
 
 TEST_CASE("timeline_semaphore create and wait for initial value", "[vkexec][timeline][gpu]")
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 2;
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 2;
   vkexec::feat::configure<vkexec::feat::timeline_semaphore>(requirements);
 
-  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements = std::move(requirements) }));
+  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements_ = std::move(requirements) }));
   auto timeline = vkexec::test::sync_wait_value(vkexec::factory::make_timeline_semaphore(*ctx, 3));
   REQUIRE(timeline.handle() != VK_NULL_HANDLE);
   REQUIRE(timeline.wait(3));
@@ -42,11 +42,11 @@ TEST_CASE("timeline_semaphore create and wait for initial value", "[vkexec][time
 TEST_CASE("context::submit signals a timeline semaphore", "[vkexec][timeline][gpu]")
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 2;
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 2;
   vkexec::feat::configure<vkexec::feat::timeline_semaphore>(requirements);
 
-  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements = std::move(requirements) }));
+  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements_ = std::move(requirements) }));
   auto timeline = vkexec::test::sync_wait_value(vkexec::factory::make_timeline_semaphore(*ctx, 0));
 
   auto cmd_result = ctx->allocate_command_buffer();
@@ -60,15 +60,15 @@ TEST_CASE("context::submit signals a timeline semaphore", "[vkexec][timeline][gp
 
   std::array<VkCommandBuffer, 1> const cmds{ cmd };
   std::array<vkexec::semaphore_submit, 1> const signals{ vkexec::semaphore_submit{
-    .semaphore = timeline.handle(),
-    .value = k_signal_value,
+    .semaphore_ = timeline.handle(),
+    .value_ = signal_value,
   } };
 
   REQUIRE(ctx->submit(vkexec::queue_submit{
-    .command_buffers = cmds,
-    .signals = signals,
+    .command_buffers_ = cmds,
+    .signals_ = signals,
   }));
-  REQUIRE(timeline.wait(k_signal_value));
+  REQUIRE(timeline.wait(signal_value));
   ctx->free_command_buffer(cmd);
 }
 

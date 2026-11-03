@@ -14,15 +14,15 @@ namespace vkexec::detail {
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
 struct test_vulkan_dispatch
 {
-  VkDevice device{ VK_NULL_HANDLE };
-  std::array<VkQueue, 3> queues{};
-  PFN_vkQueueSubmit queue_submit{ vkQueueSubmit };
-  PFN_vkQueueSubmit2 queue_submit2{ nullptr };
-  PFN_vkGetFenceStatus get_fence_status{ vkGetFenceStatus };
-  PFN_vkWaitForFences wait_for_fences{ vkWaitForFences };
-  PFN_vkQueueWaitIdle queue_wait_idle{ vkQueueWaitIdle };
+  VkDevice device_{ VK_NULL_HANDLE };
+  std::array<VkQueue, 3> queues_{};
+  PFN_vkQueueSubmit queue_submit_{ vkQueueSubmit };
+  PFN_vkQueueSubmit2 queue_submit2_{ nullptr };
+  PFN_vkGetFenceStatus get_fence_status_{ vkGetFenceStatus };
+  PFN_vkWaitForFences wait_for_fences_{ vkWaitForFences };
+  PFN_vkQueueWaitIdle queue_wait_idle_{ vkQueueWaitIdle };
 #if VKEXEC_HAS_EXCEPTIONS
-  bool (*fail_enqueue)() = nullptr;
+  bool (*fail_enqueue_)() = nullptr;
 #endif
 };
 
@@ -33,7 +33,7 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
 [[nodiscard]] auto current_test_vulkan_dispatch() noexcept -> std::shared_ptr<test_vulkan_dispatch const>;
 [[nodiscard]] inline auto targets_queue(test_vulkan_dispatch const &dispatch, VkQueue queue) noexcept -> bool
 {
-  for (VkQueue const candidate : dispatch.queues) {
+  for (VkQueue const candidate : dispatch.queues_) {
     if (candidate != VK_NULL_HANDLE && candidate == queue) { return true; }
   }
   return false;
@@ -45,7 +45,7 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
 {
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
   if (auto dispatch = current_test_vulkan_dispatch(); dispatch && targets_queue(*dispatch, queue)) {
-    return dispatch->queue_submit(queue, count, submits, fence);
+    return dispatch->queue_submit_(queue, count, submits, fence);
   }
 #endif
   return vkQueueSubmit(queue, count, submits, fence);
@@ -59,8 +59,8 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
 {
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
   if (auto dispatch = current_test_vulkan_dispatch();
-    dispatch && targets_queue(*dispatch, queue) && dispatch->queue_submit2) {
-    return dispatch->queue_submit2(queue, count, submits, fence);
+    dispatch && targets_queue(*dispatch, queue) && dispatch->queue_submit2_) {
+    return dispatch->queue_submit2_(queue, count, submits, fence);
   }
 #endif
   return submit2(queue, count, submits, fence);
@@ -69,8 +69,8 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
 [[nodiscard]] inline auto dispatch_get_fence_status(VkDevice device, VkFence fence) -> VkResult
 {
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
-  if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device == device) {
-    return dispatch->get_fence_status(device, fence);
+  if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device_ == device) {
+    return dispatch->get_fence_status_(device, fence);
   }
 #endif
   return vkGetFenceStatus(device, fence);
@@ -83,8 +83,8 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
   std::uint64_t timeout) -> VkResult
 {
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
-  if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device == device) {
-    return dispatch->wait_for_fences(device, count, fences, wait_all, timeout);
+  if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device_ == device) {
+    return dispatch->wait_for_fences_(device, count, fences, wait_all, timeout);
   }
 #endif
   return vkWaitForFences(device, count, fences, wait_all, timeout);
@@ -94,7 +94,7 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
 {
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
   if (auto dispatch = current_test_vulkan_dispatch(); dispatch && targets_queue(*dispatch, queue)) {
-    return dispatch->queue_wait_idle(queue);
+    return dispatch->queue_wait_idle_(queue);
   }
 #endif
   return vkQueueWaitIdle(queue);

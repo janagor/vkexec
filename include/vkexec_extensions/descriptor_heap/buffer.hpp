@@ -21,7 +21,7 @@
 
 namespace vkexec {
 
-constexpr VkDeviceSize k_descriptor_heap_buffer_alignment = 4096;
+constexpr VkDeviceSize descriptor_heap_buffer_alignment = 4096;
 
 template<class B>
   requires flushable_buffer_resource<B> && device_addressable_buffer_resource<B>
@@ -59,7 +59,7 @@ namespace factory {
                && device_addressable_buffer_resource<typename A::buffer_type>
     [[nodiscard]] auto operator()(A &allocator,
       VkDeviceSize size,
-      VkDeviceSize required_alignment = k_descriptor_heap_buffer_alignment) const -> decltype(auto)
+      VkDeviceSize required_alignment = descriptor_heap_buffer_alignment) const -> decltype(auto)
     {
       using resource_type = A::buffer_type;
       auto prepared = make_sender([size]() -> result<VkDeviceSize> {
@@ -70,12 +70,12 @@ namespace factory {
         std::move(prepared) | stdexec::let_value([&allocator, required_alignment](VkDeviceSize &bytes) -> auto {
           return allocate_buffer(allocator,
                    buffer_create_info{
-                     .size = bytes,
-                     .usage = static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_DESCRIPTOR_HEAP_BIT_EXT)
-                              | static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT),
-                     .memory = memory_domain::host_visible,
-                     .shader_device_address = true,
-                     .alignment = std::max(k_descriptor_heap_buffer_alignment, required_alignment),
+                     .size_ = bytes,
+                     .usage_ = static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_DESCRIPTOR_HEAP_BIT_EXT)
+                               | static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT),
+                     .memory_ = memory_domain::host_visible,
+                     .shader_device_address_ = true,
+                     .alignment_ = std::max(descriptor_heap_buffer_alignment, required_alignment),
                    })
                  | stdexec::let_value([bytes](resource_type &resource) -> auto {
                      return make_sender([&resource, bytes]() -> result<descriptor_heap_buffer<resource_type>> {
@@ -90,7 +90,6 @@ namespace factory {
     }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_descriptor_heap_buffer_t make_descriptor_heap_buffer{};
 }// namespace factory
 

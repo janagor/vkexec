@@ -22,8 +22,8 @@ namespace {
 
 struct push_payload
 {
-  float x;
-  std::uint32_t y;
+  float x_;
+  std::uint32_t y_;
 };
 
 }// namespace
@@ -31,12 +31,12 @@ struct push_payload
 TEST_CASE("cmd_push_data records when descriptor heap is available", "[vkexec][push_data][gpu]")
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 4;
-  requirements.device_extensions.push_back(VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME);
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 4;
+  requirements.device_extensions_.push_back(VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME);
   vkexec::ext::configure<vkexec::ext::descriptor_heap>(requirements);
 
-  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements = std::move(requirements) }));
+  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements_ = std::move(requirements) }));
 
   REQUIRE(vkexec::descriptor_heap_available(vkexec::descriptor_heap_procs_for(*ctx)));
 
@@ -48,7 +48,7 @@ TEST_CASE("cmd_push_data records when descriptor heap is available", "[vkexec][p
   begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   REQUIRE(vkBeginCommandBuffer(cmd, &begin) == VK_SUCCESS);
 
-  push_payload const payload{ .x = 1.5F, .y = 9U };
+  push_payload const payload{ .x_ = 1.5F, .y_ = 9U };
   REQUIRE(vkexec::cmd_push_data(*ctx, cmd, payload));
 
   REQUIRE(vkEndCommandBuffer(cmd) == VK_SUCCESS);

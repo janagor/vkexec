@@ -10,25 +10,25 @@
 namespace vkexec {
 auto detail::make_image_view_factory::operator()() const -> result<::vkexec::owned::image_view>
 {
-  if (ctx->device() == VK_NULL_HANDLE) { return fail(errc::invalid_argument, "image_view requires a VkDevice"); }
-  if (image == VK_NULL_HANDLE) { return fail(errc::invalid_argument, "image_view requires a valid image"); }
-  if (info.format == VK_FORMAT_UNDEFINED || info.range.aspectMask == 0 || info.range.levelCount == 0
-      || info.range.layerCount == 0) {
+  if (ctx_->device() == VK_NULL_HANDLE) { return fail(errc::invalid_argument, "image_view requires a VkDevice"); }
+  if (image_ == VK_NULL_HANDLE) { return fail(errc::invalid_argument, "image_view requires a valid image"); }
+  if (info_.format_ == VK_FORMAT_UNDEFINED || info_.range_.aspectMask == 0 || info_.range_.levelCount == 0
+      || info_.range_.layerCount == 0) {
     return fail(errc::invalid_argument, "image_view requires a format and nonempty subresource range");
   }
 
   VkImageViewCreateInfo view_info{};
   view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-  view_info.image = image;
-  view_info.viewType = info.type;
-  view_info.format = info.format;
-  view_info.components = info.components;
-  view_info.subresourceRange = info.range;
+  view_info.image = image_;
+  view_info.viewType = info_.type_;
+  view_info.format = info_.format_;
+  view_info.components = info_.components_;
+  view_info.subresourceRange = info_.range_;
 
   VkImageView view{ VK_NULL_HANDLE };
-  VkResult const create_result = vkCreateImageView(ctx->device(), &view_info, nullptr, &view);
+  VkResult const create_result = vkCreateImageView(ctx_->device(), &view_info, nullptr, &view);
   if (create_result != VK_SUCCESS) { return fail(create_result, "vkCreateImageView failed"); }
-  return ::vkexec::owned::image_view{ ctx, view };
+  return ::vkexec::owned::image_view{ ctx_, view };
 }
 
 owned::image_view::image_view(context *ctx, VkImageView view) noexcept : ctx_(ctx), view_(view) {}

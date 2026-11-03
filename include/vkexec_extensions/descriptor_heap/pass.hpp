@@ -91,17 +91,17 @@ auto record_draw_indirect(context const &ctx,
  */
 template<class Push, class Dispatch> struct descriptor_compute_pass_step
 {
-  detail::compute_pass_step<Push, Dispatch> inner;
+  detail::compute_pass_step<Push, Dispatch> inner_;
 
-  [[nodiscard]] auto has_resource_declarations() const noexcept -> bool { return inner.has_resource_declarations(); }
+  [[nodiscard]] auto has_resource_declarations() const noexcept -> bool { return inner_.has_resource_declarations(); }
 
   auto declare_resources(detail::resource_state_tracker &tracker, std::size_t step, queue_ref queue) const -> status
-  { return inner.declare_resources(tracker, step, queue); }
+  { return inner_.declare_resources(tracker, step, queue); }
 
   auto record(context &ctx, VkCommandBuffer cmd, detail::pass_cleanup & /*cleanup*/) -> status
   {
-    auto const bytes = detail::push_bytes(inner.push);
-    return record_pass(ctx, cmd, inner.bind, bytes, inner.dispatch_info);
+    auto const bytes = detail::push_bytes(inner_.push_);
+    return record_pass(ctx, cmd, inner_.bind_, bytes, inner_.dispatch_info_);
   }
 };
 

@@ -20,14 +20,14 @@
 TEST_CASE("context configures Vulkan 1.4 features and descriptor heap extension", "[vkexec][vulkan][gpu]")
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 4;
-  requirements.device_extensions.push_back(VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME);
-  requirements.optional_device_extensions.push_back(VK_EXT_PRESENT_TIMING_EXTENSION_NAME);
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 4;
+  requirements.device_extensions_.push_back(VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME);
+  requirements.optional_device_extensions_.push_back(VK_EXT_PRESENT_TIMING_EXTENSION_NAME);
   vkexec::feat::configure<vkexec::feat::dynamic_rendering>(requirements);
   vkexec::ext::configure<vkexec::ext::descriptor_heap>(requirements);
 
-  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements = std::move(requirements) }));
+  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements_ = std::move(requirements) }));
   REQUIRE(ctx->device() != VK_NULL_HANDLE);
   REQUIRE(VK_API_VERSION_MAJOR(ctx->api_version()) == 1);
   REQUIRE(VK_API_VERSION_MINOR(ctx->api_version()) == 4);
@@ -36,15 +36,15 @@ TEST_CASE("context configures Vulkan 1.4 features and descriptor heap extension"
 TEST_CASE("context can require bufferDeviceAddress and dynamicRendering", "[vkexec][vulkan][gpu]")
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 3;
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 3;
   vkexec::feat::configure<vkexec::feat::buffer_device_address>(requirements);
   vkexec::feat::configure<vkexec::feat::dynamic_rendering>(requirements);
 
-  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements = std::move(requirements) }));
+  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements_ = std::move(requirements) }));
   REQUIRE(ctx->device() != VK_NULL_HANDLE);
   REQUIRE(VK_API_VERSION_MINOR(ctx->api_version()) >= 3);
-  REQUIRE(ctx->procs().get_buffer_device_address != nullptr);
+  REQUIRE(ctx->procs().get_buffer_device_address_ != nullptr);
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)

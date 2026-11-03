@@ -35,19 +35,19 @@ template<image_allocator A, class MakeAllocator>
            context &ctx, VkExtent2D extent, VkFormat format) -> result<depth_attachment> {
     struct owned_depth
     {
-      std::unique_ptr<A> allocator;
-      image_type image;
-      owned::image_view view;
+      std::unique_ptr<A> allocator_;
+      image_type image_;
+      owned::image_view view_;
     };
     auto created = make_allocator(ctx) | stdexec::let_value([&ctx, extent, format](A &created_allocator) -> auto {
       auto allocator = std::make_unique<A>(std::move(created_allocator));
       A *const allocation_source = allocator.get();
       return allocate_image(*allocation_source,
                image_create_info{
-                 .extent = { .width = extent.width, .height = extent.height, .depth = 1 },
-                 .format = format,
-                 .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-                 .queue_families = {},
+                 .extent_ = { .width = extent.width, .height = extent.height, .depth = 1 },
+                 .format_ = format,
+                 .usage_ = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                 .queue_families_ = {},
                })
              | stdexec::let_value(
                [&ctx, extent, format, allocator = std::move(allocator)](image_type &image) mutable -> auto {

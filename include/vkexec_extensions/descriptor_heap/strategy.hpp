@@ -23,18 +23,18 @@ namespace detail {
 
   struct descriptor_heap_dynamic_bind_resources_data
   {
-    handles::compute_pipeline const *pipe{ nullptr };
-    resource_table table;
-    heap_table_lower_env env;
-    std::vector<std::byte> push;
+    handles::compute_pipeline const *pipe_{ nullptr };
+    resource_table table_;
+    heap_table_lower_env env_;
+    std::vector<std::byte> push_;
   };
 
   template<push_constant_type Push> struct descriptor_heap_bind_resources_data
   {
-    handles::compute_pipeline const *pipe{ nullptr };
-    resource_table table;
-    heap_table_lower_env env;
-    VKEXEC_NO_UNIQUE_ADDRESS Push push{};
+    handles::compute_pipeline const *pipe_{ nullptr };
+    resource_table table_;
+    heap_table_lower_env env_;
+    VKEXEC_NO_UNIQUE_ADDRESS Push push_{};
   };
 
   [[nodiscard]] auto record_descriptor_heap_bind_resources_step(context &ctx,
@@ -52,17 +52,17 @@ namespace detail {
 struct descriptor_heap_t
 {
 };
-// NOLINTNEXTLINE(readability-identifier-naming)
+
 inline constexpr descriptor_heap_t descriptor_heap{};
 
 //! Descriptor-heap resource binding step for a pass graph.
 struct descriptor_heap_runtime_bind_resources_step
 {
-  handles::compute_pipeline const *pipe{ nullptr };
-  resource_table table;
-  heap_table_lower_env env;
-  std::vector<std::byte> push;
-  std::shared_ptr<detail::descriptor_heap_bind_resources_step_state> state;
+  handles::compute_pipeline const *pipe_{ nullptr };
+  resource_table table_;
+  heap_table_lower_env env_;
+  std::vector<std::byte> push_;
+  std::shared_ptr<detail::descriptor_heap_bind_resources_step_state> state_;
 
   auto record(context &ctx, VkCommandBuffer cmd, detail::pass_cleanup &cleanup) -> status;
   auto after_gpu() const -> void;
@@ -70,19 +70,19 @@ struct descriptor_heap_runtime_bind_resources_step
 
 template<detail::push_constant_type Push> struct descriptor_heap_bind_resources_step
 {
-  handles::compute_pipeline const *pipe{ nullptr };
-  resource_table table;
-  heap_table_lower_env env;
-  VKEXEC_NO_UNIQUE_ADDRESS Push push{};
-  std::shared_ptr<detail::descriptor_heap_bind_resources_step_state> state;
+  handles::compute_pipeline const *pipe_{ nullptr };
+  resource_table table_;
+  heap_table_lower_env env_;
+  VKEXEC_NO_UNIQUE_ADDRESS Push push_{};
+  std::shared_ptr<detail::descriptor_heap_bind_resources_step_state> state_;
 
   auto record(context &ctx, VkCommandBuffer cmd, detail::pass_cleanup & /*cleanup*/) -> status
   {
     return detail::record_descriptor_heap_bind_resources_step(
-      ctx, cmd, pipe, table, env, detail::push_bytes(push), state);
+      ctx, cmd, pipe_, table_, env_, detail::push_bytes(push_), state_);
   }
 
-  auto after_gpu() const -> void { detail::release_descriptor_heap_bind_resources_step(state); }
+  auto after_gpu() const -> void { detail::release_descriptor_heap_bind_resources_step(state_); }
 };
 
 [[nodiscard]] auto make_descriptor_heap_bind_resources_step(descriptor_heap_t /*strategy*/,
@@ -91,27 +91,27 @@ template<detail::push_constant_type Push> struct descriptor_heap_bind_resources_
   heap_table_lower_env env,
   std::span<std::byte const> push) -> descriptor_heap_runtime_bind_resources_step;
 
-template<std::size_t Extent>
+template<std::size_t extent>
 [[nodiscard]] auto bind_resources_custom(bind_resources_t const & /*cpo*/,
   descriptor_heap_t /*strategy*/,
   handles::compute_pipeline const &pipe,
   resource_table const &table,
   heap_table_lower_env env,
-  std::span<std::byte const, Extent> push)
+  std::span<std::byte const, extent> push)
   -> detail::expr_closure<bind_resources_t, detail::descriptor_heap_dynamic_bind_resources_data>
 {
   return detail::make_expr_closure(bind_resources_t{},
     detail::descriptor_heap_dynamic_bind_resources_data{
-      .pipe = &pipe, .table = table, .env = env, .push = { push.begin(), push.end() } });
+      .pipe_ = &pipe, .table_ = table, .env_ = env, .push_ = { push.begin(), push.end() } });
 }
 
-template<std::size_t Extent>
+template<std::size_t extent>
 [[nodiscard]] auto bind_resources_custom(bind_resources_t const & /*cpo*/,
   descriptor_heap_t strategy,
   handles::compute_pipeline const &pipe,
   resource_table const &table,
   heap_table_lower_env env,
-  std::span<std::byte, Extent> push)
+  std::span<std::byte, extent> push)
   -> detail::expr_closure<bind_resources_t, detail::descriptor_heap_dynamic_bind_resources_data>
 { return bind_resources_custom(bind_resources_t{}, strategy, pipe, table, env, std::span<std::byte const>{ push }); }
 
@@ -125,7 +125,7 @@ template<std::size_t Extent>
 {
   return detail::make_expr_closure(bind_resources_t{},
     detail::descriptor_heap_dynamic_bind_resources_data{
-      .pipe = &pipe, .table = table, .env = env, .push = { push.begin(), push.end() } });
+      .pipe_ = &pipe, .table_ = table, .env_ = env, .push_ = { push.begin(), push.end() } });
 }
 
 [[nodiscard]] inline auto bind_resources_custom(bind_resources_t const & /*cpo*/,
@@ -137,7 +137,7 @@ template<std::size_t Extent>
 {
   return detail::make_expr_closure(bind_resources_t{},
     detail::descriptor_heap_bind_resources_data<detail::no_push_constants>{
-      .pipe = &pipe, .table = table, .env = env, .push = {} });
+      .pipe_ = &pipe, .table_ = table, .env_ = env, .push_ = {} });
 }
 
 template<class Params>
@@ -150,7 +150,8 @@ template<class Params>
   Params const &params) -> detail::expr_closure<bind_resources_t, detail::descriptor_heap_bind_resources_data<Params>>
 {
   return detail::make_expr_closure(bind_resources_t{},
-    detail::descriptor_heap_bind_resources_data<Params>{ .pipe = &pipe, .table = table, .env = env, .push = params });
+    detail::descriptor_heap_bind_resources_data<Params>{
+      .pipe_ = &pipe, .table_ = table, .env_ = env, .push_ = params });
 }
 
 namespace detail {
@@ -160,9 +161,11 @@ namespace detail {
     descriptor_heap_dynamic_bind_resources_data data,
     Env const & /*env*/) -> descriptor_heap_runtime_bind_resources_step
   {
-    return {
-      .pipe = data.pipe, .table = std::move(data.table), .env = data.env, .push = std::move(data.push), .state = {}
-    };
+    return { .pipe_ = data.pipe_,
+      .table_ = std::move(data.table_),
+      .env_ = data.env_,
+      .push_ = std::move(data.push_),
+      .state_ = {} };
   }
 
   template<push_constant_type Push, class Env>
@@ -170,9 +173,11 @@ namespace detail {
     descriptor_heap_bind_resources_data<Push> data,
     Env const & /*env*/) -> descriptor_heap_bind_resources_step<Push>
   {
-    return {
-      .pipe = data.pipe, .table = std::move(data.table), .env = data.env, .push = std::move(data.push), .state = {}
-    };
+    return { .pipe_ = data.pipe_,
+      .table_ = std::move(data.table_),
+      .env_ = data.env_,
+      .push_ = std::move(data.push_),
+      .state_ = {} };
   }
 
 }// namespace detail

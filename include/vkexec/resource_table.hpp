@@ -22,38 +22,38 @@ enum class resource_kind : std::uint8_t { storage_buffer, storage_image, sampled
 //! One descriptor resource without descriptor-mechanism metadata.
 struct resource_ref
 {
-  resource_kind kind{ resource_kind::storage_buffer };
-  VkBuffer buffer{ VK_NULL_HANDLE };
-  VkDeviceSize byte_size{ 0 };
-  VkImageView image_view{ VK_NULL_HANDLE };
-  VkImageLayout image_layout{ VK_IMAGE_LAYOUT_GENERAL };
-  VkSampler sampler{ VK_NULL_HANDLE };
-  VkImage image{ VK_NULL_HANDLE };
-  VkImageSubresourceRange image_range{};
-  VkImageLayout initial_layout{ VK_IMAGE_LAYOUT_UNDEFINED };
+  resource_kind kind_{ resource_kind::storage_buffer };
+  VkBuffer buffer_{ VK_NULL_HANDLE };
+  VkDeviceSize byte_size_{ 0 };
+  VkImageView image_view_{ VK_NULL_HANDLE };
+  VkImageLayout image_layout_{ VK_IMAGE_LAYOUT_GENERAL };
+  VkSampler sampler_{ VK_NULL_HANDLE };
+  VkImage image_{ VK_NULL_HANDLE };
+  VkImageSubresourceRange image_range_{};
+  VkImageLayout initial_layout_{ VK_IMAGE_LAYOUT_UNDEFINED };
 };
 
 //! Creates a storage-buffer resource reference.
 [[nodiscard]] inline auto buffer_resource(VkBuffer buffer, VkDeviceSize byte_size) noexcept -> resource_ref
 {
-  return resource_ref{ .kind = resource_kind::storage_buffer,
-    .buffer = buffer,
-    .byte_size = byte_size,
-    .image_view = VK_NULL_HANDLE,
-    .image_layout = VK_IMAGE_LAYOUT_GENERAL,
-    .sampler = VK_NULL_HANDLE };
+  return resource_ref{ .kind_ = resource_kind::storage_buffer,
+    .buffer_ = buffer,
+    .byte_size_ = byte_size,
+    .image_view_ = VK_NULL_HANDLE,
+    .image_layout_ = VK_IMAGE_LAYOUT_GENERAL,
+    .sampler_ = VK_NULL_HANDLE };
 }
 
 //! Creates a storage-image resource reference.
 [[nodiscard]] inline auto storage_image_resource(VkImageView image_view,
   VkImageLayout image_layout = VK_IMAGE_LAYOUT_GENERAL) noexcept -> resource_ref
 {
-  return resource_ref{ .kind = resource_kind::storage_image,
-    .buffer = VK_NULL_HANDLE,
-    .byte_size = 0,
-    .image_view = image_view,
-    .image_layout = image_layout,
-    .sampler = VK_NULL_HANDLE };
+  return resource_ref{ .kind_ = resource_kind::storage_image,
+    .buffer_ = VK_NULL_HANDLE,
+    .byte_size_ = 0,
+    .image_view_ = image_view,
+    .image_layout_ = image_layout,
+    .sampler_ = VK_NULL_HANDLE };
 }
 
 //! Supplies the image, descriptor layout, and optional layout on graph entry.
@@ -64,9 +64,9 @@ struct resource_ref
   VkImageLayout initial_layout = VK_IMAGE_LAYOUT_UNDEFINED) noexcept -> resource_ref
 {
   auto result = storage_image_resource(image_view, image_layout);
-  result.image = image;
-  result.image_range = range;
-  result.initial_layout = initial_layout;
+  result.image_ = image;
+  result.image_range_ = range;
+  result.initial_layout_ = initial_layout;
   return result;
 }
 
@@ -74,12 +74,12 @@ struct resource_ref
 [[nodiscard]] inline auto sampled_image_resource(VkImageView image_view,
   VkImageLayout image_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) noexcept -> resource_ref
 {
-  return resource_ref{ .kind = resource_kind::sampled_image,
-    .buffer = VK_NULL_HANDLE,
-    .byte_size = 0,
-    .image_view = image_view,
-    .image_layout = image_layout,
-    .sampler = VK_NULL_HANDLE };
+  return resource_ref{ .kind_ = resource_kind::sampled_image,
+    .buffer_ = VK_NULL_HANDLE,
+    .byte_size_ = 0,
+    .image_view_ = image_view,
+    .image_layout_ = image_layout,
+    .sampler_ = VK_NULL_HANDLE };
 }
 
 //! Supplies the image, descriptor layout, and optional layout on graph entry.
@@ -90,28 +90,28 @@ struct resource_ref
   VkImageLayout initial_layout = VK_IMAGE_LAYOUT_UNDEFINED) noexcept -> resource_ref
 {
   auto result = sampled_image_resource(image_view, image_layout);
-  result.image = image;
-  result.image_range = range;
-  result.initial_layout = initial_layout;
+  result.image_ = image;
+  result.image_range_ = range;
+  result.initial_layout_ = initial_layout;
   return result;
 }
 
 //! Creates a sampler resource reference.
 [[nodiscard]] inline auto sampler_resource(VkSampler sampler) noexcept -> resource_ref
 {
-  return resource_ref{ .kind = resource_kind::sampler,
-    .buffer = VK_NULL_HANDLE,
-    .byte_size = 0,
-    .image_view = VK_NULL_HANDLE,
-    .image_layout = VK_IMAGE_LAYOUT_GENERAL,
-    .sampler = sampler };
+  return resource_ref{ .kind_ = resource_kind::sampler,
+    .buffer_ = VK_NULL_HANDLE,
+    .byte_size_ = 0,
+    .image_view_ = VK_NULL_HANDLE,
+    .image_layout_ = VK_IMAGE_LAYOUT_GENERAL,
+    .sampler_ = sampler };
 }
 
 //! Associates a logical shader slot with a resource.
 struct resource_binding
 {
-  std::uint32_t slot{ 0 };
-  resource_ref resource{};
+  std::uint32_t slot_{ 0 };
+  resource_ref resource_{};
 };
 
 //! Ordered bag of logical resource bindings lowered by a descriptor table backend.

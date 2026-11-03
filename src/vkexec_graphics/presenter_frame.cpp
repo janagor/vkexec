@@ -19,7 +19,7 @@
 namespace vkexec {
 
 namespace {
-  constexpr std::uint32_t k_framebuffer_attachment_count = 2;
+  constexpr std::uint32_t framebuffer_attachment_count = 2;
 }// namespace
 
 auto owned::presenter::resize(std::uint32_t width, std::uint32_t height) -> status
@@ -30,14 +30,14 @@ auto owned::presenter::resize(std::uint32_t width, std::uint32_t height) -> stat
     resize_required_ = true;
     return {};
   }
-  if (!resize_required_ && !suspended_ && width == cfg_.width && height == cfg_.height) { return {}; }
+  if (!resize_required_ && !suspended_ && width == cfg_.width_ && height == cfg_.height_) { return {}; }
   return recreate_swapchain(width, height);
 }
 
 auto owned::presenter::recreate_swapchain(std::uint32_t width, std::uint32_t height) -> status
 {
-  cfg_.width = width;
-  cfg_.height = height;
+  cfg_.width_ = width;
+  cfg_.height_ = height;
 
   // Idle before destroying framebuffers/views that may still be referenced by in-flight frames.
   if (VkResult const idle = vkDeviceWaitIdle(ctx_->device()); idle != VK_SUCCESS) {
@@ -66,12 +66,12 @@ auto owned::presenter::acquire_frame() -> result<std::optional<acquired_frame>>
   swapchain &active_swapchain = *swapchain_;
 
   auto &sync = frames_.at(frame_index_);
-  if (VkResult const wait_result = vkWaitForFences(ctx_->device(), 1, &sync.in_flight, VK_TRUE, UINT64_MAX);
+  if (VkResult const wait_result = vkWaitForFences(ctx_->device(), 1, &sync.in_flight_, VK_TRUE, UINT64_MAX);
     wait_result != VK_SUCCESS) {
     return fail(wait_result, "vkWaitForFences failed");
   }
 
-  auto acquired = active_swapchain.acquire_next_image(sync.image_available);
+  auto acquired = active_swapchain.acquire_next_image(sync.image_available_);
   if (!acquired) { return fail(acquired); }
   if (!acquired->has_value()) {
     resize_required_ = true;
@@ -87,24 +87,24 @@ auto owned::presenter::acquire_frame() -> result<std::optional<acquired_frame>>
       return fail(wait_result, "vkWaitForFences failed (swapchain image in flight)");
     }
   }
-  images_in_flight_.at(image_index) = sync.in_flight;
+  images_in_flight_.at(image_index) = sync.in_flight_;
 
   current_image_index_ = image_index;
   frame_open_ = true;
   recording_open_ = false;
   acquired_wait_consumed_ = false;
-  return acquired_frame{ .image = active_swapchain.image_at(image_index),
-    .image_view = active_swapchain.image_view_at(image_index),
-    .framebuffer = framebuffers_.at(image_index),
-    .extent = extent(),
-    .image_index = image_index };
+  return acquired_frame{ .image_ = active_swapchain.image_at(image_index),
+    .image_view_ = active_swapchain.image_view_at(image_index),
+    .framebuffer_ = framebuffers_.at(image_index),
+    .extent_ = extent(),
+    .image_index_ = image_index };
 }
 
 auto owned::presenter::begin_frame() -> result<std::optional<frame>>
 {
   VKEXEC_TRY_ASSIGN(acquired, acquire_frame());
   if (!acquired) { return std::optional<frame>{}; }
-  VkFence fence = frames_.at(frame_index_).in_flight;
+  VkFence fence = frames_.at(frame_index_).in_flight_;
   if (VkResult const reset_result = vkResetFences(ctx_->device(), 1, &fence); reset_result != VK_SUCCESS) {
     if (auto abandoned = abandon_frame(*acquired); !abandoned) { return fail(abandoned); }
     return fail(reset_result, "vkResetFences failed");
@@ -118,10 +118,10 @@ auto owned::presenter::begin_frame() -> result<std::optional<frame>>
     return fail(begin_result, "vkBeginCommandBuffer failed");
   }
   recording_open_ = true;
-  return frame{ .command_buffer = cmd,
-    .framebuffer = acquired->framebuffer,
-    .extent = acquired->extent,
-    .image_index = acquired->image_index };
+  return frame{ .command_buffer_ = cmd,
+    .framebuffer_ = acquired->framebuffer_,
+    .extent_ = acquired->extent_,
+    .image_index_ = acquired->image_index_ };
 }
 
 auto owned::presenter::end_frame(frame const &drawn, present_options options) -> result<VkFence>
@@ -132,17 +132,17 @@ auto owned::presenter::end_frame(frame const &drawn, frame_submit_options submit
 {
   if (recording_open_) { VKEXEC_TRY(finish_frame_recording(drawn)); }
   VKEXEC_TRY_ASSIGN(sync, submission_sync(drawn));
-  std::array<VkCommandBuffer, 1> const commands{ drawn.command_buffer };
+  std::array<VkCommandBuffer, 1> const commands{ drawn.command_buffer_ };
   std::vector<semaphore_submit> waits;
-  waits.reserve(1 + submit_options.waits.size());
-  waits.push_back(sync.image_available_wait);
-  waits.insert(waits.end(), submit_options.waits.begin(), submit_options.waits.end());
-  std::array<semaphore_submit, 1> const signals{ sync.render_finished_signal };
-  VKEXEC_TRY(ctx_->submit(queue_submit{ .command_buffers = commands,
-    .waits = waits,
-    .signals = signals,
-    .fence = sync.fence,
-    .queue = ctx_->graphics_queue() }));
+  waits.reserve(1 + submit_options.waits_.size());
+  waits.push_back(sync.image_available_wait_);
+  waits.insert(waits.end(), submit_options.waits_.begin(), submit_options.waits_.end());
+  std::array<semaphore_submit, 1> const signals{ sync.render_finished_signal_ };
+  VKEXEC_TRY(ctx_->submit(queue_submit{ .command_buffers_ = commands,
+    .waits_ = waits,
+    .signals_ = signals,
+    .fence_ = sync.fence_,
+    .queue_ = ctx_->graphics_queue() }));
 
   return present_submitted(drawn, options);
 }
@@ -151,7 +151,7 @@ auto owned::presenter::finish_frame_recording(frame const &drawn) -> status
 {
   VKEXEC_TRY(validate_current_frame(drawn));
   if (!recording_open_) { return fail(errc::invalid_argument, "frame command buffer is not recording"); }
-  if (VkResult const result = vkEndCommandBuffer(drawn.command_buffer); result != VK_SUCCESS) {
+  if (VkResult const result = vkEndCommandBuffer(drawn.command_buffer_); result != VK_SUCCESS) {
     return fail(result, "vkEndCommandBuffer failed");
   }
   recording_open_ = false;
@@ -160,20 +160,21 @@ auto owned::presenter::finish_frame_recording(frame const &drawn) -> status
 
 auto owned::presenter::validate_current_frame(frame const &drawn) const -> status
 {
-  if (drawn.command_buffer != command_buffers_.at(frame_index_)) {
+  if (drawn.command_buffer_ != command_buffers_.at(frame_index_)) {
     return fail(errc::invalid_argument, "operation requires the current open frame");
   }
   return validate_current_frame(
-    acquired_frame{ .framebuffer = drawn.framebuffer, .extent = drawn.extent, .image_index = drawn.image_index });
+    acquired_frame{ .framebuffer_ = drawn.framebuffer_, .extent_ = drawn.extent_, .image_index_ = drawn.image_index_ });
 }
 
 auto owned::presenter::validate_current_frame(acquired_frame const &drawn) const -> status
 {
-  if (!frame_open_ || !swapchain_ || drawn.image_index != current_image_index_
-      || drawn.framebuffer != framebuffers_.at(current_image_index_) || drawn.extent.width != extent().width
-      || drawn.extent.height != extent().height
-      || (drawn.image != VK_NULL_HANDLE && drawn.image != swapchain_->image_at(current_image_index_))
-      || (drawn.image_view != VK_NULL_HANDLE && drawn.image_view != swapchain_->image_view_at(current_image_index_))) {
+  if (!frame_open_ || !swapchain_ || drawn.image_index_ != current_image_index_
+      || drawn.framebuffer_ != framebuffers_.at(current_image_index_) || drawn.extent_.width != extent().width
+      || drawn.extent_.height != extent().height
+      || (drawn.image_ != VK_NULL_HANDLE && drawn.image_ != swapchain_->image_at(current_image_index_))
+      || (drawn.image_view_ != VK_NULL_HANDLE
+          && drawn.image_view_ != swapchain_->image_view_at(current_image_index_))) {
     return fail(errc::invalid_argument, "operation requires the current open frame");
   }
   return {};
@@ -183,7 +184,7 @@ auto owned::presenter::submission_sync(frame const &drawn) const -> result<frame
 {
   VKEXEC_TRY(validate_current_frame(drawn));
   return submission_sync(
-    acquired_frame{ .framebuffer = drawn.framebuffer, .extent = drawn.extent, .image_index = drawn.image_index });
+    acquired_frame{ .framebuffer_ = drawn.framebuffer_, .extent_ = drawn.extent_, .image_index_ = drawn.image_index_ });
 }
 
 auto owned::presenter::submission_sync(acquired_frame const &drawn) const -> result<frame_submit_sync>
@@ -191,10 +192,10 @@ auto owned::presenter::submission_sync(acquired_frame const &drawn) const -> res
   VKEXEC_TRY(validate_current_frame(drawn));
   frame_sync const &sync = frames_.at(frame_index_);
   return frame_submit_sync{
-    .image_available_wait =
-      semaphore_submit{ .semaphore = sync.image_available, .stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT },
-    .render_finished_signal = semaphore_submit{ .semaphore = render_finished_.at(current_image_index_) },
-    .fence = sync.in_flight,
+    .image_available_wait_ = semaphore_submit{ .semaphore_ = sync.image_available_,
+      .stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT },
+    .render_finished_signal_ = semaphore_submit{ .semaphore_ = render_finished_.at(current_image_index_) },
+    .fence_ = sync.in_flight_,
   };
 }
 
@@ -203,7 +204,7 @@ auto owned::presenter::present_submitted(frame const &drawn, present_options opt
   VKEXEC_TRY(validate_current_frame(drawn));
   if (recording_open_) { return fail(errc::invalid_argument, "frame command buffer is still recording"); }
   return present_submitted(
-    acquired_frame{ .framebuffer = drawn.framebuffer, .extent = drawn.extent, .image_index = drawn.image_index },
+    acquired_frame{ .framebuffer_ = drawn.framebuffer_, .extent_ = drawn.extent_, .image_index_ = drawn.image_index_ },
     options);
 }
 
@@ -215,14 +216,14 @@ auto owned::presenter::present_submitted(acquired_frame const &drawn, present_op
   if (!swapchain_) { return fail(errc::invalid_argument, "present_submitted requires a swapchain"); }
   swapchain &active_swapchain = *swapchain_;
 
-  std::array<VkSemaphore, 1> const wait_semaphores{ sync.render_finished_signal.semaphore };
+  std::array<VkSemaphore, 1> const wait_semaphores{ sync.render_finished_signal_.semaphore_ };
   auto present_result = active_swapchain.present(current_image_index_, wait_semaphores, options);
   if (!present_result) { return fail(present_result); }
   if (!*present_result) { resize_required_ = true; }
 
   // Caller may enqueue_borrowed_fence_wait on this fence; presenter retains ownership.
-  VkFence submitted = sync.fence;
-  frame_index_ = (frame_index_ + 1) % static_cast<std::uint32_t>(k_frames);
+  VkFence submitted = sync.fence_;
+  frame_index_ = (frame_index_ + 1) % static_cast<std::uint32_t>(frames);
   frame_open_ = false;
   recording_open_ = false;
   acquired_wait_consumed_ = false;
@@ -275,7 +276,7 @@ auto owned::presenter::consume_acquired_image_wait() -> status
   if (VkResult const begun = vkBeginCommandBuffer(cmd, &begin_info); begun != VK_SUCCESS) {
     return fail(begun, "vkBeginCommandBuffer failed while abandoning frame");
   }
-  std::array<VkClearValue, k_framebuffer_attachment_count> const clears{
+  std::array<VkClearValue, framebuffer_attachment_count> const clears{
     VkClearValue{ .color = VkClearColorValue{ .float32 = { 0.0F, 0.0F, 0.0F, 1.0F } } },
     VkClearValue{ .depthStencil = VkClearDepthStencilValue{ .depth = 1.0F, .stencil = 0 } },
   };
@@ -300,9 +301,9 @@ auto owned::presenter::consume_acquired_image_wait() -> status
   }
   std::array<VkCommandBuffer, 1> const commands{ cmd };
   std::array<semaphore_submit, 1> const waits{ semaphore_submit{
-    .semaphore = frames_.at(frame_index_).image_available } };
-  auto submitted = ctx_->submit(
-    queue_submit{ .command_buffers = commands, .waits = waits, .fence = consumed, .queue = ctx_->graphics_queue() });
+    .semaphore_ = frames_.at(frame_index_).image_available_ } };
+  auto submitted = ctx_->submit(queue_submit{
+    .command_buffers_ = commands, .waits_ = waits, .fence_ = consumed, .queue_ = ctx_->graphics_queue() });
   if (!submitted) {
     vkDestroyFence(ctx_->device(), consumed, nullptr);
     return fail(submitted);
@@ -343,12 +344,12 @@ auto owned::presenter::replace_abandoned_frame_sync() -> status
   }
 
   auto &sync = frames_.at(frame_index_);
-  std::ranges::replace(images_in_flight_, sync.in_flight, VkFence{ VK_NULL_HANDLE });
-  vkDestroySemaphore(ctx_->device(), sync.image_available, nullptr);
+  std::ranges::replace(images_in_flight_, sync.in_flight_, VkFence{ VK_NULL_HANDLE });
+  vkDestroySemaphore(ctx_->device(), sync.image_available_, nullptr);
   vkDestroySemaphore(ctx_->device(), render_finished_.at(current_image_index_), nullptr);
-  vkDestroyFence(ctx_->device(), sync.in_flight, nullptr);
-  sync.image_available = image_available;
-  sync.in_flight = in_flight;
+  vkDestroyFence(ctx_->device(), sync.in_flight_, nullptr);
+  sync.image_available_ = image_available;
+  sync.in_flight_ = in_flight;
   render_finished_.at(current_image_index_) = render_finished;
   return {};
 }

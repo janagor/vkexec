@@ -101,7 +101,6 @@ namespace factory {
     }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_timeline_semaphore_t make_timeline_semaphore{};
 
 }// namespace factory

@@ -34,13 +34,13 @@ using image_schema =
 struct typed_push_constants
 {
   // cppcheck-suppress unusedStructMember
-  float scale{ 1.0F };
+  float scale_{ 1.0F };
 };
 
-constexpr std::size_t k_fixed_byte_count = 16;
-constexpr std::size_t k_positions_byte_count = 64;
-constexpr std::size_t k_velocities_byte_count = 128;
-using fixed_byte_span = std::span<std::byte const, k_fixed_byte_count>;
+constexpr std::size_t fixed_byte_count = 16;
+constexpr std::size_t positions_byte_count = 64;
+constexpr std::size_t velocities_byte_count = 128;
+using fixed_byte_span = std::span<std::byte const, fixed_byte_count>;
 
 template<class Schema, class... Resources>
 concept makes_resource_table = requires(Schema schema, Resources... resources) {
@@ -83,14 +83,14 @@ static_assert(!makes_compute_pass<fixed_byte_span>);
 TEST_CASE("descriptor_schema builds an ordered resource_table", "[vkexec][descriptor_schema]")
 {
   auto const table = vkexec::make_resource_table(sim_schema{},
-    vkexec::buffer_resource(VK_NULL_HANDLE, k_positions_byte_count),
-    vkexec::buffer_resource(VK_NULL_HANDLE, k_velocities_byte_count));
+    vkexec::buffer_resource(VK_NULL_HANDLE, positions_byte_count),
+    vkexec::buffer_resource(VK_NULL_HANDLE, velocities_byte_count));
 
   REQUIRE(table.size() == sim_schema::binding_count);
-  REQUIRE(table.entries().front().slot == positions::slot);
-  REQUIRE(table.entries().front().resource.byte_size == k_positions_byte_count);
-  REQUIRE(table.entries().back().slot == velocities::slot);
-  REQUIRE(table.entries().back().resource.byte_size == k_velocities_byte_count);
+  REQUIRE(table.entries().front().slot_ == positions::slot);
+  REQUIRE(table.entries().front().resource_.byte_size_ == positions_byte_count);
+  REQUIRE(table.entries().back().slot_ == velocities::slot);
+  REQUIRE(table.entries().back().resource_.byte_size_ == velocities_byte_count);
 }
 
 TEST_CASE("schema_pass recursively lowers into one typed pass graph", "[vkexec][descriptor_schema]")
@@ -101,15 +101,15 @@ TEST_CASE("schema_pass recursively lowers into one typed pass graph", "[vkexec][
                 pipe,
                 typed_push_constants{},
                 1,
-                vkexec::buffer_resource(VK_NULL_HANDLE, k_positions_byte_count),
-                vkexec::buffer_resource(VK_NULL_HANDLE, k_velocities_byte_count));
+                vkexec::buffer_resource(VK_NULL_HANDLE, positions_byte_count),
+                vkexec::buffer_resource(VK_NULL_HANDLE, velocities_byte_count));
 
   STATIC_REQUIRE(vkexec::detail::is_sender_expr_v<decltype(expr)>);
   STATIC_REQUIRE(std::same_as<vkexec::detail::expression_tag_t<decltype(expr)>, vkexec::schema_pass_t>);
 
   auto lowered = stdexec::transform_sender(std::move(expr), stdexec::env<>{});
   STATIC_REQUIRE(vkexec::detail::is_pass_graph_sender_v<decltype(lowered)>);
-  STATIC_REQUIRE(std::tuple_size_v<decltype(lowered.steps)> == 2);
+  STATIC_REQUIRE(std::tuple_size_v<decltype(lowered.steps_)> == 2);
 }
 
 TEST_CASE("composite semantic passes fuse with surrounding primitive passes", "[vkexec][descriptor_schema]")
@@ -120,30 +120,30 @@ TEST_CASE("composite semantic passes fuse with surrounding primitive passes", "[
                 pipe,
                 typed_push_constants{},
                 1,
-                vkexec::buffer_resource(VK_NULL_HANDLE, k_positions_byte_count),
-                vkexec::buffer_resource(VK_NULL_HANDLE, k_velocities_byte_count))
+                vkexec::buffer_resource(VK_NULL_HANDLE, positions_byte_count),
+                vkexec::buffer_resource(VK_NULL_HANDLE, velocities_byte_count))
               | vkexec::barrier::compute_to_compute()
               | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{});
 
   auto lowered = stdexec::transform_sender(std::move(expr), stdexec::env<>{});
   STATIC_REQUIRE(vkexec::detail::is_pass_graph_sender_v<decltype(lowered)>);
-  STATIC_REQUIRE(std::tuple_size_v<decltype(lowered.steps)> == 4);
+  STATIC_REQUIRE(std::tuple_size_v<decltype(lowered.steps_)> == 4);
 }
 
 TEST_CASE("descriptor_schema derives explicit compute layout slots", "[vkexec][descriptor_schema]")
 {
-  constexpr std::size_t k_push_bytes = 16;
-  auto const layout = vkexec::layout_desc_from_schema(sim_schema{}, k_push_bytes, { 32, 2, 1 });
+  constexpr std::size_t push_bytes = 16;
+  auto const layout = vkexec::layout_desc_from_schema(sim_schema{}, push_bytes, { 32, 2, 1 });
 
-  REQUIRE(layout.bindings.size() == sim_schema::binding_count);
-  REQUIRE(layout.bindings.front() == vkexec::buffer_access::readwrite);
-  REQUIRE(layout.bindings.back() == vkexec::buffer_access::readonly);
-  REQUIRE(layout.binding_slots.front() == positions::slot);
-  REQUIRE(layout.binding_slots.back() == velocities::slot);
-  REQUIRE(layout.push_constant_size == k_push_bytes);
-  REQUIRE(layout.local_size.at(0) == 32);
-  REQUIRE(layout.local_size.at(1) == 2);
-  REQUIRE(layout.local_size.at(2) == 1);
+  REQUIRE(layout.bindings_.size() == sim_schema::binding_count);
+  REQUIRE(layout.bindings_.front() == vkexec::buffer_access::readwrite);
+  REQUIRE(layout.bindings_.back() == vkexec::buffer_access::readonly);
+  REQUIRE(layout.binding_slots_.front() == positions::slot);
+  REQUIRE(layout.binding_slots_.back() == velocities::slot);
+  REQUIRE(layout.push_constant_size_ == push_bytes);
+  REQUIRE(layout.local_size_.at(0) == 32);
+  REQUIRE(layout.local_size_.at(1) == 2);
+  REQUIRE(layout.local_size_.at(2) == 1);
 }
 
 TEST_CASE("descriptor_schema assigns image and sampler resource kinds", "[vkexec][descriptor_schema]")
@@ -154,12 +154,12 @@ TEST_CASE("descriptor_schema assigns image and sampler resource kinds", "[vkexec
     vkexec::sampler_resource(VK_NULL_HANDLE));
   auto const layout = vkexec::layout_desc_from_schema(image_schema{});
 
-  REQUIRE(table.entries().front().resource.kind == vkexec::resource_kind::storage_image);
-  REQUIRE(table.entries().subspan(1).front().resource.kind == vkexec::resource_kind::sampled_image);
-  REQUIRE(table.entries().back().resource.kind == vkexec::resource_kind::sampler);
-  REQUIRE(layout.binding_kinds.at(0) == vkexec::resource_kind::storage_image);
-  REQUIRE(layout.binding_kinds.at(1) == vkexec::resource_kind::sampled_image);
-  REQUIRE(layout.binding_kinds.at(2) == vkexec::resource_kind::sampler);
+  REQUIRE(table.entries().front().resource_.kind_ == vkexec::resource_kind::storage_image);
+  REQUIRE(table.entries().subspan(1).front().resource_.kind_ == vkexec::resource_kind::sampled_image);
+  REQUIRE(table.entries().back().resource_.kind_ == vkexec::resource_kind::sampler);
+  REQUIRE(layout.binding_kinds_.at(0) == vkexec::resource_kind::storage_image);
+  REQUIRE(layout.binding_kinds_.at(1) == vkexec::resource_kind::sampled_image);
+  REQUIRE(layout.binding_kinds_.at(2) == vkexec::resource_kind::sampler);
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)

@@ -19,9 +19,9 @@ enum class synchronization_backend : std::uint8_t {
 [[nodiscard]] constexpr auto select_synchronization_backend(device_capabilities const &caps) noexcept
   -> synchronization_backend
 {
-  if (!caps.synchronization2) { return synchronization_backend::legacy; }
-  return caps.api_version >= VK_API_VERSION_1_3 ? synchronization_backend::synchronization2_core
-                                                : synchronization_backend::synchronization2_khr;
+  if (!caps.synchronization2_) { return synchronization_backend::legacy; }
+  return caps.api_version_ >= VK_API_VERSION_1_3 ? synchronization_backend::synchronization2_core
+                                                 : synchronization_backend::synchronization2_khr;
 }
 
 [[nodiscard]] auto legacy_stage_mask(VkPipelineStageFlags2 value) -> result<VkPipelineStageFlags>;

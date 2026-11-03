@@ -12,8 +12,8 @@ namespace vkexec {
 auto make_vk_error(VkResult result, std::string_view context) -> error
 {
   return error{
-    .code = make_vk_error_code(static_cast<int>(result)),
-    .detail = std::string(context),
+    .code_ = make_vk_error_code(static_cast<int>(result)),
+    .detail_ = std::string(context),
   };
 }
 

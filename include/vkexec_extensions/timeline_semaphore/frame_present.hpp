@@ -25,10 +25,10 @@ namespace vkexec {
  */
 struct acquired_present_frame
 {
-  std::size_t slot{};
-  std::uint32_t image_index{};
-  std::uint64_t timeline_value{};
-  frame_ring_submit_sync submit_sync{};
+  std::size_t slot_{};
+  std::uint32_t image_index_{};
+  std::uint64_t timeline_value_{};
+  frame_ring_submit_sync submit_sync_{};
 };
 
 //! Outcome of acquire: ready to record, or swapchain needs recreate.
@@ -41,8 +41,8 @@ enum class present_acquire_status : std::uint8_t { ready, needs_recreate };
  */
 struct present_acquire_result
 {
-  present_acquire_status status{ present_acquire_status::needs_recreate };
-  acquired_present_frame frame{};
+  present_acquire_status status_{ present_acquire_status::needs_recreate };
+  acquired_present_frame frame_{};
 };
 
 /**

@@ -2,6 +2,10 @@
 
 Update code, examples, and the matching documentation together. Keep public concepts and API descriptions distinct from implementation architecture. Add a compiled example when a tutorial needs substantial code. Run the relevant build, CTest, and strict documentation build before submitting a change.
 
+# Naming
+
+Use snake_case for types, concepts, functions, variables, and constants, without a `k_` prefix. Data members end in `_`, including public members. Type and template template parameters use CamelCase; value template parameters use snake_case. Macros use UPPER_CASE. The root `.clang-tidy` enforces these conventions.
+
 # File length limits
 
 CI checks physical lines in C++ files, including blank lines and comments. Source files (`.cpp`, `.cc`, `.cxx`) are limited to 500 lines; headers (`.hpp`, `.h`, `.hxx`) to 600 lines; and files under `test/` or `benchmark/` to 800 lines. Generated and third-party directories are excluded.

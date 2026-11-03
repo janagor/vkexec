@@ -28,20 +28,20 @@ auto acquire_present_frame(owned::frame_ring &ring,
 
   auto image_index = chain.acquire_next_image(*acquire_sem);
   if (!image_index) { return fail(image_index); }
-  if (!image_index->has_value()) { return present_acquire_result{ .status = present_acquire_status::needs_recreate }; }
+  if (!image_index->has_value()) { return present_acquire_result{ .status_ = present_acquire_status::needs_recreate }; }
 
   auto const timeline_value = ring.allocate_signal_value();
   auto submit_sync = ring.make_submit_sync(slot, **image_index, timeline_value, acquire_wait_stage);
   if (!submit_sync) { return fail(submit_sync); }
 
   return present_acquire_result{
-    .status = present_acquire_status::ready,
-    .frame =
+    .status_ = present_acquire_status::ready,
+    .frame_ =
       acquired_present_frame{
-        .slot = slot,
-        .image_index = **image_index,
-        .timeline_value = timeline_value,
-        .submit_sync = *submit_sync,
+        .slot_ = slot,
+        .image_index_ = **image_index,
+        .timeline_value_ = timeline_value,
+        .submit_sync_ = *submit_sync,
       },
   };
 }
@@ -59,18 +59,18 @@ auto submit_and_present(context &ctx,
   }
 
   VKEXEC_TRY(ctx.submit(queue_submit{
-    .command_buffers = command_buffers,
-    .waits = frame.submit_sync.waits,
-    .signals = frame.submit_sync.signals,
-    .queue = submit_queue,
+    .command_buffers_ = command_buffers,
+    .waits_ = frame.submit_sync_.waits_,
+    .signals_ = frame.submit_sync_.signals_,
+    .queue_ = submit_queue,
   }));
   // Record completion before present so a later wait_slot sees this submit's timeline value.
-  VKEXEC_TRY(ring.mark_submitted(frame.slot, frame.image_index, frame.timeline_value));
+  VKEXEC_TRY(ring.mark_submitted(frame.slot_, frame.image_index_, frame.timeline_value_));
 
-  auto const finished = ring.render_finished_semaphore(frame.image_index);
+  auto const finished = ring.render_finished_semaphore(frame.image_index_);
   if (!finished) { return fail(finished); }
   std::array<VkSemaphore, 1> const present_waits{ *finished };
-  return chain.present(frame.image_index, present_waits, options);
+  return chain.present(frame.image_index_, present_waits, options);
 }
 
 }// namespace vkexec

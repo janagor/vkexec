@@ -23,14 +23,14 @@ namespace vkexec {
  */
 struct descriptor_heap_layout
 {
-  std::size_t buffer_descriptor_size{ 0 };
-  std::size_t image_descriptor_size{ 0 };
-  std::size_t descriptor_stride{ 0 };
-  VkDeviceSize resource_heap_alignment{ 0 };
-  VkDeviceSize min_resource_heap_reserved_range{ 0 };
-  std::size_t sampler_descriptor_size{ 0 };
-  VkDeviceSize sampler_heap_alignment{ 0 };
-  VkDeviceSize min_sampler_heap_reserved_range{ 0 };
+  std::size_t buffer_descriptor_size_{ 0 };
+  std::size_t image_descriptor_size_{ 0 };
+  std::size_t descriptor_stride_{ 0 };
+  VkDeviceSize resource_heap_alignment_{ 0 };
+  VkDeviceSize min_resource_heap_reserved_range_{ 0 };
+  std::size_t sampler_descriptor_size_{ 0 };
+  VkDeviceSize sampler_heap_alignment_{ 0 };
+  VkDeviceSize min_sampler_heap_reserved_range_{ 0 };
 };
 
 //! Queries descriptor-heap layout properties from `ctx`'s physical device.

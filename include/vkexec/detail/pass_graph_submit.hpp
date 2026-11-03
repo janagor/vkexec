@@ -13,29 +13,29 @@ namespace detail {
   template<class StepStorage, class Receiver> struct pass_graph_after_gpu_receiver
   {
     using receiver_concept = stdexec::receiver_t;
-    Receiver *rcvr{ nullptr };
-    StepStorage *steps{ nullptr };
+    Receiver *rcvr_{ nullptr };
+    StepStorage *steps_{ nullptr };
 
     auto set_value() && noexcept -> void
     {
 #if VKEXEC_HAS_EXCEPTIONS
       try {
 #endif
-        detail::run_after_gpu(*steps);
-        detail::commit_after_gpu(*steps);
+        detail::run_after_gpu(*steps_);
+        detail::commit_after_gpu(*steps_);
 #if VKEXEC_HAS_EXCEPTIONS
       } catch (...) {
-        stdexec::set_error(std::move(*rcvr), unexpected_exception_error());
+        stdexec::set_error(std::move(*rcvr_), unexpected_exception_error());
         return;
       }
 #endif
-      stdexec::set_value(std::move(*rcvr));
+      stdexec::set_value(std::move(*rcvr_));
     }
 
-    auto set_error(error err) && noexcept -> void { stdexec::set_error(std::move(*rcvr), std::move(err)); }
-    auto set_stopped() && noexcept -> void { stdexec::set_stopped(std::move(*rcvr)); }
+    auto set_error(error err) && noexcept -> void { stdexec::set_error(std::move(*rcvr_), std::move(err)); }
+    auto set_stopped() && noexcept -> void { stdexec::set_stopped(std::move(*rcvr_)); }
     [[nodiscard]] auto get_env() const noexcept -> decltype(stdexec::get_env(std::declval<Receiver const &>()))
-    { return stdexec::get_env(std::as_const(*rcvr)); }
+    { return stdexec::get_env(std::as_const(*rcvr_)); }
   };
 
   [[nodiscard]] constexpr auto
@@ -47,9 +47,9 @@ namespace detail {
     using sender_concept = stdexec::sender_t;
     using completion_signatures = pass_graph_completion_signatures;
 
-    std::vector<submit_scope> scopes;
-    execution_plan plan;
-    std::optional<graph_presentation> presentation;
+    std::vector<submit_scope> scopes_;
+    execution_plan plan_;
+    std::optional<graph_presentation> presentation_;
 
     // cppcheck-suppress functionStatic
     // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
@@ -57,42 +57,42 @@ namespace detail {
 
     template<class Receiver> struct op_state
     {
-      std::vector<submit_scope> scopes;
-      execution_plan plan;
-      Receiver receiver;
-      std::vector<VkSemaphore> semaphores;
-      prepared_batch_sync batch_sync;
-      std::vector<VkFence> fences;
-      bool timeline{};
-      std::optional<graph_presentation> presentation;
-      bool presented{};
+      std::vector<submit_scope> scopes_;
+      execution_plan plan_;
+      Receiver receiver_;
+      std::vector<VkSemaphore> semaphores_;
+      prepared_batch_sync batch_sync_;
+      std::vector<VkFence> fences_;
+      bool timeline_{};
+      std::optional<graph_presentation> presentation_;
+      bool presented_{};
 
       auto release(VkDevice device) noexcept -> void
       {
-        for (std::size_t index{}; index < fences.size(); ++index) {
-          VkFence fence{ fences.at(index) };
-          if (fence != VK_NULL_HANDLE && !is_borrowed_graph_fence(index, scopes.size(), presentation.has_value())) {
+        for (std::size_t index{}; index < fences_.size(); ++index) {
+          VkFence fence{ fences_.at(index) };
+          if (fence != VK_NULL_HANDLE && !is_borrowed_graph_fence(index, scopes_.size(), presentation_.has_value())) {
             vkDestroyFence(device, fence, nullptr);
           }
         }
-        fences.clear();
-        for (VkSemaphore semaphore : semaphores) {
+        fences_.clear();
+        for (VkSemaphore semaphore : semaphores_) {
           if (semaphore != VK_NULL_HANDLE) { vkDestroySemaphore(device, semaphore, nullptr); }
         }
-        semaphores.clear();
-        batch_sync = {};
-        scopes.clear();
+        semaphores_.clear();
+        batch_sync_ = {};
+        scopes_.clear();
       }
 
       [[nodiscard]] auto create_sync(context &facade) -> status
       {
-        timeline = facade.capabilities().timeline_semaphore && scopes.size() > std::size_t{ 1 };
-        auto const semaphore_count = timeline ? scopes.size() : graph_dependency_count(plan);
-        semaphores.reserve(semaphore_count);
-        fences.reserve(scopes.size());
-        for (std::size_t index{}; index < scopes.size(); ++index) {
-          if (presentation && index + std::size_t{ 1 } == scopes.size()) {
-            fences.push_back(presentation->sync.fence);
+        timeline_ = facade.capabilities().timeline_semaphore_ && scopes_.size() > std::size_t{ 1 };
+        auto const semaphore_count = timeline_ ? scopes_.size() : graph_dependency_count(plan_);
+        semaphores_.reserve(semaphore_count);
+        fences_.reserve(scopes_.size());
+        for (std::size_t index{}; index < scopes_.size(); ++index) {
+          if (presentation_ && index + std::size_t{ 1 } == scopes_.size()) {
+            fences_.push_back(presentation_->sync_.fence_);
             continue;
           }
           VkFence fence{ VK_NULL_HANDLE };
@@ -102,7 +102,7 @@ namespace detail {
             created != VK_SUCCESS) {
             return fail(created, "vkCreateFence failed");
           }
-          fences.push_back(fence);
+          fences_.push_back(fence);
         }
         for (std::size_t index{}; index < semaphore_count; ++index) {
           VkSemaphore semaphore{ VK_NULL_HANDLE };
@@ -111,48 +111,48 @@ namespace detail {
           type_info.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
           VkSemaphoreCreateInfo semaphore_info{};
           semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-          semaphore_info.pNext = timeline ? &type_info : nullptr;
+          semaphore_info.pNext = timeline_ ? &type_info : nullptr;
           if (VkResult const created = vkCreateSemaphore(facade.device(), &semaphore_info, nullptr, &semaphore);
             created != VK_SUCCESS) {
             return fail(created, "vkCreateSemaphore failed");
           }
-          semaphores.push_back(semaphore);
+          semaphores_.push_back(semaphore);
         }
         return {};
       }
 
       [[nodiscard]] auto submit_batch(context &facade, std::size_t index) -> status
       {
-        auto const &scope = scopes.at(index);
-        std::array<VkCommandBuffer, 1> const commands{ scope.cmd };
-        if (presentation && index + std::size_t{ 1 } == scopes.size()) {
-          VkFence fence{ fences.at(index) };
+        auto const &scope = scopes_.at(index);
+        std::array<VkCommandBuffer, 1> const commands{ scope.cmd_ };
+        if (presentation_ && index + std::size_t{ 1 } == scopes_.size()) {
+          VkFence fence{ fences_.at(index) };
           if (VkResult const reset = vkResetFences(facade.device(), 1, &fence); reset != VK_SUCCESS) {
             return fail(reset, "vkResetFences failed for graph presentation");
           }
         }
         return facade.submit(queue_submit{
-          .command_buffers = commands,
-          .waits = batch_sync.waits_for(index),
-          .signals = batch_sync.signals_for(index),
-          .fence = fences.at(index),
-          .queue = scope.queue.queue,
+          .command_buffers_ = commands,
+          .waits_ = batch_sync_.waits_for(index),
+          .signals_ = batch_sync_.signals_for(index),
+          .fence_ = fences_.at(index),
+          .queue_ = scope.queue_.queue_,
         });
       }
 
       auto start() noexcept -> void
       {
-        if (detail::receiver_stop_requested(receiver)) {
-          if (presentation) {
-            if (auto abandoned = presentation->abort(presentation_abort_state::acquired_only); !abandoned) {
-              stdexec::set_error(std::move(receiver), std::move(abandoned.error()));
+        if (detail::receiver_stop_requested(receiver_)) {
+          if (presentation_) {
+            if (auto abandoned = presentation_->abort_(presentation_abort_state::acquired_only); !abandoned) {
+              stdexec::set_error(std::move(receiver_), std::move(abandoned.error()));
               return;
             }
           }
-          stdexec::set_stopped(std::move(receiver));
+          stdexec::set_stopped(std::move(receiver_));
           return;
         }
-        auto facade = context_access::facade(scopes.front().state);
+        auto facade = context_access::facade(scopes_.front().state_);
         auto *device = facade.device();
         std::size_t submitted{};
 #if VKEXEC_HAS_EXCEPTIONS
@@ -162,12 +162,12 @@ namespace detail {
             finish_error(facade, submitted, std::move(created.error()));
             return;
           }
-          batch_sync = prepare_batch_sync(plan,
-            semaphores,
-            timeline,
-            presentation ? &presentation->sync.image_available_wait : nullptr,
-            presentation ? &presentation->sync.render_finished_signal : nullptr);
-          for (std::size_t index{}; index < scopes.size(); ++index) {
+          batch_sync_ = prepare_batch_sync(plan_,
+            semaphores_,
+            timeline_,
+            presentation_ ? &presentation_->sync_.image_available_wait_ : nullptr,
+            presentation_ ? &presentation_->sync_.render_finished_signal_ : nullptr);
+          for (std::size_t index{}; index < scopes_.size(); ++index) {
             auto submitted_status = submit_batch(facade, index);
             if (!submitted_status) {
               finish_error(facade, submitted, std::move(submitted_status.error()));
@@ -175,32 +175,32 @@ namespace detail {
             }
             ++submitted;
           }
-          if (presentation) {
-            if (auto present_result = presentation->present(); !present_result) {
+          if (presentation_) {
+            if (auto present_result = presentation_->present_(); !present_result) {
               finish_error(facade, submitted, std::move(present_result.error()));
               return;
             }
-            this->presented = true;
+            this->presented_ = true;
           }
-          auto const token = detail::receiver_stop_token(receiver);
-          VkFence terminal_fence{ fences.back() };
-          fences.back() = VK_NULL_HANDLE;
+          auto const token = detail::receiver_stop_token(receiver_);
+          VkFence terminal_fence{ fences_.back() };
+          fences_.back() = VK_NULL_HANDLE;
           status enqueued;
 #if VKEXEC_HAS_EXCEPTIONS
           try {
 #endif
             auto completed = [this, device](std::optional<error> wait_error, bool stopped) mutable noexcept -> void {
               release(device);
-              detail::complete_after_reclaim(std::move(receiver), std::move(wait_error), stopped);
+              detail::complete_after_reclaim(std::move(receiver_), std::move(wait_error), stopped);
             };
-            if (presentation) {
+            if (presentation_) {
               enqueued = facade.enqueue_borrowed_fence_wait(terminal_fence, token, std::move(completed));
             } else {
               enqueued = facade.enqueue_fence_wait(VK_NULL_HANDLE, terminal_fence, token, std::move(completed));
             }
 #if VKEXEC_HAS_EXCEPTIONS
           } catch (...) {
-            fences.back() = terminal_fence;
+            fences_.back() = terminal_fence;
             throw;
           }
 #endif
@@ -216,10 +216,10 @@ namespace detail {
       {
         if (submitted != 0) {
           auto const count = static_cast<std::uint32_t>(submitted);
-          constexpr std::uint32_t k_retirement_attempts = 3;
+          constexpr std::uint32_t retirement_attempts = 3;
           bool retired = false;
-          for (std::uint32_t attempt = 0; attempt < k_retirement_attempts; ++attempt) {
-            VkResult const waited = vkWaitForFences(facade.device(), count, fences.data(), VK_TRUE, UINT64_MAX);
+          for (std::uint32_t attempt = 0; attempt < retirement_attempts; ++attempt) {
+            VkResult const waited = vkWaitForFences(facade.device(), count, fences_.data(), VK_TRUE, UINT64_MAX);
             if (waited == VK_SUCCESS || waited == VK_ERROR_DEVICE_LOST) {
               retired = true;
               break;
@@ -227,40 +227,42 @@ namespace detail {
           }
           if (!retired) { std::terminate(); }
         }
-        if (presentation && !presented) {
-          auto const abort_state = submitted == scopes.size() ? presentation_abort_state::final_submit_completed
-                                                              : presentation_abort_state::acquired_only;
-          if (auto abandoned = presentation->abort(abort_state); !abandoned) { failure = std::move(abandoned.error()); }
+        if (presentation_ && !presented_) {
+          auto const abort_state = submitted == scopes_.size() ? presentation_abort_state::final_submit_completed
+                                                               : presentation_abort_state::acquired_only;
+          if (auto abandoned = presentation_->abort_(abort_state); !abandoned) {
+            failure = std::move(abandoned.error());
+          }
         }
         release(facade.device());
-        stdexec::set_error(std::move(receiver), std::move(failure));
+        stdexec::set_error(std::move(receiver_), std::move(failure));
       }
     };
 
     template<class Receiver> [[nodiscard]] auto connect(Receiver receiver) && -> op_state<Receiver>
     {
       return op_state<Receiver>{
-        .scopes = std::move(scopes),
-        .plan = std::move(plan),
-        .receiver = std::move(receiver),
-        .semaphores = {},
-        .batch_sync = {},
-        .fences = {},
-        .timeline = false,
-        .presentation = std::move(presentation),
-        .presented = false,
+        .scopes_ = std::move(scopes_),
+        .plan_ = std::move(plan_),
+        .receiver_ = std::move(receiver),
+        .semaphores_ = {},
+        .batch_sync_ = {},
+        .fences_ = {},
+        .timeline_ = false,
+        .presentation_ = std::move(presentation_),
+        .presented_ = false,
       };
     }
   };
 
   template<class StepStorage, class Receiver> struct pass_graph_op_state
   {
-    context_handle state;
-    StepStorage steps;
-    std::vector<queue_affinity> step_queues;
-    std::vector<std::vector<std::size_t>> step_predecessors;
-    std::optional<graph_presentation> presentation;
-    Receiver receiver;
+    context_handle state_;
+    StepStorage steps_;
+    std::vector<queue_affinity> step_queues_;
+    std::vector<std::vector<std::size_t>> step_predecessors_;
+    std::optional<graph_presentation> presentation_;
+    Receiver receiver_;
     using child_receiver_t = pass_graph_after_gpu_receiver<StepStorage, Receiver>;
     using fence_sender_t = detail::graph_submit_sender;
     using completion_sender_t =
@@ -275,9 +277,9 @@ namespace detail {
 #endif
     struct submit_op_holder
     {
-      submit_op_t op;
+      submit_op_t op_;
       submit_op_holder(detail::graph_submit_sender sender, scheduler sched, child_receiver_t child)
-        : op(stdexec::connect(stdexec::continues_on(std::move(sender), std::move(sched)), std::move(child)))
+        : op_(stdexec::connect(stdexec::continues_on(std::move(sender), std::move(sched)), std::move(child)))
       {}
       ~submit_op_holder() = default;
       submit_op_holder(submit_op_holder const &) = delete;
@@ -289,30 +291,30 @@ namespace detail {
 #pragma GCC diagnostic pop
 #endif
 
-    std::optional<submit_op_holder> submit_op;
+    std::optional<submit_op_holder> submit_op_;
 
     auto fail_before_submit(error failure) noexcept -> void
     {
-      if (presentation) {
-        if (auto abandoned = presentation->abort(presentation_abort_state::acquired_only); !abandoned) {
+      if (presentation_) {
+        if (auto abandoned = presentation_->abort_(presentation_abort_state::acquired_only); !abandoned) {
           failure = std::move(abandoned.error());
         }
       }
-      stdexec::set_error(std::move(receiver), std::move(failure));
+      stdexec::set_error(std::move(receiver_), std::move(failure));
     }
 
     [[nodiscard]] auto prepare_presentation(execution_plan const &plan) -> status
     {
-      if (!presentation) { return {}; }
-      if (plan.batches.empty() || !detail::same_queue(plan.batches.back().queue, presentation->queue)) {
+      if (!presentation_) { return {}; }
+      if (plan.batches_.empty() || !detail::same_queue(plan.batches_.back().queue_, presentation_->queue_)) {
         return fail(errc::invalid_argument, "presentation requires a final batch on the presenter's graphics queue");
       }
-      auto sync = presentation->prepare();
+      auto sync = presentation_->prepare_();
       if (!sync) { return fail(sync); }
-      presentation->sync = expected_take(sync);
-      if (presentation->sync.fence == VK_NULL_HANDLE
-          || presentation->sync.image_available_wait.semaphore == VK_NULL_HANDLE
-          || presentation->sync.render_finished_signal.semaphore == VK_NULL_HANDLE) {
+      presentation_->sync_ = expected_take(sync);
+      if (presentation_->sync_.fence_ == VK_NULL_HANDLE
+          || presentation_->sync_.image_available_wait_.semaphore_ == VK_NULL_HANDLE
+          || presentation_->sync_.render_finished_signal_.semaphore_ == VK_NULL_HANDLE) {
         return fail(errc::invalid_argument, "presentation returned incomplete synchronization");
       }
       return {};
@@ -321,74 +323,75 @@ namespace detail {
     [[nodiscard]] auto prepare_terminal(context &facade, execution_plan &plan, std::vector<submit_scope> &scopes)
       -> status
     {
-      if (step_predecessors.empty()) { return {}; }
+      if (step_predecessors_.empty()) { return {}; }
       auto sinks = detail::terminal_batches(plan);
-      if (presentation) {
-        auto const final_index = plan.batches.size() - std::size_t{ 1 };
+      if (presentation_) {
+        auto const final_index = plan.batches_.size() - std::size_t{ 1 };
         for (std::size_t const index : sinks) {
-          if (index != final_index) { plan.batches.back().predecessors.push_back(index); }
+          if (index != final_index) { plan.batches_.back().predecessors_.push_back(index); }
         }
         return {};
       }
       if (sinks.size() <= std::size_t{ 1 }) { return {}; }
-      detail::execution_batch join{ .queue = facade.compute_queue_ref(),
-        .first_step = detail::pass_step_count(steps),
-        .end_step = detail::pass_step_count(steps),
-        .predecessors = std::move(sinks) };
-      auto opened = submit_scope::open(facade, join.queue);
+      detail::execution_batch join{ .queue_ = facade.compute_queue_ref(),
+        .first_step_ = detail::pass_step_count(steps_),
+        .end_step_ = detail::pass_step_count(steps_),
+        .predecessors_ = std::move(sinks) };
+      auto opened = submit_scope::open(facade, join.queue_);
       if (!opened) { return fail(opened); }
       scopes.push_back(expected_take(opened));
       VKEXEC_TRY(scopes.back().end_recording());
-      plan.batches.push_back(std::move(join));
+      plan.batches_.push_back(std::move(join));
       return {};
     }
 
     auto start() noexcept -> void
     {
-      if (detail::receiver_stop_requested(receiver)) {
-        if (presentation) {
-          if (auto abandoned = presentation->abort(presentation_abort_state::acquired_only); !abandoned) {
-            stdexec::set_error(std::move(receiver), std::move(abandoned.error()));
+      if (detail::receiver_stop_requested(receiver_)) {
+        if (presentation_) {
+          if (auto abandoned = presentation_->abort_(presentation_abort_state::acquired_only); !abandoned) {
+            stdexec::set_error(std::move(receiver_), std::move(abandoned.error()));
             return;
           }
         }
-        stdexec::set_stopped(std::move(receiver));
+        stdexec::set_stopped(std::move(receiver_));
         return;
       }
 #if VKEXEC_HAS_EXCEPTIONS
       try {
 #endif
-        if (!state) {
+        if (!state_) {
           fail_before_submit(make_error(errc::invalid_argument, "pass graph requires a context"));
           return;
         }
-        auto facade = context_access::facade(state);
-        auto planned = detail::prepare_graph(facade, steps, step_queues, step_predecessors, facade.compute_queue_ref());
+        auto facade = context_access::facade(state_);
+        auto planned =
+          detail::prepare_graph(facade, steps_, step_queues_, step_predecessors_, facade.compute_queue_ref());
         if (!planned) {
           fail_before_submit(std::move(planned.error()));
           return;
         }
-        if (auto ready = prepare_presentation(planned->execution); !ready) {
+        if (auto ready = prepare_presentation(planned->execution_); !ready) {
           fail_before_submit(std::move(ready.error()));
           return;
         }
         auto prepared =
-          detail::record_execution(state, *planned, steps, presentation ? presentation->image : VK_NULL_HANDLE);
+          detail::record_execution(state_, *planned, steps_, presentation_ ? presentation_->image_ : VK_NULL_HANDLE);
         if (!prepared) {
           fail_before_submit(std::move(prepared.error()));
           return;
         }
         auto scopes = expected_take(prepared);
-        if (auto terminal = prepare_terminal(facade, planned->execution, scopes); !terminal) {
+        if (auto terminal = prepare_terminal(facade, planned->execution_, scopes); !terminal) {
           fail_before_submit(std::move(terminal.error()));
           return;
         }
-        auto &child = submit_op.emplace(detail::graph_submit_sender{ .scopes = std::move(scopes),
-                                          .plan = std::move(planned->execution),
-                                          .presentation = std::move(presentation) },
-          scheduler_access::make(state),
-          child_receiver_t{ .rcvr = &receiver, .steps = &steps });
-        stdexec::start(child.op);
+        auto &child = submit_op_.emplace(detail::graph_submit_sender{ .scopes_ = std::move(scopes),
+                                           .plan_ = std::move(planned->execution_),
+                                           .presentation_ = std::move(presentation_) },
+          scheduler_access::make(state_),
+          child_receiver_t{ .rcvr_ = &receiver_, .steps_ = &steps_ });
+        stdexec::start(child.op_);
 #if VKEXEC_HAS_EXCEPTIONS
       } catch (...) {
         fail_before_submit(unexpected_exception_error());

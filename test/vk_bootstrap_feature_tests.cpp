@@ -25,12 +25,12 @@ TEST_CASE("private feature adapter retains required and optional requests", "[vk
   vkexec::detail::enable_extension_feature_if_present(requirements, optional);
 
   auto copy = requirements;
-  REQUIRE(copy.required_extension_features.size() == 1);
-  REQUIRE(copy.optional_extension_features.size() == 1);
+  REQUIRE(copy.required_extension_features_.size() == 1);
+  REQUIRE(copy.optional_extension_features_.size() == 1);
 
   auto moved = std::move(requirements);
-  REQUIRE(moved.required_extension_features.size() == 1);
-  REQUIRE(moved.optional_extension_features.size() == 1);
+  REQUIRE(moved.required_extension_features_.size() == 1);
+  REQUIRE(moved.optional_extension_features_.size() == 1);
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)

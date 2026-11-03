@@ -13,21 +13,21 @@ namespace vkexec::feat {
 
 namespace {
 
-  constexpr promotion k_promotion{
-    .core_major = 1,
-    .core_minor = 2,
-    .khr_extension = VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
+  constexpr promotion feature_promotion{
+    .core_major_ = 1,
+    .core_minor_ = 2,
+    .khr_extension_ = VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
   };
 
 }// namespace
 
 auto feature_traits<timeline_semaphore>::available(context const &ctx) -> bool
-{ return ctx.capabilities().timeline_semaphore; }
+{ return ctx.capabilities().timeline_semaphore_; }
 
 auto feature_traits<timeline_semaphore>::configure(vulkan_requirements &req) -> void
 {
   // Prefer core 1.2 feature struct; otherwise require the KHR extension + feature.
-  if (api_at_least(req, k_promotion.core_major, k_promotion.core_minor)) {
+  if (api_at_least(req, feature_promotion.core_major_, feature_promotion.core_minor_)) {
     VkPhysicalDeviceVulkan12Features features_12{};
     features_12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
     features_12.timelineSemaphore = VK_TRUE;
@@ -35,7 +35,7 @@ auto feature_traits<timeline_semaphore>::configure(vulkan_requirements &req) -> 
     return;
   }
 
-  req.device_extensions.push_back(k_promotion.khr_extension);
+  req.device_extensions_.push_back(feature_promotion.khr_extension_);
   VkPhysicalDeviceTimelineSemaphoreFeaturesKHR features_khr{};
   features_khr.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES_KHR;
   features_khr.timelineSemaphore = VK_TRUE;

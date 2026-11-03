@@ -44,13 +44,13 @@ template<typename Feature>
 auto require_extension_feature(vulkan_requirements &requirements,
   Feature feature,
   capability_id capability = capability_id::none) -> void
-{ requirements.required_extension_features.push_back(extension_feature_access::make(std::move(feature), capability)); }
+{ requirements.required_extension_features_.push_back(extension_feature_access::make(std::move(feature), capability)); }
 
 template<typename Feature>
 auto enable_extension_feature_if_present(vulkan_requirements &requirements,
   Feature feature,
   capability_id capability = capability_id::none) -> void
-{ requirements.optional_extension_features.push_back(extension_feature_access::make(std::move(feature), capability)); }
+{ requirements.optional_extension_features_.push_back(extension_feature_access::make(std::move(feature), capability)); }
 
 }// namespace vkexec::detail
 

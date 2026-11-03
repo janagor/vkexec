@@ -22,15 +22,15 @@
 namespace vkexec {
 namespace {
 
-  constexpr int k_vulkan_glsl_dialect_version = 100;
-  constexpr int k_glsl_version_450 = 450;
-  constexpr int k_glsl_version_460 = 460;
+  constexpr int vulkan_glsl_dialect_version = 100;
+  constexpr int glsl_version_450 = 450;
+  constexpr int glsl_version_460 = 460;
 
   struct glslang_targets
   {
-    glslang::EShTargetClientVersion vulkan_client{ glslang::EShTargetVulkan_1_0 };
-    glslang::EShTargetLanguageVersion spirv{ glslang::EShTargetSpv_1_0 };
-    int default_glsl_version{ k_glsl_version_450 };
+    glslang::EShTargetClientVersion vulkan_client_{ glslang::EShTargetVulkan_1_0 };
+    glslang::EShTargetLanguageVersion spirv_{ glslang::EShTargetSpv_1_0 };
+    int default_glsl_version_{ glsl_version_450 };
   };
 
   auto targets_for_vulkan_api(std::uint32_t vulkan_api_version) -> glslang_targets
@@ -42,25 +42,25 @@ namespace {
 
     glslang_targets targets{};
     if (minor >= 4) {
-      targets.vulkan_client = glslang::EShTargetVulkan_1_4;
-      targets.spirv = glslang::EShTargetSpv_1_6;
-      targets.default_glsl_version = k_glsl_version_460;
+      targets.vulkan_client_ = glslang::EShTargetVulkan_1_4;
+      targets.spirv_ = glslang::EShTargetSpv_1_6;
+      targets.default_glsl_version_ = glsl_version_460;
     } else if (minor >= 3) {
-      targets.vulkan_client = glslang::EShTargetVulkan_1_3;
-      targets.spirv = glslang::EShTargetSpv_1_6;
-      targets.default_glsl_version = k_glsl_version_460;
+      targets.vulkan_client_ = glslang::EShTargetVulkan_1_3;
+      targets.spirv_ = glslang::EShTargetSpv_1_6;
+      targets.default_glsl_version_ = glsl_version_460;
     } else if (minor >= 2) {
-      targets.vulkan_client = glslang::EShTargetVulkan_1_2;
-      targets.spirv = glslang::EShTargetSpv_1_5;
-      targets.default_glsl_version = k_glsl_version_450;
+      targets.vulkan_client_ = glslang::EShTargetVulkan_1_2;
+      targets.spirv_ = glslang::EShTargetSpv_1_5;
+      targets.default_glsl_version_ = glsl_version_450;
     } else if (minor >= 1) {
-      targets.vulkan_client = glslang::EShTargetVulkan_1_1;
-      targets.spirv = glslang::EShTargetSpv_1_3;
-      targets.default_glsl_version = k_glsl_version_450;
+      targets.vulkan_client_ = glslang::EShTargetVulkan_1_1;
+      targets.spirv_ = glslang::EShTargetSpv_1_3;
+      targets.default_glsl_version_ = glsl_version_450;
     } else {
-      targets.vulkan_client = glslang::EShTargetVulkan_1_0;
-      targets.spirv = glslang::EShTargetSpv_1_0;
-      targets.default_glsl_version = k_glsl_version_450;
+      targets.vulkan_client_ = glslang::EShTargetVulkan_1_0;
+      targets.spirv_ = glslang::EShTargetSpv_1_0;
+      targets.default_glsl_version_ = glsl_version_450;
     }
     return targets;
   }
@@ -101,15 +101,15 @@ auto compile_glsl_to_spirv(std::string_view glsl_source,
   std::array<char const *, 1> strings{ { glsl_source.data() } };
   std::array<int, 1> lengths{ { static_cast<int>(glsl_source.size()) } };
   shader.setStringsWithLengths(strings.data(), lengths.data(), 1);
-  shader.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, k_vulkan_glsl_dialect_version);
-  shader.setEnvClient(glslang::EShClientVulkan, targets.vulkan_client);
-  shader.setEnvTarget(glslang::EShTargetSpv, targets.spirv);
+  shader.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, vulkan_glsl_dialect_version);
+  shader.setEnvClient(glslang::EShClientVulkan, targets.vulkan_client_);
+  shader.setEnvTarget(glslang::EShTargetSpv, targets.spirv_);
 
   TBuiltInResource const &resources = *GetDefaultResources();
   auto const messages =
     std::bit_cast<EShMessages>(static_cast<std::underlying_type_t<EShMessages>>(EShMsgSpvRules)
                                | static_cast<std::underlying_type_t<EShMessages>>(EShMsgVulkanRules));
-  if (!shader.parse(&resources, targets.default_glsl_version, false, messages)) {
+  if (!shader.parse(&resources, targets.default_glsl_version_, false, messages)) {
     std::string detail = "glslang parse failed for ";
     detail += name;
     detail += ":\n";

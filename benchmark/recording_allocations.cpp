@@ -12,14 +12,14 @@
 #endif
 
 namespace {
-constexpr std::size_t k_zero_size = 0;
-constexpr std::size_t k_no_alignment = 0;
-constexpr std::size_t k_nonzero_allocation_size = 1;
-constexpr std::size_t k_no_padding = 1;
+constexpr std::size_t zero_size = 0;
+constexpr std::size_t no_alignment = 0;
+constexpr std::size_t nonzero_allocation_size = 1;
+constexpr std::size_t no_padding = 1;
 struct allocation_tracking
 {
-  bool enabled{};
-  std::size_t count{};
+  bool enabled_{};
+  std::size_t count_{};
 };
 
 auto tracking_state() noexcept -> allocation_tracking &
@@ -33,32 +33,32 @@ namespace recording_allocations {
 auto begin() noexcept -> void
 {
   auto &state = tracking_state();
-  state.count = 0;
-  state.enabled = true;
+  state.count_ = 0;
+  state.enabled_ = true;
 }
 auto end() noexcept -> std::size_t
 {
   auto &state = tracking_state();
-  state.enabled = false;
-  return state.count;
+  state.enabled_ = false;
+  return state.count_;
 }
 }// namespace recording_allocations
 namespace {
-auto allocate(std::size_t size, std::size_t alignment = k_no_alignment) -> void *
+auto allocate(std::size_t size, std::size_t alignment = no_alignment) -> void *
 {
   auto &state = tracking_state();
-  if (state.enabled) { ++state.count; }
-  size = size == k_zero_size ? k_nonzero_allocation_size : size;
+  if (state.enabled_) { ++state.count_; }
+  size = size == zero_size ? nonzero_allocation_size : size;
 #ifdef _MSC_VER
   // Global allocation replacements must use the C runtime allocation API.
   // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,hicpp-no-malloc,cppcoreguidelines-owning-memory)
-  void *ptr = alignment != k_no_alignment ? _aligned_malloc(size, alignment) : std::malloc(size);
+  void *ptr = alignment != no_alignment ? _aligned_malloc(size, alignment) : std::malloc(size);
 #else
   void *ptr{};
-  if (alignment != k_no_alignment) {
+  if (alignment != no_alignment) {
     // Global allocation replacements must use the C runtime allocation API.
     // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,hicpp-no-malloc,cppcoreguidelines-owning-memory)
-    ptr = std::aligned_alloc(alignment, ((size + alignment - k_no_padding) / alignment) * alignment);
+    ptr = std::aligned_alloc(alignment, ((size + alignment - no_padding) / alignment) * alignment);
   } else {
     // Global allocation replacements must use the C runtime allocation API.
     // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,hicpp-no-malloc,cppcoreguidelines-owning-memory)
@@ -73,10 +73,10 @@ auto allocate(std::size_t size, std::size_t alignment = k_no_alignment) -> void 
 #endif
 }
 
-auto deallocate(void *ptr, std::size_t alignment = k_no_alignment) noexcept -> void
+auto deallocate(void *ptr, std::size_t alignment = no_alignment) noexcept -> void
 {
 #ifdef _MSC_VER
-  if (alignment != k_no_alignment) {
+  if (alignment != no_alignment) {
     _aligned_free(ptr);
     return;
   }

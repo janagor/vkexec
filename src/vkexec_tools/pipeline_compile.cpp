@@ -26,8 +26,8 @@ auto create(context &ctx, std::string_view glsl, layout_desc const &desc, std::s
 
 auto detail::make_compute_pipeline_glsl_factory::operator()() const -> result<::vkexec::owned::compute_pipeline>
 {
-  VKEXEC_TRY_ASSIGN(owned, create(*ctx, glsl, desc, name));
-  return owned::compute_pipeline::make(*ctx, std::make_unique<handles::compute_pipeline>(owned));
+  VKEXEC_TRY_ASSIGN(owned, create(*ctx_, glsl_, desc_, name_));
+  return owned::compute_pipeline::make(*ctx_, std::make_unique<handles::compute_pipeline>(owned));
 }
 
 auto create(context &ctx,
@@ -50,18 +50,18 @@ auto create(context &ctx,
 auto detail::make_graphics_pipeline_glsl_factory::operator()() -> result<::vkexec::owned::graphics_pipeline>
 {
   VKEXEC_TRY_ASSIGN(gfx_resources,
-    create(*ctx, render_pass, cfg, vertex_glsl, fragment_glsl, static_cast<std::uint32_t>(buffers.size())));
+    create(*ctx_, render_pass_, cfg_, vertex_glsl_, fragment_glsl_, static_cast<std::uint32_t>(buffers_.size())));
   VkDescriptorSet set = VK_NULL_HANDLE;
-  if (!buffers.empty()) {
-    auto bound = bind_graphics_storage(*ctx, gfx_resources, buffers);
+  if (!buffers_.empty()) {
+    auto bound = bind_graphics_storage(*ctx_, gfx_resources, buffers_);
     if (!bound) {
-      destroy(*ctx, gfx_resources);
+      destroy(*ctx_, gfx_resources);
       return fail(bound);
     }
-    set = bound->set;
+    set = bound->set_;
   }
   return ::vkexec::owned::graphics_pipeline::make(
-    *ctx, std::make_unique<handles::graphics_pipeline>(gfx_resources), set, buffers);
+    *ctx_, std::make_unique<handles::graphics_pipeline>(gfx_resources), set, buffers_);
 }
 
 }// namespace vkexec

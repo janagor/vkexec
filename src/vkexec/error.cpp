@@ -24,13 +24,13 @@ namespace {
   class vkexec_error_category final : public std::error_category
   {
   public:
-    // NOLINTNEXTLINE(readability-identifier-naming,readability-convert-member-functions-to-static)
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] auto name() const noexcept -> char const * override { return "vkexec"; }
 
-    // NOLINTNEXTLINE(readability-identifier-naming,readability-convert-member-functions-to-static)
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] auto message(int error_value) const -> std::string override { return message_text(error_value); }
 
-    // NOLINTNEXTLINE(readability-identifier-naming,readability-convert-member-functions-to-static)
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] auto message_text(int error_value) const noexcept -> char const *
     {
       switch (static_cast<errc>(error_value)) {
@@ -66,13 +66,13 @@ namespace {
   class vulkan_error_category final : public std::error_category
   {
   public:
-    // NOLINTNEXTLINE(readability-identifier-naming,readability-convert-member-functions-to-static)
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] auto name() const noexcept -> char const * override { return "vkexec.vulkan"; }
 
-    // NOLINTNEXTLINE(readability-identifier-naming,readability-convert-member-functions-to-static)
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] auto message(int error_value) const -> std::string override;
 
-    // NOLINTNEXTLINE(readability-identifier-naming,readability-convert-member-functions-to-static)
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] auto message_text(int error_value) const noexcept -> char const *;
   };
 
@@ -150,14 +150,14 @@ namespace {
 
 auto category() noexcept -> std::error_category const &
 {
-  static vkexec_error_category const k_instance{};
-  return k_instance;
+  static vkexec_error_category const instance{};
+  return instance;
 }
 
 auto vulkan_category() noexcept -> std::error_category const &
 {
-  static vulkan_error_category const k_instance{};
-  return k_instance;
+  static vulkan_error_category const instance{};
+  return instance;
 }
 
 auto make_error_code(errc error) noexcept -> std::error_code
@@ -172,15 +172,15 @@ auto make_vk_error_code(int vk_result) noexcept -> std::error_code
 auto make_error(errc code, std::string detail) -> error
 {
   return error{
-    .code = make_error_code(code),
-    .detail = std::move(detail),
+    .code_ = make_error_code(code),
+    .detail_ = std::move(detail),
   };
 }
 
 auto to_string(error const &err) -> std::string
 {
-  if (err.detail.empty()) { return err.message(); }
-  return err.detail;
+  if (err.detail_.empty()) { return err.message(); }
+  return err.detail_;
 }
 
 }// namespace vkexec

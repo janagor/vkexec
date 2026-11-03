@@ -66,54 +66,54 @@ namespace {
 
 auto detail::make_gpu_buffer_factory::operator()() const -> result<::vkexec::vma::gpu_buffer>
 {
-  if (info.size == 0) { return fail(errc::invalid_argument, "vkexec::gpu_buffer size must be > 0"); }
-  if (allocator == nullptr || allocator->native_handle() == VK_NULL_HANDLE) {
+  if (info_.size_ == 0) { return fail(errc::invalid_argument, "vkexec::gpu_buffer size must be > 0"); }
+  if (allocator_ == nullptr || allocator_->native_handle() == VK_NULL_HANDLE) {
     return fail(errc::invalid_argument, "vkexec::gpu_buffer requires a VMA allocator");
   }
 
-  bool const want_device_address = info.shader_device_address;
-  if (want_device_address && !allocator->ctx().capabilities().buffer_device_address) {
+  bool const want_device_address = info_.shader_device_address_;
+  if (want_device_address && !allocator_->ctx().capabilities().buffer_device_address_) {
     return fail(
       errc::unsupported, "vkexec::gpu_buffer shader device address requested but bufferDeviceAddress is not enabled");
   }
 
-  VKEXEC_TRY_ASSIGN(usage, usage_for(info.memory, want_device_address));
-  usage |= info.usage;
+  VKEXEC_TRY_ASSIGN(usage, usage_for(info_.memory_, want_device_address));
+  usage |= info_.usage_;
 
   VkBufferCreateInfo bci{};
   bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-  bci.size = info.size;
+  bci.size = info_.size_;
   bci.usage = usage;
   bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-  VmaAllocationCreateInfo const aci = allocation_info_for(info.memory);
+  VmaAllocationCreateInfo const aci = allocation_info_for(info_.memory_);
 
   VkBuffer buffer_handle{ VK_NULL_HANDLE };
   VmaAllocation allocation{ VK_NULL_HANDLE };
   VmaAllocationInfo ainfo{};
   VkResult const create_result =
-    info.alignment == 0
-      ? vmaCreateBuffer(allocator->native_handle(), &bci, &aci, &buffer_handle, &allocation, &ainfo)
+    info_.alignment_ == 0
+      ? vmaCreateBuffer(allocator_->native_handle(), &bci, &aci, &buffer_handle, &allocation, &ainfo)
       : vmaCreateBufferWithAlignment(
-          allocator->native_handle(), &bci, &aci, info.alignment, &buffer_handle, &allocation, &ainfo);
+          allocator_->native_handle(), &bci, &aci, info_.alignment_, &buffer_handle, &allocation, &ainfo);
   if (create_result != VK_SUCCESS) { return fail(create_result, "vmaCreateBuffer failed"); }
 
   void *mapped_ptr = nullptr;
-  if (info.memory == vma::gpu_buffer_memory::host_visible || info.memory == vma::gpu_buffer_memory::staging) {
+  if (info_.memory_ == vma::gpu_buffer_memory::host_visible || info_.memory_ == vma::gpu_buffer_memory::staging) {
     mapped_ptr = ainfo.pMappedData;
     if (mapped_ptr == nullptr) {
-      vmaDestroyBuffer(allocator->native_handle(), buffer_handle, allocation);
+      vmaDestroyBuffer(allocator_->native_handle(), buffer_handle, allocation);
       return fail(errc::unsupported, "vmaCreateBuffer did not map host-visible memory");
     }
   }
 
-  return ::vkexec::vma::gpu_buffer{ &allocator->ctx(),
-    allocator->native_handle(),
+  return ::vkexec::vma::gpu_buffer{ &allocator_->ctx(),
+    allocator_->native_handle(),
     buffer_handle,
     allocation,
     mapped_ptr,
-    info.size,
-    info.memory,
+    info_.size_,
+    info_.memory_,
     want_device_address };
 }
 
@@ -204,13 +204,13 @@ auto vma::gpu_buffer::device_address() const -> result<VkDeviceAddress>
   if (!shader_device_address_) {
     return fail(errc::invalid_argument, "vkexec::gpu_buffer was not created with shader_device_address");
   }
-  if (ctx_ == nullptr || ctx_->procs().get_buffer_device_address == nullptr) {
+  if (ctx_ == nullptr || ctx_->procs().get_buffer_device_address_ == nullptr) {
     return fail(errc::unsupported, "vkGetBufferDeviceAddress is unavailable");
   }
   VkBufferDeviceAddressInfo info{};
   info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
   info.buffer = buffer_;
-  return ctx_->procs().get_buffer_device_address(ctx_->device(), &info);
+  return ctx_->procs().get_buffer_device_address_(ctx_->device(), &info);
 }
 
 auto vma::gpu_buffer::destroy() noexcept -> void

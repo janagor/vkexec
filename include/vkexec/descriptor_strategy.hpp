@@ -11,7 +11,6 @@ struct descriptor_sets_t
 {
 };
 
-// NOLINTNEXTLINE(readability-identifier-naming)
 inline constexpr descriptor_sets_t descriptor_sets{};
 
 }// namespace vkexec

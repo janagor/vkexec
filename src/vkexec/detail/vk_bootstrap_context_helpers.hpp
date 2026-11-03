@@ -43,7 +43,7 @@ public:
     {
       std::scoped_lock const lock(mutex_);
       if (tail_ != nullptr) {
-        tail_->next_retired = retired;
+        tail_->next_retired_ = retired;
       } else {
         head_ = retired;
       }
@@ -62,10 +62,10 @@ private:
         cv_.wait(lock, [this]() noexcept -> bool { return stopping_ || head_ != nullptr; });
         if (head_ == nullptr && stopping_) { return; }
         state.reset(head_);
-        head_ = state->next_retired;
+        head_ = state->next_retired_;
         if (head_ == nullptr) { tail_ = nullptr; }
       }
-      auto done = state->retirement_done;
+      auto done = state->retirement_done_;
       state.reset();
       done->set_value();
     }
@@ -89,22 +89,22 @@ inline auto enable_capability(device_capabilities &caps, detail::capability_id c
 {
   switch (capability) {
   case detail::capability_id::synchronization2:
-    caps.synchronization2 = true;
+    caps.synchronization2_ = true;
     break;
   case detail::capability_id::timeline_semaphore:
-    caps.timeline_semaphore = true;
+    caps.timeline_semaphore_ = true;
     break;
   case detail::capability_id::buffer_device_address:
-    caps.buffer_device_address = true;
+    caps.buffer_device_address_ = true;
     break;
   case detail::capability_id::dynamic_rendering:
-    caps.dynamic_rendering = true;
+    caps.dynamic_rendering_ = true;
     break;
   case detail::capability_id::shader_demote_to_helper_invocation:
-    caps.shader_demote_to_helper_invocation = true;
+    caps.shader_demote_to_helper_invocation_ = true;
     break;
   case detail::capability_id::shader_untyped_pointers:
-    caps.shader_untyped_pointers = true;
+    caps.shader_untyped_pointers_ = true;
     break;
   case detail::capability_id::none:
     break;
@@ -114,9 +114,9 @@ inline auto enable_capability(device_capabilities &caps, detail::capability_id c
 // Raise the request to the library floor so selectors never ask for less than vkexec needs.
 inline auto resolve_api_version(vulkan_requirements const &requirements) -> std::uint32_t
 {
-  auto const requested = VK_MAKE_API_VERSION(0, requirements.api_version_major, requirements.api_version_minor, 0);
+  auto const requested = VK_MAKE_API_VERSION(0, requirements.api_version_major_, requirements.api_version_minor_, 0);
   auto const minimum =
-    VK_MAKE_API_VERSION(0, vulkan_library::k_min_api_version_major, vulkan_library::k_min_api_version_minor, 0);
+    VK_MAKE_API_VERSION(0, vulkan_library::min_api_version_major, vulkan_library::min_api_version_minor, 0);
   return requested < minimum ? minimum : requested;
 }
 
@@ -137,7 +137,7 @@ inline auto merge_instance_extensions(vulkan_requirements const &requirements,
   // Library baselines first, then user extras; never remove required floors.
   std::vector<char const *> merged;
   append_unique(merged, vulkan_library::required_instance_extensions());
-  append_unique(merged, requirements.instance_extensions);
+  append_unique(merged, requirements.instance_extensions_);
   append_unique(merged, extra_instance_extensions);
   return merged;
 }
@@ -148,14 +148,14 @@ inline auto merge_device_extensions(vulkan_requirements const &requirements, boo
   std::vector<char const *> merged;
   append_unique(merged, vulkan_library::required_device_extensions());
   if (want_present) { append_unique(merged, vulkan_library::required_presentation_device_extensions()); }
-  append_unique(merged, requirements.device_extensions);
+  append_unique(merged, requirements.device_extensions_);
   return merged;
 }
 
 inline auto merge_features(vulkan_requirements const &requirements) -> VkPhysicalDeviceFeatures
 {
   (void)vulkan_library::required_features();
-  return requirements.features;
+  return requirements.features_;
 }
 
 inline auto configure_instance_builder(vkb::InstanceBuilder &builder,
@@ -165,9 +165,9 @@ inline auto configure_instance_builder(vkb::InstanceBuilder &builder,
 {
   builder.set_app_name("vkexec").set_engine_name("vkexec").require_api_version(
     VK_API_VERSION_MAJOR(api_version), VK_API_VERSION_MINOR(api_version));
-  if (opts.validation_layers) { builder.enable_validation_layers().use_default_debug_messenger(); }
+  if (opts.validation_layers_) { builder.enable_validation_layers().use_default_debug_messenger(); }
 
-  auto const instance_exts = merge_instance_extensions(opts.requirements, extra_instance_extensions);
+  auto const instance_exts = merge_instance_extensions(opts.requirements_, extra_instance_extensions);
   if (!instance_exts.empty()) { builder.enable_extensions(instance_exts.size(), instance_exts.data()); }
 }
 
@@ -184,7 +184,7 @@ inline auto configure_device_selector(vkb::PhysicalDeviceSelector &selector,
 
   selector.set_required_features(merge_features(requirements));
 
-  for (extension_feature const &feature : requirements.required_extension_features) {
+  for (extension_feature const &feature : requirements.required_extension_features_) {
     detail::extension_feature_access::require(feature, selector);
   }
 }
@@ -215,32 +215,32 @@ inline auto configure_optional_synchronization2(vulkan_requirements &requirement
     });
   };
   bool const feature_requested =
-    has_feature(requirements.required_extension_features) || has_feature(requirements.optional_extension_features);
+    has_feature(requirements.required_extension_features_) || has_feature(requirements.optional_extension_features_);
   if (api_version >= VK_API_VERSION_1_3) {
     if (!feature_requested) {
       VkPhysicalDeviceSynchronization2Features feature{};
       feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES;
       feature.synchronization2 = VK_TRUE;
-      requirements.optional_extension_features.push_back(
+      requirements.optional_extension_features_.push_back(
         detail::extension_feature_access::make(feature, detail::capability_id::synchronization2));
     }
     return;
   }
   if (api_version < VK_API_VERSION_1_1
       && !contains_extension(
-        requirements.instance_extensions, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME)) {
+        requirements.instance_extensions_, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME)) {
     if (!instance_extension_available(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME)) { return; }
-    requirements.instance_extensions.push_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
+    requirements.instance_extensions_.push_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
   }
-  if (!contains_extension(requirements.device_extensions, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)
-      && !contains_extension(requirements.optional_device_extensions, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)) {
-    requirements.optional_device_extensions.push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
+  if (!contains_extension(requirements.device_extensions_, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)
+      && !contains_extension(requirements.optional_device_extensions_, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)) {
+    requirements.optional_device_extensions_.push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
   }
   if (!feature_requested) {
     VkPhysicalDeviceSynchronization2FeaturesKHR feature{};
     feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR;
     feature.synchronization2 = VK_TRUE;
-    requirements.optional_extension_features.push_back(
+    requirements.optional_extension_features_.push_back(
       detail::extension_feature_access::make(feature, detail::capability_id::synchronization2));
   }
 }
@@ -250,19 +250,19 @@ inline auto apply_optional_device_requests(vkb::PhysicalDevice &physical_device,
   device_capabilities &caps) -> void
 {
   bool khr_extension_enabled{ contains_extension(
-    requirements.device_extensions, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME) };
-  for (char const *extension : requirements.optional_device_extensions) {
+    requirements.device_extensions_, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME) };
+  for (char const *extension : requirements.optional_device_extensions_) {
     if (extension == nullptr) { continue; }
-    if (contains_extension(requirements.device_extensions, extension)) { continue; }
+    if (contains_extension(requirements.device_extensions_, extension)) { continue; }
     bool const enabled = physical_device.enable_extension_if_present(extension);
     if (std::strcmp(extension, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME) == 0) { khr_extension_enabled |= enabled; }
   }
-  for (extension_feature const &feature : requirements.required_extension_features) {
+  for (extension_feature const &feature : requirements.required_extension_features_) {
     enable_capability(caps, detail::extension_feature_access::capability(feature));
   }
-  for (extension_feature const &feature : requirements.optional_extension_features) {
+  for (extension_feature const &feature : requirements.optional_extension_features_) {
     bool const already_required = std::ranges::any_of(
-      requirements.required_extension_features, [&feature](extension_feature const &required) -> bool {
+      requirements.required_extension_features_, [&feature](extension_feature const &required) -> bool {
         auto const capability = detail::extension_feature_access::capability(feature);
         return capability != detail::capability_id::none
                  ? detail::extension_feature_access::capability(required) == capability
@@ -272,7 +272,7 @@ inline auto apply_optional_device_requests(vkb::PhysicalDevice &physical_device,
     if (already_required) { continue; }
     bool const synchronization2 =
       detail::extension_feature_access::capability(feature) == detail::capability_id::synchronization2;
-    if (synchronization2 && caps.api_version < VK_API_VERSION_1_3 && !khr_extension_enabled) { continue; }
+    if (synchronization2 && caps.api_version_ < VK_API_VERSION_1_3 && !khr_extension_enabled) { continue; }
     bool const enabled = detail::extension_feature_access::enable_if_present(feature, physical_device);
     if (enabled) { enable_capability(caps, detail::extension_feature_access::capability(feature)); }
   }
@@ -330,12 +330,12 @@ inline auto build_device_into(vkb::PhysicalDevice const &physical_device, vkb::D
   (void)runtime_reaper();
   return { new detail::context_state, [](detail::context_state *state) noexcept -> void {
             std::unique_ptr<detail::context_state> owned{ state };
-            bool const on_worker = (owned->host_agent && owned->host_agent->on_agent_thread())
-                                   || (owned->completion_waiter && owned->completion_waiter->on_agent_thread());
+            bool const on_worker = (owned->host_agent_ && owned->host_agent_->on_agent_thread())
+                                   || (owned->completion_waiter_ && owned->completion_waiter_->on_agent_thread());
             if (on_worker) {
               runtime_reaper().retire(std::move(owned));
             } else {
-              auto done = owned->retirement_done;
+              auto done = owned->retirement_done_;
               owned.reset();
               done->set_value();
             }

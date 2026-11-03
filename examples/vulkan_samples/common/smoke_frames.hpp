@@ -16,7 +16,7 @@ public:
   [[nodiscard]] static auto parse(int argc, char const *const *argv) -> smoke_frames
   {
     smoke_frames result;
-    constexpr std::string_view k_prefix = "--frames=";
+    constexpr std::string_view prefix = "--frames=";
     for (int index = 1; index < argc; ++index) {
       // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
       std::string_view const argument{ argv[index] };
@@ -25,9 +25,9 @@ public:
         result.uncompressed_ = true;
         continue;
       }
-      if (!argument.starts_with(k_prefix)) { continue; }
+      if (!argument.starts_with(prefix)) { continue; }
       if (result.limit_ != 0) { fail_check("--frames may only be specified once"); }
-      std::string_view const value = argument.substr(k_prefix.size());
+      std::string_view const value = argument.substr(prefix.size());
       // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
       auto const *const end = value.data() + value.size();
       // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)

@@ -29,11 +29,11 @@ class glfw_presenter
 public:
   struct config
   {
-    std::uint32_t width{ k_default_presenter_width };
-    std::uint32_t height{ k_default_presenter_height };
-    std::string title{ "vkexec" };
-    bool validation_layers{ false };
-    vulkan_requirements requirements{};
+    std::uint32_t width_{ default_presenter_width };
+    std::uint32_t height_{ default_presenter_height };
+    std::string title_{ "vkexec" };
+    bool validation_layers_{ false };
+    vulkan_requirements requirements_{};
   };
 
   [[nodiscard]] static auto create(config const &cfg) -> glfw_presenter
@@ -47,8 +47,8 @@ public:
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 
     glfw_presenter created;
-    created.window_ =
-      glfwCreateWindow(static_cast<int>(cfg.width), static_cast<int>(cfg.height), cfg.title.c_str(), nullptr, nullptr);
+    created.window_ = glfwCreateWindow(
+      static_cast<int>(cfg.width_), static_cast<int>(cfg.height_), cfg.title_.c_str(), nullptr, nullptr);
     if (created.window_ == nullptr) {
       glfwTerminate();
       fail_check("glfwCreateWindow failed");
@@ -66,11 +66,11 @@ public:
     }
 
     created.presenter_ = std::make_unique<owned::presenter>(sync_wait_value(factory::make_presenter({
-      .width = cfg.width,
-      .height = cfg.height,
-      .validation_layers = cfg.validation_layers,
-      .surface_instance_extensions = std::move(surface_extensions),
-      .create_surface = [native_window = created.window_](VkInstance instance) -> result<VkSurfaceKHR> {
+      .width_ = cfg.width_,
+      .height_ = cfg.height_,
+      .validation_layers_ = cfg.validation_layers_,
+      .surface_instance_extensions_ = std::move(surface_extensions),
+      .create_surface_ = [native_window = created.window_](VkInstance instance) -> result<VkSurfaceKHR> {
         VkSurfaceKHR surface = VK_NULL_HANDLE;
         if (VkResult const result = glfwCreateWindowSurface(instance, native_window, nullptr, &surface);
           result != VK_SUCCESS) {
@@ -78,8 +78,8 @@ public:
         }
         return surface;
       },
-      .create_depth_attachment = vma::make_depth_attachment_factory(),
-      .requirements = cfg.requirements,
+      .create_depth_attachment_ = vma::make_depth_attachment_factory(),
+      .requirements_ = cfg.requirements_,
     })));
     return created;
   }

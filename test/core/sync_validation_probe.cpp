@@ -1,8 +1,8 @@
 #include "recording_buffer.hpp"
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstdint>
 #include <string_view>
 #include <utility>
 #include <vkexec/context.hpp>
@@ -13,8 +13,8 @@
 #include <vulkan/vulkan_core.h>
 
 namespace {
-constexpr std::uint32_t k_first_fill_value = 1;
-constexpr std::uint32_t k_second_fill_value = 2;
+constexpr std::uint32_t first_fill_value = 1;
+constexpr std::uint32_t second_fill_value = 2;
 
 auto VKAPI_CALL observe(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
   VkDebugUtilsMessageTypeFlagsEXT message_type,
@@ -31,11 +31,11 @@ auto VKAPI_CALL observe(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
 }
 struct messenger
 {
-  VkInstance instance{};
-  VkDebugUtilsMessengerEXT handle{};
-  PFN_vkDestroyDebugUtilsMessengerEXT destroy{};
+  VkInstance instance_{};
+  VkDebugUtilsMessengerEXT handle_{};
+  PFN_vkDestroyDebugUtilsMessengerEXT destroy_{};
   messenger(VkInstance value, PFN_vkDestroyDebugUtilsMessengerEXT destroy_function)
-    : instance(value), destroy(destroy_function)
+    : instance_(value), destroy_(destroy_function)
   {}
   messenger(messenger const &) = delete;
   auto operator=(messenger const &) -> messenger & = delete;
@@ -43,7 +43,7 @@ struct messenger
   auto operator=(messenger &&) -> messenger & = delete;
   ~messenger()
   {
-    if (handle != VK_NULL_HANDLE) { destroy(instance, handle, nullptr); }
+    if (handle_ != VK_NULL_HANDLE) { destroy_(instance_, handle_, nullptr); }
   }
 };
 }// namespace
@@ -53,17 +53,19 @@ struct messenger
 auto main() -> int
 {
   vkexec::scheduler_options options{};
-  options.validation_layers = true;
+  options.validation_layers_ = true;
   auto made = vkexec::try_sync_wait_value(vkexec::factory::make_context(options));
   if (!made) {
     (void)std::fputs("Validation context unavailable\n", stderr);
     return EXIT_FAILURE;
   }
   auto ctx = std::move(*made);
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Vulkan entry point loading requires a function pointer cast
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Vulkan entry point loading requires a function
+  // pointer cast
   auto create = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
     vkGetInstanceProcAddr(ctx->instance(), "vkCreateDebugUtilsMessengerEXT"));
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Vulkan entry point loading requires a function pointer cast
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Vulkan entry point loading requires a function
+  // pointer cast
   auto destroy = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
     vkGetInstanceProcAddr(ctx->instance(), "vkDestroyDebugUtilsMessengerEXT"));
   if (create == nullptr || destroy == nullptr) { return EXIT_FAILURE; }
@@ -75,16 +77,16 @@ auto main() -> int
   info.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
   info.pfnUserCallback = observe;
   info.pUserData = &detected;
-  if (create(ctx->instance(), &info, nullptr, &debug.handle) != VK_SUCCESS) { return EXIT_FAILURE; }
+  if (create(ctx->instance(), &info, nullptr, &debug.handle_) != VK_SUCCESS) { return EXIT_FAILURE; }
   auto allocated = vkexec::test::recording_buffer::make(*ctx);
   if (!allocated) { return EXIT_FAILURE; }
   auto buffer = std::move(*allocated);
   auto opened = vkexec::detail::submit_scope::open(*ctx);
   if (!opened) { return EXIT_FAILURE; }
   auto scope = vkexec::expected_take(opened);
-  vkCmdFillBuffer(scope.cmd, buffer->buffer, 0, buffer->k_byte_size, k_first_fill_value);
-  vkCmdFillBuffer(scope.cmd, buffer->buffer, 0, buffer->k_byte_size, k_second_fill_value);
-  if (vkResetCommandBuffer(scope.cmd, 0) != VK_SUCCESS) { return EXIT_FAILURE; }
+  vkCmdFillBuffer(scope.cmd_, buffer->buffer_, 0, buffer->byte_size, first_fill_value);
+  vkCmdFillBuffer(scope.cmd_, buffer->buffer_, 0, buffer->byte_size, second_fill_value);
+  if (vkResetCommandBuffer(scope.cmd_, 0) != VK_SUCCESS) { return EXIT_FAILURE; }
   if (!detected.load()) {
     (void)std::fputs("Synchronization validation was NOT observed\n", stderr);
     return EXIT_FAILURE;

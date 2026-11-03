@@ -12,13 +12,13 @@ namespace vkexec {
 //! Creation parameters for `factory::make_sampler` (defaults to linear clamp-to-edge).
 struct sampler_create_info
 {
-  VkFilter mag_filter{ VK_FILTER_LINEAR };
-  VkFilter min_filter{ VK_FILTER_LINEAR };
-  VkSamplerAddressMode address_mode_u{ VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
-  VkSamplerAddressMode address_mode_v{ VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
-  VkSamplerAddressMode address_mode_w{ VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
-  VkBool32 anisotropy_enable{ VK_FALSE };
-  float max_anisotropy{ 1.0F };
+  VkFilter mag_filter_{ VK_FILTER_LINEAR };
+  VkFilter min_filter_{ VK_FILTER_LINEAR };
+  VkSamplerAddressMode address_mode_u_{ VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
+  VkSamplerAddressMode address_mode_v_{ VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
+  VkSamplerAddressMode address_mode_w_{ VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
+  VkBool32 anisotropy_enable_{ VK_FALSE };
+  float max_anisotropy_{ 1.0F };
 };
 
 namespace owned {
@@ -29,8 +29,8 @@ namespace detail {
 
   struct make_sampler_factory
   {
-    context *ctx;
-    sampler_create_info info;
+    context *ctx_;
+    sampler_create_info info_;
 
     [[nodiscard]] auto operator()() const -> result<owned::sampler>;
   };
@@ -49,10 +49,9 @@ namespace factory {
      * @param info Filter and addressing parameters.
      */
     [[nodiscard]] auto operator()(context &ctx, sampler_create_info info = {}) const
-    { return make_sender(detail::make_sampler_factory{ .ctx = &ctx, .info = info }); }
+    { return make_sender(detail::make_sampler_factory{ .ctx_ = &ctx, .info_ = info }); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_sampler_t make_sampler{};
 
 }// namespace factory

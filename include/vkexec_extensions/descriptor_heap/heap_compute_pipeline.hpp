@@ -33,8 +33,8 @@ namespace vkexec {
  */
 struct heap_layout_desc
 {
-  std::vector<std::uint32_t> specialization;
-  std::array<std::uint32_t, 3> local_size{ k_default_local_size };
+  std::vector<std::uint32_t> specialization_;
+  std::array<std::uint32_t, 3> local_size_{ default_local_size };
 };
 
 static_assert(std::is_nothrow_move_constructible_v<heap_layout_desc>);
@@ -65,21 +65,21 @@ namespace detail {
 
   struct create_heap_compute_pipeline_spirv_factory
   {
-    descriptor_heap_t strategy;
-    context *ctx;
-    std::vector<std::uint32_t> spirv;
-    heap_layout_desc desc;
+    descriptor_heap_t strategy_;
+    context *ctx_;
+    std::vector<std::uint32_t> spirv_;
+    heap_layout_desc desc_;
 
     [[nodiscard]] auto operator()() const -> result<owned::compute_pipeline>;
   };
 
   struct create_heap_compute_pipeline_glsl_factory
   {
-    descriptor_heap_t strategy;
-    context *ctx;
-    std::string glsl;
-    heap_layout_desc desc;
-    std::string name;
+    descriptor_heap_t strategy_;
+    context *ctx_;
+    std::string glsl_;
+    heap_layout_desc desc_;
+    std::string name_;
 
     [[nodiscard]] auto operator()() const -> result<owned::compute_pipeline>;
   };
@@ -92,8 +92,10 @@ namespace detail {
   std::span<std::uint32_t const> spirv,
   heap_layout_desc const &desc)
 {
-  return make_sender(detail::create_heap_compute_pipeline_spirv_factory{
-    .strategy = strategy, .ctx = &ctx, .spirv = std::vector<std::uint32_t>(spirv.begin(), spirv.end()), .desc = desc });
+  return make_sender(detail::create_heap_compute_pipeline_spirv_factory{ .strategy_ = strategy,
+    .ctx_ = &ctx,
+    .spirv_ = std::vector<std::uint32_t>(spirv.begin(), spirv.end()),
+    .desc_ = desc });
 }
 
 //! Owning GLSL factory customization used by `factory::make_compute_pipeline(descriptor_heap, ...)`.
@@ -104,7 +106,7 @@ namespace detail {
   std::string_view name = "heap.comp")
 {
   return make_sender(detail::create_heap_compute_pipeline_glsl_factory{
-    .strategy = strategy, .ctx = &ctx, .glsl = std::string{ glsl }, .desc = desc, .name = std::string{ name } });
+    .strategy_ = strategy, .ctx_ = &ctx, .glsl_ = std::string{ glsl }, .desc_ = desc, .name_ = std::string{ name } });
 }
 
 }// namespace vkexec

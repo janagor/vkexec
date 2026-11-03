@@ -11,16 +11,16 @@ namespace vkexec {
 
 struct image_view_create_info
 {
-  VkImageViewType type{ VK_IMAGE_VIEW_TYPE_2D };
-  VkFormat format{ VK_FORMAT_UNDEFINED };
-  VkImageSubresourceRange range{
+  VkImageViewType type_{ VK_IMAGE_VIEW_TYPE_2D };
+  VkFormat format_{ VK_FORMAT_UNDEFINED };
+  VkImageSubresourceRange range_{
     .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
     .baseMipLevel = 0,
     .levelCount = 1,
     .baseArrayLayer = 0,
     .layerCount = 1,
   };
-  VkComponentMapping components{};
+  VkComponentMapping components_{};
 };
 
 namespace owned {
@@ -31,9 +31,9 @@ namespace detail {
 
   struct make_image_view_factory
   {
-    context *ctx;
-    VkImage image;
-    image_view_create_info info;
+    context *ctx_;
+    VkImage image_;
+    image_view_create_info info_;
 
     [[nodiscard]] auto operator()() const -> result<owned::image_view>;
   };
@@ -45,7 +45,7 @@ namespace factory {
   struct make_image_view_t
   {
     [[nodiscard]] auto operator()(context &ctx, VkImage image, image_view_create_info info) const
-    { return make_sender(detail::make_image_view_factory{ .ctx = &ctx, .image = image, .info = info }); }
+    { return make_sender(detail::make_image_view_factory{ .ctx_ = &ctx, .image_ = image, .info_ = info }); }
 
     /**
      * Creates a 2D image view for raw Vulkan image facts.
@@ -56,13 +56,12 @@ namespace factory {
     [[nodiscard]] auto operator()(context &ctx, VkImage image, VkFormat format, VkImageAspectFlags aspect) const
     {
       image_view_create_info info{};
-      info.format = format;
-      info.range.aspectMask = aspect;
+      info.format_ = format;
+      info.range_.aspectMask = aspect;
       return (*this)(ctx, image, info);
     }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_image_view_t make_image_view{};
 
 }// namespace factory

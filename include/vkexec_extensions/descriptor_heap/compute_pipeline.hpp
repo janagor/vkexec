@@ -24,9 +24,9 @@ namespace detail {
 
   template<push_constant_type Push, dispatch_kind Dispatch> struct descriptor_compute_pass_data
   {
-    compute_bind bind{};
-    VKEXEC_NO_UNIQUE_ADDRESS Push push{};
-    Dispatch dispatch_info{};
+    compute_bind bind_{};
+    VKEXEC_NO_UNIQUE_ADDRESS Push push_{};
+    Dispatch dispatch_info_{};
   };
 
 }// namespace detail
@@ -39,7 +39,7 @@ auto compute_pass_custom(compute_pass_t const & /*cpo*/,
   dispatch groups) -> detail::expr_closure<compute_pass_t, detail::descriptor_compute_pass_data<Params, dispatch>>
 {
   return detail::make_expr_closure(compute_pass_t{},
-    detail::descriptor_compute_pass_data<Params, dispatch>{ .bind = bind, .push = params, .dispatch_info = groups });
+    detail::descriptor_compute_pass_data<Params, dispatch>{ .bind_ = bind, .push_ = params, .dispatch_info_ = groups });
 }
 
 template<detail::push_constant_type Params>
@@ -52,7 +52,7 @@ auto compute_pass_custom(compute_pass_t const & /*cpo*/,
 {
   return detail::make_expr_closure(compute_pass_t{},
     detail::descriptor_compute_pass_data<Params, indirect_dispatch>{
-      .bind = bind, .push = params, .dispatch_info = groups });
+      .bind_ = bind, .push_ = params, .dispatch_info_ = groups });
 }
 
 [[nodiscard]] inline auto compute_pass_custom(compute_pass_t const & /*cpo*/,
@@ -63,7 +63,7 @@ auto compute_pass_custom(compute_pass_t const & /*cpo*/,
 {
   return detail::make_expr_closure(compute_pass_t{},
     detail::descriptor_compute_pass_data<detail::no_push_constants, dispatch>{
-      .bind = bind, .push = {}, .dispatch_info = groups });
+      .bind_ = bind, .push_ = {}, .dispatch_info_ = groups });
 }
 
 [[nodiscard]] inline auto compute_pass_custom(compute_pass_t const & /*cpo*/,
@@ -74,7 +74,7 @@ auto compute_pass_custom(compute_pass_t const & /*cpo*/,
 {
   return detail::make_expr_closure(compute_pass_t{},
     detail::descriptor_compute_pass_data<detail::no_push_constants, indirect_dispatch>{
-      .bind = bind, .push = {}, .dispatch_info = groups });
+      .bind_ = bind, .push_ = {}, .dispatch_info_ = groups });
 }
 
 namespace detail {
@@ -84,8 +84,9 @@ namespace detail {
     descriptor_compute_pass_data<Push, Dispatch> data,
     Env const & /*env*/) -> descriptor_compute_pass_step<Push, Dispatch>
   {
-    return { .inner = compute_pass_step<Push, Dispatch>{
-               .bind = std::move(data.bind), .push = std::move(data.push), .dispatch_info = data.dispatch_info } };
+    return { .inner_ = compute_pass_step<Push, Dispatch>{ .bind_ = std::move(data.bind_),
+               .push_ = std::move(data.push_),
+               .dispatch_info_ = data.dispatch_info_ } };
   }
 
 }// namespace detail

@@ -12,38 +12,38 @@ namespace vkexec::detail {
 template<class Barrier>
 [[nodiscard]] constexpr auto same_barrier_scope(Barrier const &lhs, Barrier const &rhs) noexcept -> bool
 {
-  return lhs.src_stage == rhs.src_stage && lhs.dst_stage == rhs.dst_stage && lhs.src_access == rhs.src_access
-         && lhs.dst_access == rhs.dst_access && lhs.src_queue_family == rhs.src_queue_family
-         && lhs.dst_queue_family == rhs.dst_queue_family;
+  return lhs.src_stage_ == rhs.src_stage_ && lhs.dst_stage_ == rhs.dst_stage_ && lhs.src_access_ == rhs.src_access_
+         && lhs.dst_access_ == rhs.dst_access_ && lhs.src_queue_family_ == rhs.src_queue_family_
+         && lhs.dst_queue_family_ == rhs.dst_queue_family_;
 }
 
 [[nodiscard]] inline auto merge_barriers(buffer_barrier_params &lhs, buffer_barrier_params const &rhs) -> bool
 {
   // Ownership transfers retain the exact range shared by their release/acquire pair.
-  if (lhs.buffer != rhs.buffer || lhs.src_queue_family != lhs.dst_queue_family || !same_barrier_scope(lhs, rhs)) {
+  if (lhs.buffer_ != rhs.buffer_ || lhs.src_queue_family_ != lhs.dst_queue_family_ || !same_barrier_scope(lhs, rhs)) {
     return false;
   }
-  auto const left = normalize(buffer_use{ .offset = lhs.offset, .size = lhs.size });
-  auto const right = normalize(buffer_use{ .offset = rhs.offset, .size = rhs.size });
+  auto const left = normalize(buffer_use{ .offset_ = lhs.offset_, .size_ = lhs.size_ });
+  auto const right = normalize(buffer_use{ .offset_ = rhs.offset_, .size_ = rhs.size_ });
   if (!left || !right || !adjacent(*left, *right)) { return false; }
   auto const combined = interval_union(*left, *right);
-  lhs.offset = combined.begin;
-  lhs.size = region_size(combined);
+  lhs.offset_ = combined.begin_;
+  lhs.size_ = region_size(combined);
   return true;
 }
 
 [[nodiscard]] inline auto merge_barriers(image_barrier_params &lhs, image_barrier_params const &rhs) -> bool
 {
-  if (lhs.image != rhs.image || lhs.old_layout != rhs.old_layout || lhs.new_layout != rhs.new_layout
-      || lhs.src_queue_family != lhs.dst_queue_family || !same_barrier_scope(lhs, rhs)) {
+  if (lhs.image_ != rhs.image_ || lhs.old_layout_ != rhs.old_layout_ || lhs.new_layout_ != rhs.new_layout_
+      || lhs.src_queue_family_ != lhs.dst_queue_family_ || !same_barrier_scope(lhs, rhs)) {
     return false;
   }
-  auto const left = normalize(lhs.range);
-  auto const right = normalize(rhs.range);
+  auto const left = normalize(lhs.range_);
+  auto const right = normalize(rhs.range_);
   if (!left || !right) { return false; }
   auto const combined = merge_compatible(*left, *right);
   if (!combined) { return false; }
-  lhs.range = subresource_range(*combined);
+  lhs.range_ = subresource_range(*combined);
   return true;
 }
 

@@ -30,18 +30,18 @@ namespace vkexec {
  */
 struct frame_ring_submit_sync
 {
-  std::array<semaphore_submit, 1> waits{};
-  std::array<semaphore_submit, 2> signals{};
+  std::array<semaphore_submit, 1> waits_{};
+  std::array<semaphore_submit, 2> signals_{};
 };
 
 //! Default CPU frame-slot count for `frame_ring_create_info`.
-constexpr std::size_t k_default_frame_ring_slot_count = 2;
+constexpr std::size_t default_frame_ring_slot_count = 2;
 
 //! Creation parameters for `factory::make_frame_ring`: CPU slots and initial swapchain image count.
 struct frame_ring_create_info
 {
-  std::size_t slot_count{ k_default_frame_ring_slot_count };
-  std::size_t image_count{ 0 };
+  std::size_t slot_count_{ default_frame_ring_slot_count };
+  std::size_t image_count_{ 0 };
 };
 
 namespace owned {
@@ -52,8 +52,8 @@ namespace detail {
 
   struct make_frame_ring_factory
   {
-    context *ctx;
-    frame_ring_create_info info;
+    context *ctx_;
+    frame_ring_create_info info_;
 
     [[nodiscard]] auto operator()() const -> result<owned::frame_ring>;
   };
@@ -72,10 +72,9 @@ namespace factory {
      * @param info Slot count and initial image count.
      */
     [[nodiscard]] auto operator()(context &ctx, frame_ring_create_info info) const
-    { return make_sender(::vkexec::detail::make_frame_ring_factory{ .ctx = &ctx, .info = info }); }
+    { return make_sender(::vkexec::detail::make_frame_ring_factory{ .ctx_ = &ctx, .info_ = info }); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_frame_ring_t make_frame_ring{};
 
 }// namespace factory
@@ -88,10 +87,10 @@ namespace factory {
  * with `make_submit_sync`, then `mark_submitted`.
  *
  * ~~~~~~~~~~~{.cpp}
- * auto ring = vkexec::sync_wait_value(vkexec::factory::make_frame_ring(*ctx, {.slot_count = 2, .image_count = n}));
+ * auto ring = vkexec::sync_wait_value(vkexec::factory::make_frame_ring(*ctx, {.slot_count_ = 2, .image_count_ = n}));
  * auto value = ring.allocate_signal_value();
  * auto sync = *ring.make_submit_sync(slot, image, value);
- * // ... queue_submit with sync.waits / sync.signals ...
+ * // ... queue_submit with sync.waits_ / sync.signals_ ...
  * ring.mark_submitted(slot, image, value);
  * ~~~~~~~~~~~
  *
@@ -102,7 +101,7 @@ namespace owned {
   class frame_ring
   {
   public:
-    static constexpr std::size_t k_default_slot_count = k_default_frame_ring_slot_count;
+    static constexpr std::size_t default_slot_count = default_frame_ring_slot_count;
 
     //! @see frame_ring_create_info
     using create_info = frame_ring_create_info;

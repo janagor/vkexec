@@ -28,8 +28,8 @@ auto create(descriptor_heap_t strategy,
 
 auto detail::create_heap_compute_pipeline_glsl_factory::operator()() const -> result<::vkexec::owned::compute_pipeline>
 {
-  VKEXEC_TRY_ASSIGN(owned, create(strategy, *ctx, glsl, desc, name));
-  return owned::compute_pipeline::make(*ctx, std::make_unique<handles::compute_pipeline>(owned));
+  VKEXEC_TRY_ASSIGN(owned, create(strategy_, *ctx_, glsl_, desc_, name_));
+  return owned::compute_pipeline::make(*ctx_, std::make_unique<handles::compute_pipeline>(owned));
 }
 
 auto create(descriptor_heap_t strategy,
@@ -53,8 +53,10 @@ auto create(descriptor_heap_t strategy,
 auto detail::make_descriptor_graphics_pipeline_glsl_factory::operator()() const
   -> result<::vkexec::owned::descriptor_graphics_pipeline>
 {
-  VKEXEC_TRY_ASSIGN(owned, create(descriptor_heap, *ctx, vertex_glsl, fragment_glsl, desc, vertex_name, fragment_name));
-  return ::vkexec::owned::descriptor_graphics_pipeline::make(*ctx, std::make_unique<handles::graphics_pipeline>(owned));
+  VKEXEC_TRY_ASSIGN(
+    owned, create(descriptor_heap, *ctx_, vertex_glsl_, fragment_glsl_, desc_, vertex_name_, fragment_name_));
+  return ::vkexec::owned::descriptor_graphics_pipeline::make(
+    *ctx_, std::make_unique<handles::graphics_pipeline>(owned));
 }
 
 }// namespace vkexec

@@ -25,22 +25,22 @@
 
 namespace {
 
-constexpr int k_thread_count = 4;
-constexpr int k_default_iterations = 8;
+constexpr int thread_count = 4;
+constexpr int default_iterations = 8;
 
 [[nodiscard]] auto stress_iterations() -> int
 {
 #ifdef _MSC_VER
   char *value = nullptr;
   std::size_t size = 0;
-  if (_dupenv_s(&value, &size, "VKEXEC_CONCURRENCY_ITERATIONS") != 0) { return k_default_iterations; }
+  if (_dupenv_s(&value, &size, "VKEXEC_CONCURRENCY_ITERATIONS") != 0) { return default_iterations; }
   std::unique_ptr<char, decltype(&std::free)> owned_value{ value, &std::free };
-  if (!owned_value) { return k_default_iterations; }
+  if (!owned_value) { return default_iterations; }
   std::string_view const input{ owned_value.get() };
 #else
   // NOLINTNEXTLINE(concurrency-mt-unsafe)
   auto const *value = std::getenv("VKEXEC_CONCURRENCY_ITERATIONS");
-  if (value == nullptr) { return k_default_iterations; }
+  if (value == nullptr) { return default_iterations; }
   std::string_view const input{ value };
 #endif
   int parsed = 0;
@@ -48,7 +48,7 @@ constexpr int k_default_iterations = 8;
   auto const result = std::from_chars(input.data(), input.data() + input.size(), parsed);
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   if (result.ec == std::errc{} && result.ptr == input.data() + input.size() && parsed > 0) { return parsed; }
-  return k_default_iterations;
+  return default_iterations;
 }
 
 }// namespace
@@ -56,7 +56,7 @@ constexpr int k_default_iterations = 8;
 TEST_CASE("concurrent submit scopes reuse command pools", "[vkexec][concurrency][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  std::barrier start{ k_thread_count };
+  std::barrier start{ thread_count };
   std::atomic<int> completed{ 0 };
   auto record = [&]() -> void {
     start.arrive_and_wait();
@@ -70,16 +70,16 @@ TEST_CASE("concurrent submit scopes reuse command pools", "[vkexec][concurrency]
       completed.fetch_add(1, std::memory_order_relaxed);
     }
   };
-  std::array<std::thread, k_thread_count> threads;
+  std::array<std::thread, thread_count> threads;
   std::ranges::for_each(threads, [&record](std::thread &thread) -> void { thread = std::thread(record); });
   for (auto &thread : threads) { thread.join(); }
-  REQUIRE(completed.load() == k_thread_count * stress_iterations());
+  REQUIRE(completed.load() == thread_count * stress_iterations());
 }
 
 TEST_CASE("queue guards and host enqueue withstand contention", "[vkexec][concurrency][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  std::barrier start{ k_thread_count };
+  std::barrier start{ thread_count };
   std::atomic<int> enqueued{ 0 };
   std::atomic<int> executed{ 0 };
   auto work = [&]() -> void {
@@ -93,10 +93,10 @@ TEST_CASE("queue guards and host enqueue withstand contention", "[vkexec][concur
       if (result) { enqueued.fetch_add(1, std::memory_order_relaxed); }
     }
   };
-  std::array<std::thread, k_thread_count> threads;
+  std::array<std::thread, thread_count> threads;
   std::ranges::for_each(threads, [&work](std::thread &thread) -> void { thread = std::thread(work); });
   for (auto &thread : threads) { thread.join(); }
-  REQUIRE(enqueued.load() == k_thread_count * stress_iterations());
+  REQUIRE(enqueued.load() == thread_count * stress_iterations());
   // The context destructor drains accepted host work.
   ctx.reset();
   REQUIRE(executed.load() == enqueued.load());
@@ -105,7 +105,7 @@ TEST_CASE("queue guards and host enqueue withstand contention", "[vkexec][concur
 TEST_CASE("direct command buffers submit concurrently", "[vkexec][concurrency][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  std::barrier start{ k_thread_count };
+  std::barrier start{ thread_count };
   std::atomic<int> completed{ 0 };
   auto submit = [&]() -> void {
     start.arrive_and_wait();
@@ -122,10 +122,10 @@ TEST_CASE("direct command buffers submit concurrently", "[vkexec][concurrency][g
       ctx->free_command_buffer(cmd);
     }
   };
-  std::array<std::thread, k_thread_count> threads;
+  std::array<std::thread, thread_count> threads;
   std::ranges::for_each(threads, [&submit](std::thread &thread) -> void { thread = std::thread(submit); });
   for (auto &thread : threads) { thread.join(); }
-  REQUIRE(completed.load() == k_thread_count * stress_iterations());
+  REQUIRE(completed.load() == thread_count * stress_iterations());
 }
 
 TEST_CASE("descriptor pools allocate under contention", "[vkexec][concurrency][gpu]")
@@ -136,8 +136,8 @@ TEST_CASE("descriptor pools allocate under contention", "[vkexec][concurrency][g
 
   auto ctx = vkexec::test::require_context();
   auto const iterations = stress_iterations();
-  auto const pool_count = same_pool ? 1 : k_thread_count;
-  auto const allocations_per_pool = iterations * (same_pool ? k_thread_count : 1);
+  auto const pool_count = same_pool ? 1 : thread_count;
+  auto const allocations_per_pool = iterations * (same_pool ? thread_count : 1);
   VkDescriptorSetLayoutBinding binding{};
   binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   binding.descriptorCount = 1;
@@ -156,14 +156,14 @@ TEST_CASE("descriptor pools allocate under contention", "[vkexec][concurrency][g
   pool_info.maxSets = static_cast<std::uint32_t>(allocations_per_pool);
   pool_info.poolSizeCount = 1;
   pool_info.pPoolSizes = &size;
-  std::array<VkDescriptorPool, k_thread_count> pools{};
+  std::array<VkDescriptorPool, thread_count> pools{};
   for (int index = 0; index < pool_count; ++index) {
     auto &pool = pools.at(static_cast<std::size_t>(index));
     REQUIRE(vkCreateDescriptorPool(ctx->device(), &pool_info, nullptr, &pool) == VK_SUCCESS);
     REQUIRE(vkexec::detail::descriptor_pool_access::register_owned(*ctx, pool).has_value());
   }
 
-  std::barrier start{ k_thread_count };
+  std::barrier start{ thread_count };
   std::atomic<int> allocated{ 0 };
   auto allocate = [&](VkDescriptorPool pool) -> void {
     start.arrive_and_wait();
@@ -180,8 +180,8 @@ TEST_CASE("descriptor pools allocate under contention", "[vkexec][concurrency][g
       }
     }
   };
-  std::array<std::thread, k_thread_count> threads;
-  for (int index = 0; index < k_thread_count; ++index) {
+  std::array<std::thread, thread_count> threads;
+  for (int index = 0; index < thread_count; ++index) {
     threads.at(static_cast<std::size_t>(index)) =
       // cppcheck-suppress knownArgument -- Catch2 sections exercise both pool selection modes.
       std::thread(allocate, pools.at(static_cast<std::size_t>(same_pool ? 0 : index)));
@@ -194,7 +194,7 @@ TEST_CASE("descriptor pools allocate under contention", "[vkexec][concurrency][g
     vkDestroyDescriptorPool(ctx->device(), pool, nullptr);
   }
   vkDestroyDescriptorSetLayout(ctx->device(), layout, nullptr);
-  REQUIRE(allocated.load() == k_thread_count * iterations);
+  REQUIRE(allocated.load() == thread_count * iterations);
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)

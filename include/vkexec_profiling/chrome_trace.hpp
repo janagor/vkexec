@@ -12,7 +12,7 @@ namespace vkexec::profiling {
 
 struct trace_export_result
 {
-  std::size_t omitted_events{ 0 };
+  std::size_t omitted_events_{ 0 };
 };
 
 // Events must belong to one submission and queue family. Invalid samples are omitted.

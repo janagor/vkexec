@@ -12,7 +12,7 @@
 namespace vkexec::feat {
 
 auto feature_traits<synchronization2>::available(context const &ctx) -> bool
-{ return ctx.capabilities().synchronization2; }
+{ return ctx.capabilities().synchronization2_; }
 
 auto feature_traits<synchronization2>::configure(vulkan_requirements &req) -> void
 {
@@ -25,9 +25,9 @@ auto feature_traits<synchronization2>::configure(vulkan_requirements &req) -> vo
   }
 
   if (!api_at_least(req, 1, 1)) {
-    req.instance_extensions.push_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
+    req.instance_extensions_.push_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
   }
-  req.device_extensions.push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
+  req.device_extensions_.push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
   VkPhysicalDeviceSynchronization2FeaturesKHR features{};
   features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR;
   features.synchronization2 = VK_TRUE;

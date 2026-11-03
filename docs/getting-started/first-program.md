@@ -16,12 +16,12 @@ The context owns or coordinates the device, queues, command pool, and completion
 
 ## Allocate resources
 
-The optional VMA module supplies an allocator; two owning buffers hold positions and velocities. The initial values are `0.0F` and `k_initial_velocity`. Their Vulkan handles will later be borrowed by the binding API.
+The optional VMA module supplies an allocator; two owning buffers hold positions and velocities. The initial values are `0.0F` and `initial_velocity`. Their Vulkan handles will later be borrowed by the binding API.
 
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
 :start-at: auto positions = vkexec::examples::sync_wait_value
-:end-at: k_initial_velocity));
+:end-at: initial_velocity));
 ```
 
 Allocation is independent of context adoption. An application that already owns a device can adopt it and still choose VMA, a custom allocator, or its own raw buffers.
@@ -57,7 +57,7 @@ The scheduled predecessor selects the context. `compute_pass` adds a semantic GP
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
 :start-at: sim_params const params
-:end-at: static_cast<std::uint32_t>(k_element_count)));
+:end-at: static_cast<std::uint32_t>(element_count)));
 ```
 
 The public blocking boundary is `vkexec::sync_wait(sender)`; `vkexec::try_sync_wait(sender)` always returns an outcome containing values, error, or stopped state. A receiver can instead connect to the sender and call `start()` to initiate work without blocking. Successful GPU submission returns from `start()` asynchronously. Read [the execution model](../concepts/execution-model.md) before replacing the blocking boundary.
@@ -78,7 +78,7 @@ The example frees descriptor state and pipeline resources explicitly. Owning VMA
 
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
-:start-at: vkexec::free_compute_set(*ctx, resources, bound.set);
+:start-at: vkexec::free_compute_set(*ctx, resources, bound.set_);
 :end-at: vkexec::destroy(*ctx, resources);
 ```
 

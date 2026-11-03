@@ -29,7 +29,7 @@ namespace {
     char const *empty_message) -> status
   {
     auto const &procs = descriptor_heap_procs_for(ctx);
-    if (procs.write_resource_descriptors == nullptr) {
+    if (procs.write_resource_descriptors_ == nullptr) {
       return fail(errc::unsupported, "vkWriteResourceDescriptorsEXT is unavailable");
     }
     if (destination.empty()) { return fail(errc::invalid_argument, empty_message); }
@@ -48,7 +48,7 @@ namespace {
     host_range.address = destination.data();
     host_range.size = destination.size();
 
-    VkResult const write_result = procs.write_resource_descriptors(ctx.device(), 1, &resource_info, &host_range);
+    VkResult const write_result = procs.write_resource_descriptors_(ctx.device(), 1, &resource_info, &host_range);
     if (write_result != VK_SUCCESS) { return fail(write_result, "vkWriteResourceDescriptorsEXT failed"); }
     return {};
   }
@@ -70,25 +70,25 @@ auto query_descriptor_heap_layout(context const &ctx) -> result<descriptor_heap_
   vkGetPhysicalDeviceProperties2(ctx.physical_device(), &props2);
 
   descriptor_heap_layout layout{};
-  layout.buffer_descriptor_size = heap_props.bufferDescriptorSize;
-  layout.image_descriptor_size = heap_props.imageDescriptorSize;
+  layout.buffer_descriptor_size_ = heap_props.bufferDescriptorSize;
+  layout.image_descriptor_size_ = heap_props.imageDescriptorSize;
   // Mixed heaps use the larger descriptor size as the uniform slot stride.
-  layout.descriptor_stride =
+  layout.descriptor_stride_ =
     static_cast<std::size_t>(std::max(heap_props.bufferDescriptorSize, heap_props.imageDescriptorSize));
-  layout.resource_heap_alignment = heap_props.resourceHeapAlignment;
-  layout.min_resource_heap_reserved_range = heap_props.minResourceHeapReservedRange;
-  layout.sampler_descriptor_size = heap_props.samplerDescriptorSize;
-  layout.sampler_heap_alignment = heap_props.samplerHeapAlignment;
-  layout.min_sampler_heap_reserved_range = heap_props.minSamplerHeapReservedRange;
+  layout.resource_heap_alignment_ = heap_props.resourceHeapAlignment;
+  layout.min_resource_heap_reserved_range_ = heap_props.minResourceHeapReservedRange;
+  layout.sampler_descriptor_size_ = heap_props.samplerDescriptorSize;
+  layout.sampler_heap_alignment_ = heap_props.samplerHeapAlignment;
+  layout.min_sampler_heap_reserved_range_ = heap_props.minSamplerHeapReservedRange;
 
-  if (layout.descriptor_stride == 0) {
+  if (layout.descriptor_stride_ == 0) {
     return fail(errc::unsupported, "descriptor heap properties reported a zero descriptor stride");
   }
-  if (layout.sampler_descriptor_size == 0) {
+  if (layout.sampler_descriptor_size_ == 0) {
     return fail(errc::unsupported, "descriptor heap properties reported a zero sampler descriptor size");
   }
   auto const descriptor_alignment = std::max(heap_props.bufferDescriptorAlignment, heap_props.imageDescriptorAlignment);
-  if (descriptor_alignment != 0 && layout.descriptor_stride % descriptor_alignment != 0) {
+  if (descriptor_alignment != 0 && layout.descriptor_stride_ % descriptor_alignment != 0) {
     return fail(errc::unsupported, "descriptor heap stride is not aligned for buffer/image descriptors");
   }
   return layout;
@@ -97,16 +97,16 @@ auto query_descriptor_heap_layout(context const &ctx) -> result<descriptor_heap_
 auto descriptor_heap_byte_size(descriptor_heap_layout const &layout, std::size_t descriptor_count) -> VkDeviceSize
 {
   // Descriptors first, then an aligned reserved range required by the implementation.
-  auto const descriptor_region = layout.descriptor_stride * descriptor_count;
-  auto const reserved_offset = align_up(descriptor_region, layout.resource_heap_alignment);
-  return reserved_offset + layout.min_resource_heap_reserved_range;
+  auto const descriptor_region = layout.descriptor_stride_ * descriptor_count;
+  auto const reserved_offset = align_up(descriptor_region, layout.resource_heap_alignment_);
+  return reserved_offset + layout.min_resource_heap_reserved_range_;
 }
 
 auto sampler_heap_byte_size(descriptor_heap_layout const &layout, std::size_t descriptor_count) -> VkDeviceSize
 {
-  auto const descriptor_region = layout.sampler_descriptor_size * descriptor_count;
-  auto const reserved_offset = align_up(descriptor_region, layout.sampler_heap_alignment);
-  return reserved_offset + layout.min_sampler_heap_reserved_range;
+  auto const descriptor_region = layout.sampler_descriptor_size_ * descriptor_count;
+  auto const reserved_offset = align_up(descriptor_region, layout.sampler_heap_alignment_);
+  return reserved_offset + layout.min_sampler_heap_reserved_range_;
 }
 
 auto write_storage_buffer_descriptor(context const &ctx,
@@ -115,7 +115,7 @@ auto write_storage_buffer_descriptor(context const &ctx,
   std::span<std::byte> destination) -> status
 {
   auto const &procs = descriptor_heap_procs_for(ctx);
-  if (procs.write_resource_descriptors == nullptr) {
+  if (procs.write_resource_descriptors_ == nullptr) {
     return fail(errc::unsupported, "vkWriteResourceDescriptorsEXT is unavailable");
   }
   if (destination.empty()) {
@@ -135,7 +135,7 @@ auto write_storage_buffer_descriptor(context const &ctx,
   host_range.address = destination.data();
   host_range.size = destination.size();
 
-  VkResult const write_result = procs.write_resource_descriptors(ctx.device(), 1, &resource_info, &host_range);
+  VkResult const write_result = procs.write_resource_descriptors_(ctx.device(), 1, &resource_info, &host_range);
   if (write_result != VK_SUCCESS) { return fail(write_result, "vkWriteResourceDescriptorsEXT failed"); }
   return {};
 }
@@ -171,7 +171,7 @@ auto write_sampler_descriptor(context const &ctx,
   std::span<std::byte> destination) -> status
 {
   auto const &procs = descriptor_heap_procs_for(ctx);
-  if (procs.write_sampler_descriptors == nullptr) {
+  if (procs.write_sampler_descriptors_ == nullptr) {
     return fail(errc::unsupported, "vkWriteSamplerDescriptorsEXT is unavailable");
   }
   if (destination.empty()) { return fail(errc::invalid_argument, "write_sampler_descriptor destination is empty"); }
@@ -180,7 +180,7 @@ auto write_sampler_descriptor(context const &ctx,
   host_range.address = destination.data();
   host_range.size = destination.size();
 
-  VkResult const write_result = procs.write_sampler_descriptors(ctx.device(), 1, &sampler_info, &host_range);
+  VkResult const write_result = procs.write_sampler_descriptors_(ctx.device(), 1, &sampler_info, &host_range);
   if (write_result != VK_SUCCESS) { return fail(write_result, "vkWriteSamplerDescriptorsEXT failed"); }
   return {};
 }
@@ -193,7 +193,7 @@ auto cmd_bind_resource_heap(context const &ctx,
   VkDeviceSize reserved_range_size) -> status
 {
   auto const &procs = descriptor_heap_procs_for(ctx);
-  if (procs.cmd_bind_resource_heap == nullptr) {
+  if (procs.cmd_bind_resource_heap_ == nullptr) {
     return fail(errc::unsupported, "vkCmdBindResourceHeapEXT is unavailable");
   }
 
@@ -203,7 +203,7 @@ auto cmd_bind_resource_heap(context const &ctx,
   bind_info.heapRange.size = heap_size;
   bind_info.reservedRangeOffset = reserved_range_offset;
   bind_info.reservedRangeSize = reserved_range_size;
-  procs.cmd_bind_resource_heap(cmd, &bind_info);
+  procs.cmd_bind_resource_heap_(cmd, &bind_info);
   return {};
 }
 
@@ -215,7 +215,7 @@ auto cmd_bind_sampler_heap(context const &ctx,
   VkDeviceSize reserved_range_size) -> status
 {
   auto const &procs = descriptor_heap_procs_for(ctx);
-  if (procs.cmd_bind_sampler_heap == nullptr) {
+  if (procs.cmd_bind_sampler_heap_ == nullptr) {
     return fail(errc::unsupported, "vkCmdBindSamplerHeapEXT is unavailable");
   }
 
@@ -225,7 +225,7 @@ auto cmd_bind_sampler_heap(context const &ctx,
   bind_info.heapRange.size = heap_size;
   bind_info.reservedRangeOffset = reserved_range_offset;
   bind_info.reservedRangeSize = reserved_range_size;
-  procs.cmd_bind_sampler_heap(cmd, &bind_info);
+  procs.cmd_bind_sampler_heap_(cmd, &bind_info);
   return {};
 }
 

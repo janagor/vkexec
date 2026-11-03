@@ -21,15 +21,15 @@ namespace detail {
 
   struct make_allocator_factory
   {
-    context *ctx;
+    context *ctx_;
 
     [[nodiscard]] auto operator()() const -> result<allocator>;
   };
 
   struct adopt_allocator_factory
   {
-    context *ctx;
-    VmaAllocator handle;
+    context *ctx_;
+    VmaAllocator handle_;
 
     [[nodiscard]] auto operator()() const -> result<allocator>;
   };
@@ -72,19 +72,17 @@ namespace factory {
   struct make_allocator_t
   {
     [[nodiscard]] auto operator()(context &ctx) const
-    { return make_sender(detail::make_allocator_factory{ .ctx = &ctx }); }
+    { return make_sender(detail::make_allocator_factory{ .ctx_ = &ctx }); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_allocator_t make_allocator{};
 
   struct adopt_allocator_t
   {
     [[nodiscard]] auto operator()(context &ctx, VmaAllocator handle) const
-    { return make_sender(detail::adopt_allocator_factory{ .ctx = &ctx, .handle = handle }); }
+    { return make_sender(detail::adopt_allocator_factory{ .ctx_ = &ctx, .handle_ = handle }); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr adopt_allocator_t adopt_allocator{};
 
 }// namespace factory

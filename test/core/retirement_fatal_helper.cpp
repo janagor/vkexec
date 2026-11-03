@@ -5,7 +5,7 @@
 
 namespace {
 
-constexpr int k_fatal_exit_code = 73;
+constexpr int fatal_exit_code = 73;
 
 [[nodiscard]] auto VKAPI_CALL fail_retirement_wait(VkDevice /*device*/,
   std::uint32_t /*count*/,
@@ -18,7 +18,7 @@ constexpr int k_fatal_exit_code = 73;
 
 auto main() -> int
 {
-  std::set_terminate([]() -> void { std::_Exit(k_fatal_exit_code); });
+  std::set_terminate([]() -> void { std::_Exit(fatal_exit_code); });
   (void)vkexec::detail::wait_for_retirement(VK_NULL_HANDLE, 0, nullptr, fail_retirement_wait);
   return EXIT_FAILURE;
 }

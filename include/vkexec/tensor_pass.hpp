@@ -60,7 +60,6 @@ struct tensor_pass_t
   { return std::forward<Sender>(sender) | (*this)(std::forward<Args>(args)...); }
 };
 
-// NOLINTNEXTLINE(readability-identifier-naming)
 inline constexpr tensor_pass_t tensor_pass{};
 
 }// namespace vkexec

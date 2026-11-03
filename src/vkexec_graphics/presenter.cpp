@@ -22,23 +22,23 @@
 namespace vkexec {
 namespace {
 
-  constexpr std::uint32_t k_color_attachment_index = 0;
-  constexpr std::uint32_t k_depth_attachment_index = 1;
-  constexpr std::uint32_t k_framebuffer_attachment_count = 2;
+  constexpr std::uint32_t color_attachment_index = 0;
+  constexpr std::uint32_t depth_attachment_index = 1;
+  constexpr std::uint32_t framebuffer_attachment_count = 2;
 
   auto pick_depth_format(VkPhysicalDevice phys) -> result<VkFormat>
   {
-    static constexpr std::array k_candidates{
+    static constexpr std::array candidates{
       VK_FORMAT_D32_SFLOAT,
       VK_FORMAT_D32_SFLOAT_S8_UINT,
       VK_FORMAT_D24_UNORM_S8_UINT,
     };
-    constexpr auto k_depth_stencil_feature =
+    constexpr auto depth_stencil_feature =
       static_cast<VkFormatFeatureFlags>(VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
-    for (VkFormat const format : k_candidates) {
+    for (VkFormat const format : candidates) {
       VkFormatProperties properties{};
       vkGetPhysicalDeviceFormatProperties(phys, format, &properties);
-      if ((properties.optimalTilingFeatures & k_depth_stencil_feature) != 0U) { return format; }
+      if ((properties.optimalTilingFeatures & depth_stencil_feature) != 0U) { return format; }
     }
     return fail(errc::unsupported, "no supported depth format");
   }
@@ -51,15 +51,15 @@ namespace {
 auto detail::make_presenter_factory::operator()() -> result<::vkexec::owned::presenter>
 {
   ::vkexec::owned::presenter created;
-  if (auto initialized = created.init(std::move(cfg)); !initialized) { return fail(initialized); }
+  if (auto initialized = created.init(std::move(cfg_)); !initialized) { return fail(initialized); }
   return created;
 }
 
 auto detail::make_headless_presenter_factory::operator()() -> result<::vkexec::owned::presenter>
 {
   auto const surface_exts = vulkan_library::required_headless_surface_instance_extensions();
-  cfg.surface_instance_extensions.assign(surface_exts.begin(), surface_exts.end());
-  cfg.create_surface = [](VkInstance instance) -> result<VkSurfaceKHR> {
+  cfg_.surface_instance_extensions_.assign(surface_exts.begin(), surface_exts.end());
+  cfg_.create_surface_ = [](VkInstance instance) -> result<VkSurfaceKHR> {
     auto const create_fn =
       // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
       reinterpret_cast<PFN_vkCreateHeadlessSurfaceEXT>(vkGetInstanceProcAddr(instance, "vkCreateHeadlessSurfaceEXT"));
@@ -75,7 +75,7 @@ auto detail::make_headless_presenter_factory::operator()() -> result<::vkexec::o
   };
 
   ::vkexec::owned::presenter created;
-  if (auto initialized = created.init(std::move(cfg)); !initialized) { return fail(initialized); }
+  if (auto initialized = created.init(std::move(cfg_)); !initialized) { return fail(initialized); }
   return created;
 }
 
@@ -108,22 +108,22 @@ auto owned::presenter::operator=(presenter &&other) noexcept -> presenter &
 auto owned::presenter::init(config cfg) -> status
 {
   cfg_ = std::move(cfg);
-  if (cfg_.width == 0 || cfg_.height == 0) {
+  if (cfg_.width_ == 0 || cfg_.height_ == 0) {
     return fail(errc::invalid_argument, "presenter requires a non-zero initial extent");
   }
-  if (!cfg_.create_surface) { return fail(errc::invalid_argument, "presenter requires a surface factory"); }
-  if (!cfg_.create_depth_attachment) {
+  if (!cfg_.create_surface_) { return fail(errc::invalid_argument, "presenter requires a surface factory"); }
+  if (!cfg_.create_depth_attachment_) {
     return fail(errc::invalid_argument, "presenter requires a depth attachment factory");
   }
 
   ctx_ = std::make_unique<::vkexec::context>(context::factory_access{},
     context::instance_only_tag{},
     scheduler_options{
-      .validation_layers = cfg_.validation_layers,
-      .requirements = cfg_.requirements,
+      .validation_layers_ = cfg_.validation_layers_,
+      .requirements_ = cfg_.requirements_,
     },
-    cfg_.surface_instance_extensions);
-  auto created_surface = cfg_.create_surface(ctx_->instance());
+    cfg_.surface_instance_extensions_);
+  auto created_surface = cfg_.create_surface_(ctx_->instance());
   if (!created_surface) { return fail(created_surface); }
   surface_ = expected_take(created_surface);
   if (surface_ == VK_NULL_HANDLE) { return fail(errc::invalid_argument, "surface factory returned a null surface"); }
@@ -133,7 +133,7 @@ auto owned::presenter::init(config cfg) -> status
   if (auto pass = create_render_pass(); !pass) { return fail(pass); }
   if (auto depth = create_depth_resources(); !depth) { return fail(depth); }
   if (auto framebuffers = create_framebuffers(); !framebuffers) { return fail(framebuffers); }
-  if (auto frames = create_frame_resources(); !frames) { return fail(frames); }
+  if (auto created_frames = create_frame_resources(); !created_frames) { return fail(created_frames); }
   return {};
 }
 
@@ -142,8 +142,10 @@ owned::presenter::~presenter()
   if (ctx_ && ctx_->device() != VK_NULL_HANDLE) {
     vkDeviceWaitIdle(ctx_->device());
     for (auto &sync : frames_) {
-      if (sync.in_flight != VK_NULL_HANDLE) { vkDestroyFence(ctx_->device(), sync.in_flight, nullptr); }
-      if (sync.image_available != VK_NULL_HANDLE) { vkDestroySemaphore(ctx_->device(), sync.image_available, nullptr); }
+      if (sync.in_flight_ != VK_NULL_HANDLE) { vkDestroyFence(ctx_->device(), sync.in_flight_, nullptr); }
+      if (sync.image_available_ != VK_NULL_HANDLE) {
+        vkDestroySemaphore(ctx_->device(), sync.image_available_, nullptr);
+      }
     }
     destroy_swapchain_sync();
     for (VkCommandPool pool : command_pools_) {
@@ -169,14 +171,14 @@ auto owned::presenter::create_swapchain() -> status
   if (!swapchain_.has_value()) {
     auto outcome = try_sync_wait(factory::make_swapchain(*ctx_,
       swapchain_create_info{
-        .surface = surface_,
-        .width = cfg_.width,
-        .height = cfg_.height,
+        .surface_ = surface_,
+        .width_ = cfg_.width_,
+        .height_ = cfg_.height_,
       }));
-    if (outcome.error.has_value()) { return fail(std::move(*outcome.error)); }
-    if (outcome.stopped || !outcome.values.has_value()) { return fail(errc::cancelled, "swapchain create stopped"); }
-    swapchain_.emplace(detail::take_sync_value(std::move(*outcome.values)));
-  } else if (auto recreated = swapchain_->recreate(cfg_.width, cfg_.height); !recreated) {
+    if (outcome.error_.has_value()) { return fail(std::move(*outcome.error_)); }
+    if (outcome.stopped_ || !outcome.values_.has_value()) { return fail(errc::cancelled, "swapchain create stopped"); }
+    swapchain_.emplace(detail::take_sync_value(std::move(*outcome.values_)));
+  } else if (auto recreated = swapchain_->recreate(cfg_.width_, cfg_.height_); !recreated) {
     return fail(recreated);
   }
   return create_swapchain_sync();
@@ -218,11 +220,11 @@ auto owned::presenter::create_render_pass() -> status
   std::array const attachments{ color, depth };
 
   VkAttachmentReference const color_ref{
-    .attachment = k_color_attachment_index,
+    .attachment = color_attachment_index,
     .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
   };
   VkAttachmentReference const depth_ref{
-    .attachment = k_depth_attachment_index,
+    .attachment = depth_attachment_index,
     .layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
   };
 
@@ -275,7 +277,7 @@ auto owned::presenter::create_render_pass() -> status
 
 auto owned::presenter::create_depth_resources() -> status
 {
-  VKEXEC_TRY_ASSIGN(created, cfg_.create_depth_attachment(*ctx_, extent(), depth_format_));
+  VKEXEC_TRY_ASSIGN(created, cfg_.create_depth_attachment_(*ctx_, extent(), depth_format_));
   if (created.image() == VK_NULL_HANDLE || created.view() == VK_NULL_HANDLE || created.format() != depth_format_
       || created.extent().width != extent().width || created.extent().height != extent().height) {
     return fail(errc::invalid_argument, "depth attachment does not match the presenter extent or format");
@@ -298,7 +300,7 @@ auto owned::presenter::create_framebuffers() -> status
     VkFramebufferCreateInfo framebuffer_info{};
     framebuffer_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
     framebuffer_info.renderPass = render_pass_;
-    framebuffer_info.attachmentCount = k_framebuffer_attachment_count;
+    framebuffer_info.attachmentCount = framebuffer_attachment_count;
     framebuffer_info.pAttachments = attachments.data();
     framebuffer_info.width = extent().width;
     framebuffer_info.height = extent().height;
@@ -314,15 +316,15 @@ auto owned::presenter::create_framebuffers() -> status
 
 auto owned::presenter::create_frame_resources() -> status
 {
-  frames_.resize(static_cast<std::size_t>(k_frames));
-  command_pools_.resize(static_cast<std::size_t>(k_frames));
-  command_buffers_.resize(static_cast<std::size_t>(k_frames));
-  for (int index = 0; index < k_frames; ++index) {
+  frames_.resize(static_cast<std::size_t>(frames));
+  command_pools_.resize(static_cast<std::size_t>(frames));
+  command_buffers_.resize(static_cast<std::size_t>(frames));
+  for (int index = 0; index < frames; ++index) {
     auto const frame_index = static_cast<std::size_t>(index);
     VkSemaphoreCreateInfo semaphore_info{};
     semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
     if (VkResult const result =
-          vkCreateSemaphore(ctx_->device(), &semaphore_info, nullptr, &frames_.at(frame_index).image_available);
+          vkCreateSemaphore(ctx_->device(), &semaphore_info, nullptr, &frames_.at(frame_index).image_available_);
       result != VK_SUCCESS) {
       return fail(result, "vkCreateSemaphore failed");
     }
@@ -330,7 +332,8 @@ auto owned::presenter::create_frame_resources() -> status
     VkFenceCreateInfo fence_info{};
     fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     fence_info.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-    if (VkResult const result = vkCreateFence(ctx_->device(), &fence_info, nullptr, &frames_.at(frame_index).in_flight);
+    if (VkResult const result =
+          vkCreateFence(ctx_->device(), &fence_info, nullptr, &frames_.at(frame_index).in_flight_);
       result != VK_SUCCESS) {
       return fail(result, "vkCreateFence failed");
     }

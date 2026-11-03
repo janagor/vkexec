@@ -72,10 +72,10 @@ namespace detail {
     VkBufferMemoryBarrier after{};
     after.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
     after.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    auto constexpr k_shader_access =
+    auto constexpr shader_access =
       static_cast<VkAccessFlags>(VK_ACCESS_SHADER_READ_BIT) | static_cast<VkAccessFlags>(VK_ACCESS_SHADER_WRITE_BIT);
-    auto constexpr k_host_access = static_cast<VkAccessFlags>(VK_ACCESS_HOST_READ_BIT);
-    after.dstAccessMask = upload ? k_shader_access : k_host_access;
+    auto constexpr host_access = static_cast<VkAccessFlags>(VK_ACCESS_HOST_READ_BIT);
+    after.dstAccessMask = upload ? shader_access : host_access;
     after.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     after.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     after.buffer = upload ? device : staging;
@@ -119,18 +119,18 @@ public:
 
   [[nodiscard]] auto size() const noexcept -> std::size_t { return host_.size(); }
   [[nodiscard]] auto byte_size() const noexcept -> VkDeviceSize { return size() * sizeof(T); }
-  [[nodiscard]] auto vk_buffer() const noexcept -> VkBuffer { return gpu_ ? gpu_->device.handle() : VK_NULL_HANDLE; }
+  [[nodiscard]] auto vk_buffer() const noexcept -> VkBuffer { return gpu_ ? gpu_->device_.handle() : VK_NULL_HANDLE; }
   [[nodiscard]] auto data() noexcept -> T * { return host_.data(); }
   [[nodiscard]] auto data() const noexcept -> T const * { return host_.data(); }
   [[nodiscard]] auto span() noexcept -> std::span<T> { return host_; }
   [[nodiscard]] auto span() const noexcept -> std::span<T const> { return host_; }
-  [[nodiscard]] auto staging() noexcept -> resource_type & { return gpu_->staging; }
-  [[nodiscard]] auto staging() const noexcept -> resource_type const & { return gpu_->staging; }
-  [[nodiscard]] auto device() noexcept -> resource_type & { return gpu_->device; }
-  [[nodiscard]] auto device() const noexcept -> resource_type const & { return gpu_->device; }
+  [[nodiscard]] auto staging() noexcept -> resource_type & { return gpu_->staging_; }
+  [[nodiscard]] auto staging() const noexcept -> resource_type const & { return gpu_->staging_; }
+  [[nodiscard]] auto device() noexcept -> resource_type & { return gpu_->device_; }
+  [[nodiscard]] auto device() const noexcept -> resource_type const & { return gpu_->device_; }
 
   [[nodiscard]] auto storage_binding(std::uint32_t binding) const noexcept -> vkexec::storage_binding
-  { return { .buffer = vk_buffer(), .byte_size = byte_size(), .binding = binding }; }
+  { return { .buffer_ = vk_buffer(), .byte_size_ = byte_size(), .binding_ = binding }; }
 
   [[nodiscard]] auto upload(context &ctx) -> status
   {
@@ -176,8 +176,8 @@ public:
 private:
   struct gpu_storage
   {
-    resource_type staging;
-    resource_type device;
+    resource_type staging_;
+    resource_type device_;
   };
 
   explicit tensor(std::vector<T> host, std::unique_ptr<gpu_storage> gpu) noexcept
@@ -199,20 +199,20 @@ namespace factory {
         auto const bytes = static_cast<VkDeviceSize>(host.size()) * sizeof(T);
         return allocate_buffer(allocator,
                  buffer_create_info{
-                   .size = bytes,
-                   .usage = static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_TRANSFER_SRC_BIT)
-                            | static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_TRANSFER_DST_BIT),
-                   .memory = memory_domain::staging,
+                   .size_ = bytes,
+                   .usage_ = static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_TRANSFER_SRC_BIT)
+                             | static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_TRANSFER_DST_BIT),
+                   .memory_ = memory_domain::staging,
                  })
                | stdexec::let_value([&allocator, &host, bytes](resource_type &staging) -> auto {
                    return allocate_buffer(allocator,
                             buffer_create_info{
-                              .size = bytes,
-                              .usage = static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
-                                       | static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_TRANSFER_SRC_BIT)
-                                       | static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_TRANSFER_DST_BIT),
-                              .memory = memory_domain::device_local,
-                              .shader_device_address = true,
+                              .size_ = bytes,
+                              .usage_ = static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
+                                        | static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_TRANSFER_SRC_BIT)
+                                        | static_cast<VkBufferUsageFlags>(VK_BUFFER_USAGE_TRANSFER_DST_BIT),
+                              .memory_ = memory_domain::device_local,
+                              .shader_device_address_ = true,
                             })
                           | stdexec::let_value([&host, &staging](resource_type &device) -> auto {
                               return make_sender([&host, &staging, &device]() -> result<tensor<T, resource_type>> {
@@ -268,7 +268,6 @@ namespace factory {
     }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_tensor_t make_tensor{};
 }// namespace factory
 

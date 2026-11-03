@@ -84,7 +84,7 @@ The start uses `TOP_OF_PIPE` and the end uses `BOTTOM_OF_PIPE`.
 buffer query reset strategy. Transfer-only queues are rejected.
 Samples with unavailable queries or readback failures carry a `sample_status`;
 they do not acquire an invented duration. `take_completed()` removes collected
-events. Once `max_completed_events` is reached, later events are dropped and
+events. Once `max_completed_events_` is reached, later events are dropped and
 `dropped_events()` counts them. Query slots are reused after resolution or
 abandonment of an unsubmitted capture. A region lasting longer than the full
 period of its queue family's valid timestamp bits has an ambiguous duration.

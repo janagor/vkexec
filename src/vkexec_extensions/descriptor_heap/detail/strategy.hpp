@@ -28,9 +28,9 @@ struct heap_descriptor_backend
 
   template<class Resources> static auto destroy_binding_objects(VkDevice /*device*/, Resources &resources) -> void
   {
-    resources.pipeline_layout = VK_NULL_HANDLE;
-    resources.descriptor_pool = VK_NULL_HANDLE;
-    resources.set_layout = VK_NULL_HANDLE;
+    resources.pipeline_layout_ = VK_NULL_HANDLE;
+    resources.descriptor_pool_ = VK_NULL_HANDLE;
+    resources.set_layout_ = VK_NULL_HANDLE;
   }
 
   template<class Bind>
@@ -54,8 +54,8 @@ struct heap_descriptor_backend
   {
     // Descriptor-heap binds do not yet retain a logical resource table for graph synchronization.
     compute_bind bind{};
-    bind.pipeline = pipe.pipeline;
-    bind.layout = pipe.pipeline_layout;
+    bind.pipeline_ = pipe.pipeline_;
+    bind.layout_ = pipe.pipeline_layout_;
     return bind;
   }
 

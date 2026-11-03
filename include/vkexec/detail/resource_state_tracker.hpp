@@ -4,7 +4,6 @@
 #include <vkexec/detail/resource_state_tracker_transaction.hpp>
 
 namespace vkexec::detail {
-
 class resource_state_tracker
 {
   using batch_transaction = resource_state_tracker_batch_transaction;
@@ -18,13 +17,13 @@ class resource_state_tracker
   public:
     explicit batch_transaction_guard(resource_state_tracker &owner) noexcept : owner_(&owner)
     {
-      owner.batch_storage_.buffers.clear();
-      owner.batch_storage_.images.clear();
-      owner.batch_storage_.steps.clear();
-      owner.batch_storage_.buffer_count = owner.buffers_.size();
-      owner.batch_storage_.image_count = owner.images_.size();
-      owner.batch_storage_.dependency_count = owner.plan_.dependencies.size();
-      owner.batch_storage_.image_use_count = owner.plan_.image_uses.size();
+      owner.batch_storage_.buffers_.clear();
+      owner.batch_storage_.images_.clear();
+      owner.batch_storage_.steps_.clear();
+      owner.batch_storage_.buffer_count_ = owner.buffers_.size();
+      owner.batch_storage_.image_count_ = owner.images_.size();
+      owner.batch_storage_.dependency_count_ = owner.plan_.dependencies_.size();
+      owner.batch_storage_.image_use_count_ = owner.plan_.image_uses_.size();
       owner.batch_ = &owner.batch_storage_;
     }
 
@@ -42,18 +41,18 @@ class resource_state_tracker
     {
       owner_->batch_ = nullptr;
       owner_->rollback_batch(owner_->batch_storage_);
-      owner_->batch_storage_.buffers.clear();
-      owner_->batch_storage_.images.clear();
-      owner_->batch_storage_.steps.clear();
+      owner_->batch_storage_.buffers_.clear();
+      owner_->batch_storage_.images_.clear();
+      owner_->batch_storage_.steps_.clear();
       committed_ = true;
     }
 
     auto commit() noexcept -> void
     {
       owner_->batch_ = nullptr;
-      owner_->batch_storage_.buffers.clear();
-      owner_->batch_storage_.images.clear();
-      owner_->batch_storage_.steps.clear();
+      owner_->batch_storage_.buffers_.clear();
+      owner_->batch_storage_.images_.clear();
+      owner_->batch_storage_.steps_.clear();
       committed_ = true;
     }
   };
@@ -66,92 +65,92 @@ class resource_state_tracker
 
   auto remember_buffer(std::size_t index) -> void
   {
-    if (batch_ == nullptr || index >= batch_->buffer_count) { return; }
-    if (std::ranges::find_if(batch_->buffers,
-          [index](batch_transaction::buffer_checkpoint const &entry) -> bool { return entry.index == index; })
-        != batch_->buffers.end()) {
+    if (batch_ == nullptr || index >= batch_->buffer_count_) { return; }
+    if (std::ranges::find_if(batch_->buffers_,
+          [index](batch_transaction::buffer_checkpoint const &entry) -> bool { return entry.index_ == index; })
+        != batch_->buffers_.end()) {
       return;
     }
-    batch_->buffers.push_back(batch_transaction::buffer_checkpoint{ .index = index, .prior = buffers_.at(index) });
+    batch_->buffers_.push_back(batch_transaction::buffer_checkpoint{ .index_ = index, .prior_ = buffers_.at(index) });
   }
 
   auto remember_image(std::size_t index) -> void
   {
-    if (batch_ == nullptr || index >= batch_->image_count) { return; }
-    if (std::ranges::find_if(batch_->images,
-          [index](batch_transaction::image_checkpoint const &entry) -> bool { return entry.index == index; })
-        != batch_->images.end()) {
+    if (batch_ == nullptr || index >= batch_->image_count_) { return; }
+    if (std::ranges::find_if(batch_->images_,
+          [index](batch_transaction::image_checkpoint const &entry) -> bool { return entry.index_ == index; })
+        != batch_->images_.end()) {
       return;
     }
-    batch_->images.push_back(batch_transaction::image_checkpoint{ .index = index, .prior = images_.at(index) });
+    batch_->images_.push_back(batch_transaction::image_checkpoint{ .index_ = index, .prior_ = images_.at(index) });
   }
 
   auto remember_step(std::size_t step) -> void
   {
     if (batch_ == nullptr) { return; }
-    if (std::ranges::find_if(
-          batch_->steps, [step](batch_transaction::step_checkpoint const &entry) -> bool { return entry.step == step; })
-        != batch_->steps.end()) {
+    if (std::ranges::find_if(batch_->steps_,
+          [step](batch_transaction::step_checkpoint const &entry) -> bool { return entry.step_ == step; })
+        != batch_->steps_.end()) {
       return;
     }
-    auto const &point = plan_.steps.at(step);
-    batch_->steps.push_back(batch_transaction::step_checkpoint{ .step = step,
-      .buffers_before = point.buffers_before.size(),
-      .buffers_after = point.buffers_after.size(),
-      .images_before = point.images_before.size(),
-      .images_after = point.images_after.size() });
+    auto const &point = plan_.steps_.at(step);
+    batch_->steps_.push_back(batch_transaction::step_checkpoint{ .step_ = step,
+      .buffers_before_ = point.buffers_before_.size(),
+      .buffers_after_ = point.buffers_after_.size(),
+      .images_before_ = point.images_before_.size(),
+      .images_after_ = point.images_after_.size() });
   }
 
   //! Restores plan vectors by shrinking and replaces checkpointed resources; operations must not throw.
   auto rollback_batch(batch_transaction &batch) noexcept -> void
   {
-    plan_.dependencies.resize(batch.dependency_count);
-    plan_.image_uses.resize(batch.image_use_count);
-    for (auto const &step : batch.steps) {
-      auto &point = plan_.steps.at(step.step);
-      point.buffers_before.resize(step.buffers_before);
-      point.buffers_after.resize(step.buffers_after);
-      point.images_before.resize(step.images_before);
-      point.images_after.resize(step.images_after);
+    plan_.dependencies_.resize(batch.dependency_count_);
+    plan_.image_uses_.resize(batch.image_use_count_);
+    for (auto const &step : batch.steps_) {
+      auto &point = plan_.steps_.at(step.step_);
+      point.buffers_before_.resize(step.buffers_before_);
+      point.buffers_after_.resize(step.buffers_after_);
+      point.images_before_.resize(step.images_before_);
+      point.images_after_.resize(step.images_after_);
     }
-    for (auto &buffer : std::views::reverse(batch.buffers)) { buffers_.at(buffer.index) = std::move(buffer.prior); }
-    buffers_.resize(batch.buffer_count);
-    for (auto &image : std::views::reverse(batch.images)) { images_.at(image.index) = std::move(image.prior); }
-    images_.resize(batch.image_count);
+    for (auto &buffer : std::views::reverse(batch.buffers_)) { buffers_.at(buffer.index_) = std::move(buffer.prior_); }
+    buffers_.resize(batch.buffer_count_);
+    for (auto &image : std::views::reverse(batch.images_)) { images_.at(image.index_) = std::move(image.prior_); }
+    images_.resize(batch.image_count_);
   }
 
   auto add_dependency(std::size_t source, std::size_t destination) -> void
   {
     auto const edge = std::pair{ source, destination };
-    if (source != destination && std::ranges::find(plan_.dependencies, edge) == plan_.dependencies.end()) {
-      plan_.dependencies.push_back(edge);
+    if (source != destination && std::ranges::find(plan_.dependencies_, edge) == plan_.dependencies_.end()) {
+      plan_.dependencies_.push_back(edge);
     }
   }
 
   template<class Access> auto depend_on_frontier(access_frontier<Access> const &frontier, std::size_t step) -> void
   {
-    if (frontier.readers.empty()) {
-      if (frontier.anchor) { add_dependency(frontier.anchor->step, step); }
+    if (frontier.readers_.empty()) {
+      if (frontier.anchor_) { add_dependency(frontier.anchor_->step_, step); }
     } else {
-      for (auto const &reader : frontier.readers) { add_dependency(reader.step, step); }
+      for (auto const &reader : frontier.readers_) { add_dependency(reader.step_, step); }
     }
   }
 
   template<class Access>
   [[nodiscard]] auto collapse_frontier_for_transfer(access_frontier<Access> &frontier) -> std::optional<Access>
   {
-    if (!frontier.readers.empty()) {
-      Access handoff = frontier.readers.back();
-      for (auto const &reader : frontier.readers) { add_dependency(reader.step, handoff.step); }
-      frontier.anchor = handoff;
-      frontier.readers.clear();
+    if (!frontier.readers_.empty()) {
+      Access handoff = frontier.readers_.back();
+      for (auto const &reader : frontier.readers_) { add_dependency(reader.step_, handoff.step_); }
+      frontier.anchor_ = handoff;
+      frontier.readers_.clear();
     }
-    return frontier.anchor;
+    return frontier.anchor_;
   }
 
   auto apply_image_region_uses(std::vector<image_region_state> &regions,
     image_region const &region,
-    image_use const &declaration,
+    image_use const &usage,
     std::size_t step,
     std::uint32_t family,
     VkQueue queue,
@@ -161,28 +160,28 @@ class resource_state_tracker
     bool render_pass_transition) -> void
   {
     for (auto &state : regions) {
-      if (!overlaps(state.region, region)) { continue; }
-      auto scoped = declaration;
-      scoped.range = subresource_range(state.region);
-      if (!state.accesses.anchor && state.accesses.readers.empty()) {
+      if (!overlaps(state.region_, region)) { continue; }
+      auto scoped = usage;
+      scoped.range_ = subresource_range(state.region_);
+      if (!state.accesses_.anchor_ && state.accesses_.readers_.empty()) {
         first_image_use(state, scoped, step, family, queue, render_pass_transition, next, after);
         continue;
       }
       auto before = next;
-      if (render_pass_transition) { before.layout = state.layout; }
-      bool const compatible_read = declaration.access == resource_access::read && (!exclusive || state.family == family)
-                                   && state.layout == before.layout && after.layout == before.layout
+      if (render_pass_transition) { before.layout_ = state.layout_; }
+      bool const compatible_read = usage.access_ == resource_access::read && (!exclusive || state.family_ == family)
+                                   && state.layout_ == before.layout_ && after.layout_ == before.layout_
                                    && !render_pass_transition;
       if (compatible_read) {
         append_compatible_image_reader(state, scoped, step, family, queue, before, after);
       } else {
-        advance_image_state(state, scoped, step, family, queue, before, after, exclusive && state.family != family);
+        advance_image_state(state, scoped, step, family, queue, before, after, exclusive && state.family_ != family);
       }
     }
   }
 
   auto first_image_use(image_region_state &state,
-    image_use declaration,
+    image_use usage,
     std::size_t step,
     std::uint32_t family,
     VkQueue queue,
@@ -190,64 +189,66 @@ class resource_state_tracker
     usage_scope next,
     usage_scope after) -> void
   {
-    if (render_pass_transition) { next.layout = declaration.initial_layout; }
-    if (next.layout != VK_IMAGE_LAYOUT_UNDEFINED) {
+    if (render_pass_transition) { next.layout_ = usage.initial_layout_; }
+    if (next.layout_ != VK_IMAGE_LAYOUT_UNDEFINED) {
       remember_step(step);
       resource_allocation_fault::maybe_throw();
-      plan_.steps.at(step).images_before.push_back(image_barrier_params{ .image = declaration.image,
-        .range = declaration.range,
-        .old_layout = declaration.initial_layout,
-        .new_layout = next.layout,
-        .dst_stage = next.stage,
-        .dst_access = next.access });
+      plan_.steps_.at(step).images_before_.push_back(image_barrier_params{ .image_ = usage.image_,
+        .range_ = usage.range_,
+        .old_layout_ = usage.initial_layout_,
+        .new_layout_ = next.layout_,
+        .dst_stage_ = next.stage_,
+        .dst_access_ = next.access_ });
     }
     auto const first_access =
-      tracked_image{ .access = declaration.access, .scope = after, .step = step, .family = family, .queue = queue };
-    bool const imported_read = declaration.access == resource_access::read && declaration.initial_layout == next.layout
-                               && after.layout == next.layout && !render_pass_transition;
+      tracked_image{ .access_ = usage.access_, .scope_ = after, .step_ = step, .family_ = family, .queue_ = queue };
+    bool const imported_read = usage.access_ == resource_access::read && usage.initial_layout_ == next.layout_
+                               && after.layout_ == next.layout_ && !render_pass_transition;
     access_frontier<tracked_image> frontier{};
     if (imported_read) {
-      frontier.readers.push_back(first_access);
+      frontier.readers_.push_back(first_access);
     } else {
-      frontier.anchor = first_access;
+      frontier.anchor_ = first_access;
     }
-    state.layout = after.layout;
-    state.family = family;
-    state.accesses = std::move(frontier);
+    state.layout_ = after.layout_;
+    state.family_ = family;
+    state.accesses_ = std::move(frontier);
   }
 
   auto append_compatible_image_reader(image_region_state &state,
-    image_use declaration,
+    image_use usage,
     std::size_t step,
     std::uint32_t family,
     VkQueue queue,
     usage_scope next,
     usage_scope after) -> void
   {
-    auto &frontier = state.accesses;
-    if (frontier.anchor) {
-      auto const &anchor = *frontier.anchor;
-      add_dependency(anchor.step, step);
-      if (anchor.access != resource_access::read) {
-        auto const source = source_scope(access_frontier<tracked_image>{ .anchor = anchor, .readers = {} }, queue);
+    auto &frontier = state.accesses_;
+    if (frontier.anchor_) {
+      auto const &anchor = *frontier.anchor_;
+      add_dependency(anchor.step_, step);
+      if (anchor.access_ != resource_access::read) {
+        auto const source = source_scope(access_frontier<tracked_image>{ .anchor_ = anchor, .readers_ = {} }, queue);
         remember_step(step);
-        plan_.steps.at(step).images_before.push_back(image_barrier_params{ .image = declaration.image,
-          .range = declaration.range,
-          .old_layout = state.layout,
-          .new_layout = next.layout,
-          .src_stage = source.stage,
-          .dst_stage = next.stage,
-          .src_access = source.access,
-          .dst_access = next.access });
+        plan_.steps_.at(step).images_before_.push_back(image_barrier_params{ .image_ = usage.image_,
+          .range_ = usage.range_,
+          .old_layout_ = state.layout_,
+          .new_layout_ = next.layout_,
+          .src_stage_ = source.stage_,
+          .dst_stage_ = next.stage_,
+          .src_access_ = source.access_,
+          .dst_access_ = next.access_ });
       }
     }
     auto const reader =
-      tracked_image{ .access = declaration.access, .scope = after, .step = step, .family = family, .queue = queue };
-    if (std::ranges::find(frontier.readers, reader) == frontier.readers.end()) { frontier.readers.push_back(reader); }
+      tracked_image{ .access_ = usage.access_, .scope_ = after, .step_ = step, .family_ = family, .queue_ = queue };
+    if (std::ranges::find(frontier.readers_, reader) == frontier.readers_.end()) {
+      frontier.readers_.push_back(reader);
+    }
   }
 
   auto advance_image_state(image_region_state &state,
-    image_use declaration,
+    image_use usage,
     std::size_t step,
     std::uint32_t family,
     VkQueue queue,
@@ -255,146 +256,148 @@ class resource_state_tracker
     usage_scope after,
     bool transfer) -> void
   {
-    auto &frontier = state.accesses;
+    auto &frontier = state.accesses_;
     depend_on_frontier(frontier, step);
     if (transfer) {
       auto *const handoff_queue = frontier_handoff_queue(frontier);
       auto const source = source_scope(frontier, handoff_queue);
       if (auto const handoff = collapse_frontier_for_transfer(frontier)) {
-        remember_step(handoff->step);
-        plan_.steps.at(handoff->step)
-          .images_after.push_back(image_barrier_params{ .image = declaration.image,
-            .range = declaration.range,
-            .old_layout = state.layout,
-            .new_layout = next.layout,
-            .src_stage = source.stage,
-            .src_access = source.access,
-            .src_queue_family = state.family,
-            .dst_queue_family = family });
+        remember_step(handoff->step_);
+        plan_.steps_.at(handoff->step_)
+          .images_after_.push_back(image_barrier_params{ .image_ = usage.image_,
+            .range_ = usage.range_,
+            .old_layout_ = state.layout_,
+            .new_layout_ = next.layout_,
+            .src_stage_ = source.stage_,
+            .src_access_ = source.access_,
+            .src_queue_family_ = state.family_,
+            .dst_queue_family_ = family });
       }
       remember_step(step);
-      plan_.steps.at(step).images_before.push_back(image_barrier_params{ .image = declaration.image,
-        .range = declaration.range,
-        .old_layout = state.layout,
-        .new_layout = next.layout,
-        .dst_stage = next.stage,
-        .dst_access = next.access,
-        .src_queue_family = state.family,
-        .dst_queue_family = family });
+      plan_.steps_.at(step).images_before_.push_back(image_barrier_params{ .image_ = usage.image_,
+        .range_ = usage.range_,
+        .old_layout_ = state.layout_,
+        .new_layout_ = next.layout_,
+        .dst_stage_ = next.stage_,
+        .dst_access_ = next.access_,
+        .src_queue_family_ = state.family_,
+        .dst_queue_family_ = family });
     } else {
       auto const source = source_scope(frontier, queue);
       remember_step(step);
-      plan_.steps.at(step).images_before.push_back(image_barrier_params{ .image = declaration.image,
-        .range = declaration.range,
-        .old_layout = state.layout,
-        .new_layout = next.layout,
-        .src_stage = source.stage,
-        .dst_stage = next.stage,
-        .src_access = source.access,
-        .dst_access = next.access });
+      plan_.steps_.at(step).images_before_.push_back(image_barrier_params{ .image_ = usage.image_,
+        .range_ = usage.range_,
+        .old_layout_ = state.layout_,
+        .new_layout_ = next.layout_,
+        .src_stage_ = source.stage_,
+        .dst_stage_ = next.stage_,
+        .src_access_ = source.access_,
+        .dst_access_ = next.access_ });
     }
-    state.layout = after.layout;
-    state.family = family;
-    frontier.anchor =
-      tracked_image{ .access = declaration.access, .scope = after, .step = step, .family = family, .queue = queue };
-    frontier.readers.clear();
-    if (declaration.access == resource_access::read) { frontier.readers.push_back(*frontier.anchor); }
+    state.layout_ = after.layout_;
+    state.family_ = family;
+    frontier.anchor_ =
+      tracked_image{ .access_ = usage.access_, .scope_ = after, .step_ = step, .family_ = family, .queue_ = queue };
+    frontier.readers_.clear();
+    if (usage.access_ == resource_access::read) { frontier.readers_.push_back(*frontier.anchor_); }
   }
 
   [[nodiscard]] auto
-    use_image(image_use declaration, std::size_t step, std::uint32_t family, VkQueue queue, bool render_pass_transition)
+    use_image(image_use usage, std::size_t step, std::uint32_t family, VkQueue queue, bool render_pass_transition)
       -> status
   {
-    if (declaration.image == VK_NULL_HANDLE || step >= plan_.steps.size()) {
+    if (usage.image_ == VK_NULL_HANDLE || step >= plan_.steps_.size()) {
       return fail(errc::invalid_argument, "invalid graph image use");
     }
-    if (!valid(declaration)) { return fail(errc::invalid_argument, "image usage and access are incompatible"); }
-    VKEXEC_TRY_ASSIGN(region, normalize(declaration.range));
-    usage_scope const next = image_scope(declaration);
+    if (!valid(usage)) { return fail(errc::invalid_argument, "image usage and access are incompatible"); }
+    VKEXEC_TRY_ASSIGN(region, normalize(usage.range_));
+    usage_scope const next = image_scope(usage);
     usage_scope after = next;
-    if (declaration.final_layout != VK_IMAGE_LAYOUT_UNDEFINED) { after.layout = declaration.final_layout; }
+    if (usage.final_layout_ != VK_IMAGE_LAYOUT_UNDEFINED) { after.layout_ = usage.final_layout_; }
     auto found = std::ranges::find_if(
-      images_, [declaration](tracked_image_resource const &entry) -> bool { return entry.image == declaration.image; });
+      images_, [usage](tracked_image_resource const &entry) -> bool { return entry.image_ == usage.image_; });
     bool exclusive = true;
     if (found != images_.end()) {
-      if (auto const extent = found->extent) {
-        exclusive = extent->sharing_mode == VK_SHARING_MODE_EXCLUSIVE;
+      if (auto const extent = found->extent_) {
+        exclusive = extent->sharing_mode_ == VK_SHARING_MODE_EXCLUSIVE;
         VKEXEC_TRY(clamp_image_region(region, *extent));
       }
-      // A combined depth/stencil declaration is an indivisible layout domain.
+      // A combined depth/stencil usage is an indivisible layout domain.
       // Mixing it with separate-aspect declarations needs device/format metadata.
-      VKEXEC_TRY(reject_mixed_aspect_declarations(found->regions, region));
+      VKEXEC_TRY(reject_mixed_aspect_declarations(found->regions_, region));
     }
     std::vector<image_region_state> regions;
     if (found != images_.end()) {
-      VKEXEC_TRY_ASSIGN(partitioned, partition_image_regions(found->regions, region));
+      VKEXEC_TRY_ASSIGN(partitioned, partition_image_regions(found->regions_, region));
       regions = std::move(partitioned);
     } else {
-      regions.push_back(image_region_state{ .region = region, .accesses = {} });
+      regions.push_back(image_region_state{ .region_ = region, .accesses_ = {} });
     }
     // Validate every piece, including uncovered subresources, before modifying the plan.
     VKEXEC_TRY(validate_image_use_conflicts(
-      regions, region, declaration, step, family, queue, exclusive, next, after, render_pass_transition));
+      regions, region, usage, step, family, queue, exclusive, next, after, render_pass_transition));
     if (found != images_.end()) { remember_image(static_cast<std::size_t>(std::distance(images_.begin(), found))); }
     apply_image_region_uses(
-      regions, region, declaration, step, family, queue, exclusive, next, after, render_pass_transition);
+      regions, region, usage, step, family, queue, exclusive, next, after, render_pass_transition);
     merge_image_regions(regions);
     if (found == images_.end()) {
       resource_allocation_fault::maybe_throw();
       images_.push_back(
-        tracked_image_resource{ .image = declaration.image, .regions = std::move(regions), .extent = std::nullopt });
+        tracked_image_resource{ .image_ = usage.image_, .regions_ = std::move(regions), .extent_ = std::nullopt });
     } else {
-      found->regions = std::move(regions);
+      found->regions_ = std::move(regions);
     }
-    plan_.image_uses.push_back(resource_sync_plan::image_access{ .image = declaration.image,
-      .usage = declaration.usage,
-      .final_layout = declaration.final_layout,
-      .step = step,
-      .range = declaration.range });
+    plan_.image_uses_.push_back(resource_sync_plan::image_access{ .image_ = usage.image_,
+      .usage_ = usage.usage_,
+      .final_layout_ = usage.final_layout_,
+      .step_ = step,
+      .range_ = usage.range_ });
     return {};
   }
 
   auto advance_buffer_region(buffer_region_state &state,
-    buffer_use declaration,
+    buffer_use usage,
     std::size_t step,
     std::uint32_t family,
     VkQueue queue,
     bool transfer) -> void
   {
-    declaration.offset = state.range.begin;
-    declaration.size = region_size(state.range);
-    auto const next = buffer_scope(declaration);
-    auto &frontier = state.accesses;
-    if (!frontier.anchor && frontier.readers.empty()) {
+    usage.offset_ = state.range_.begin_;
+    usage.size_ = region_size(state.range_);
+    auto const next = buffer_scope(usage);
+    auto &frontier = state.accesses_;
+    if (!frontier.anchor_ && frontier.readers_.empty()) {
       auto const first_access =
-        tracked_buffer{ .access = declaration.access, .scope = next, .step = step, .family = family, .queue = queue };
-      state.family = family;
-      if (declaration.access == resource_access::read) {
-        frontier.readers.push_back(first_access);
+        tracked_buffer{ .access_ = usage.access_, .scope_ = next, .step_ = step, .family_ = family, .queue_ = queue };
+      state.family_ = family;
+      if (usage.access_ == resource_access::read) {
+        frontier.readers_.push_back(first_access);
       } else {
-        frontier.anchor = first_access;
+        frontier.anchor_ = first_access;
       }
       return;
     }
-    if (declaration.access == resource_access::read && !transfer) {
-      if (frontier.anchor) {
-        auto const &anchor = *frontier.anchor;
-        add_dependency(anchor.step, step);
-        if (anchor.access != resource_access::read) {
-          auto const source = source_scope(access_frontier<tracked_buffer>{ .anchor = anchor, .readers = {} }, queue);
+    if (usage.access_ == resource_access::read && !transfer) {
+      if (frontier.anchor_) {
+        auto const &anchor = *frontier.anchor_;
+        add_dependency(anchor.step_, step);
+        if (anchor.access_ != resource_access::read) {
+          auto const source = source_scope(access_frontier<tracked_buffer>{ .anchor_ = anchor, .readers_ = {} }, queue);
           remember_step(step);
-          plan_.steps.at(step).buffers_before.push_back(buffer_barrier_params{ .buffer = declaration.buffer,
-            .offset = declaration.offset,
-            .size = declaration.size,
-            .src_stage = source.stage,
-            .dst_stage = next.stage,
-            .src_access = source.access,
-            .dst_access = next.access });
+          plan_.steps_.at(step).buffers_before_.push_back(buffer_barrier_params{ .buffer_ = usage.buffer_,
+            .offset_ = usage.offset_,
+            .size_ = usage.size_,
+            .src_stage_ = source.stage_,
+            .dst_stage_ = next.stage_,
+            .src_access_ = source.access_,
+            .dst_access_ = next.access_ });
         }
       }
       auto const reader =
-        tracked_buffer{ .access = declaration.access, .scope = next, .step = step, .family = family, .queue = queue };
-      if (std::ranges::find(frontier.readers, reader) == frontier.readers.end()) { frontier.readers.push_back(reader); }
+        tracked_buffer{ .access_ = usage.access_, .scope_ = next, .step_ = step, .family_ = family, .queue_ = queue };
+      if (std::ranges::find(frontier.readers_, reader) == frontier.readers_.end()) {
+        frontier.readers_.push_back(reader);
+      }
       return;
     }
     depend_on_frontier(frontier, step);
@@ -402,168 +405,169 @@ class resource_state_tracker
       auto *const handoff_queue = frontier_handoff_queue(frontier);
       auto const source = source_scope(frontier, handoff_queue);
       if (auto const handoff = collapse_frontier_for_transfer(frontier)) {
-        remember_step(handoff->step);
-        plan_.steps.at(handoff->step)
-          .buffers_after.push_back(buffer_barrier_params{ .buffer = declaration.buffer,
-            .offset = declaration.offset,
-            .size = declaration.size,
-            .src_stage = source.stage,
-            .src_access = source.access,
-            .src_queue_family = state.family,
-            .dst_queue_family = family });
+        remember_step(handoff->step_);
+        plan_.steps_.at(handoff->step_)
+          .buffers_after_.push_back(buffer_barrier_params{ .buffer_ = usage.buffer_,
+            .offset_ = usage.offset_,
+            .size_ = usage.size_,
+            .src_stage_ = source.stage_,
+            .src_access_ = source.access_,
+            .src_queue_family_ = state.family_,
+            .dst_queue_family_ = family });
       }
       remember_step(step);
-      plan_.steps.at(step).buffers_before.push_back(buffer_barrier_params{ .buffer = declaration.buffer,
-        .offset = declaration.offset,
-        .size = declaration.size,
-        .dst_stage = next.stage,
-        .dst_access = next.access,
-        .src_queue_family = state.family,
-        .dst_queue_family = family });
+      plan_.steps_.at(step).buffers_before_.push_back(buffer_barrier_params{ .buffer_ = usage.buffer_,
+        .offset_ = usage.offset_,
+        .size_ = usage.size_,
+        .dst_stage_ = next.stage_,
+        .dst_access_ = next.access_,
+        .src_queue_family_ = state.family_,
+        .dst_queue_family_ = family });
     } else {
       auto const source = source_scope(frontier, queue);
       remember_step(step);
-      plan_.steps.at(step).buffers_before.push_back(buffer_barrier_params{ .buffer = declaration.buffer,
-        .offset = declaration.offset,
-        .size = declaration.size,
-        .src_stage = source.stage,
-        .dst_stage = next.stage,
-        .src_access = source.access,
-        .dst_access = next.access });
+      plan_.steps_.at(step).buffers_before_.push_back(buffer_barrier_params{ .buffer_ = usage.buffer_,
+        .offset_ = usage.offset_,
+        .size_ = usage.size_,
+        .src_stage_ = source.stage_,
+        .dst_stage_ = next.stage_,
+        .src_access_ = source.access_,
+        .dst_access_ = next.access_ });
     }
-    state.family = family;
-    frontier.anchor =
-      tracked_buffer{ .access = declaration.access, .scope = next, .step = step, .family = family, .queue = queue };
-    frontier.readers.clear();
+    state.family_ = family;
+    frontier.anchor_ =
+      tracked_buffer{ .access_ = usage.access_, .scope_ = next, .step_ = step, .family_ = family, .queue_ = queue };
+    frontier.readers_.clear();
   }
 
 public:
-  explicit resource_state_tracker(std::size_t step_count) { plan_.steps.resize(step_count); }
+  explicit resource_state_tracker(std::size_t step_count) { plan_.steps_.resize(step_count); }
 
   [[nodiscard]] auto register_extent(buffer_extent extent) -> status
   {
-    if (extent.buffer == VK_NULL_HANDLE || extent.size == 0
-        || (extent.sharing_mode != VK_SHARING_MODE_EXCLUSIVE && extent.sharing_mode != VK_SHARING_MODE_CONCURRENT)) {
+    if (extent.buffer_ == VK_NULL_HANDLE || extent.size_ == 0
+        || (extent.sharing_mode_ != VK_SHARING_MODE_EXCLUSIVE && extent.sharing_mode_ != VK_SHARING_MODE_CONCURRENT)) {
       return fail(errc::invalid_argument, "invalid graph buffer extent");
     }
-    auto found = std::ranges::find_if(
-      buffers_, [extent](tracked_buffer_resource const &resource) -> bool { return resource.buffer == extent.buffer; });
+    auto found = std::ranges::find_if(buffers_,
+      [extent](tracked_buffer_resource const &resource) -> bool { return resource.buffer_ == extent.buffer_; });
     if (found == buffers_.end()) {
       resource_allocation_fault::maybe_throw();
       buffers_.push_back(tracked_buffer_resource{
-        .buffer = extent.buffer, .regions = {}, .size = extent.size, .sharing_mode = extent.sharing_mode });
+        .buffer_ = extent.buffer_, .regions_ = {}, .size_ = extent.size_, .sharing_mode_ = extent.sharing_mode_ });
       return {};
     }
-    if (found->size == extent.size && found->sharing_mode == extent.sharing_mode) { return {}; }
+    if (found->size_ == extent.size_ && found->sharing_mode_ == extent.sharing_mode_) { return {}; }
     return fail(errc::invalid_argument, "buffer extent must be registered consistently before its first use");
   }
 
   [[nodiscard]] auto register_extent(image_extent extent) -> status
   {
-    if (extent.image == VK_NULL_HANDLE || extent.mip_levels == 0 || extent.array_layers == 0
-        || extent.mip_levels == VK_REMAINING_MIP_LEVELS || extent.array_layers == VK_REMAINING_ARRAY_LAYERS
-        || (extent.sharing_mode != VK_SHARING_MODE_EXCLUSIVE && extent.sharing_mode != VK_SHARING_MODE_CONCURRENT)) {
+    if (extent.image_ == VK_NULL_HANDLE || extent.mip_levels_ == 0 || extent.array_layers_ == 0
+        || extent.mip_levels_ == VK_REMAINING_MIP_LEVELS || extent.array_layers_ == VK_REMAINING_ARRAY_LAYERS
+        || (extent.sharing_mode_ != VK_SHARING_MODE_EXCLUSIVE && extent.sharing_mode_ != VK_SHARING_MODE_CONCURRENT)) {
       return fail(errc::invalid_argument, "invalid graph image extent");
     }
     auto found = std::ranges::find_if(
-      images_, [extent](tracked_image_resource const &resource) -> bool { return resource.image == extent.image; });
+      images_, [extent](tracked_image_resource const &resource) -> bool { return resource.image_ == extent.image_; });
     if (found == images_.end()) {
       resource_allocation_fault::maybe_throw();
-      images_.push_back(tracked_image_resource{ .image = extent.image, .regions = {}, .extent = extent });
+      images_.push_back(tracked_image_resource{ .image_ = extent.image_, .regions_ = {}, .extent_ = extent });
       return {};
     }
-    if (found->extent && found->extent->mip_levels == extent.mip_levels
-        && found->extent->array_layers == extent.array_layers && found->extent->sharing_mode == extent.sharing_mode) {
+    if (found->extent_ && found->extent_->mip_levels_ == extent.mip_levels_
+        && found->extent_->array_layers_ == extent.array_layers_
+        && found->extent_->sharing_mode_ == extent.sharing_mode_) {
       return {};
     }
     return fail(errc::invalid_argument, "image extent must be registered consistently before its first use");
   }
 
-  [[nodiscard]] auto use(image_use declaration, std::size_t step, std::uint32_t family, VkQueue queue = VK_NULL_HANDLE)
+  [[nodiscard]] auto use(image_use usage, std::size_t step, std::uint32_t family, VkQueue queue = VK_NULL_HANDLE)
     -> status
-  { return use_image(declaration, step, family, queue, false); }
+  { return use_image(usage, step, family, queue, false); }
 
   //! Synchronizes an attachment to the layout required at vkCmdBeginRenderPass.
   //! UNDEFINED leaves the layout transition to the render pass itself.
-  [[nodiscard]] auto use_attachment(image_use declaration,
+  [[nodiscard]] auto use_attachment(image_use usage,
     VkImageLayout render_pass_initial_layout,
     std::size_t step,
     std::uint32_t family,
     VkQueue queue = VK_NULL_HANDLE) -> status
   {
-    if (render_pass_initial_layout != VK_IMAGE_LAYOUT_UNDEFINED) { declaration.layout = render_pass_initial_layout; }
-    return use_image(declaration, step, family, queue, render_pass_initial_layout == VK_IMAGE_LAYOUT_UNDEFINED);
+    if (render_pass_initial_layout != VK_IMAGE_LAYOUT_UNDEFINED) { usage.layout_ = render_pass_initial_layout; }
+    return use_image(usage, step, family, queue, render_pass_initial_layout == VK_IMAGE_LAYOUT_UNDEFINED);
   }
 
-  [[nodiscard]] auto use(buffer_use declaration, std::size_t step, std::uint32_t family, VkQueue queue = VK_NULL_HANDLE)
+  [[nodiscard]] auto use(buffer_use usage, std::size_t step, std::uint32_t family, VkQueue queue = VK_NULL_HANDLE)
     -> status
   {
-    if (declaration.buffer == VK_NULL_HANDLE || step >= plan_.steps.size()) {
+    if (usage.buffer_ == VK_NULL_HANDLE || step >= plan_.steps_.size()) {
       return fail(errc::invalid_argument, "invalid graph buffer use");
     }
-    if (!valid(declaration)) { return fail(errc::invalid_argument, "buffer usage and access are incompatible"); }
-    VKEXEC_TRY_ASSIGN(range, normalize(declaration));
-    auto found = std::ranges::find_if(buffers_,
-      [declaration](tracked_buffer_resource const &entry) -> bool { return entry.buffer == declaration.buffer; });
+    if (!valid(usage)) { return fail(errc::invalid_argument, "buffer usage and access are incompatible"); }
+    VKEXEC_TRY_ASSIGN(range, normalize(usage));
+    auto found = std::ranges::find_if(
+      buffers_, [usage](tracked_buffer_resource const &entry) -> bool { return entry.buffer_ == usage.buffer_; });
     bool created = false;
     if (found != buffers_.end()) {
-      if (auto const size = found->size) { VKEXEC_TRY(clamp_buffer_range(range, *size)); }
+      if (auto const size = found->size_) { VKEXEC_TRY(clamp_buffer_range(range, *size)); }
     } else {
       resource_allocation_fault::maybe_throw();
-      buffers_.push_back(tracked_buffer_resource{ .buffer = declaration.buffer, .regions = {}, .size = std::nullopt });
+      buffers_.push_back(tracked_buffer_resource{ .buffer_ = usage.buffer_, .regions_ = {}, .size_ = std::nullopt });
       found = std::prev(buffers_.end());
       created = true;
     }
     // Validate every intersection before splitting or adding barriers and dependencies.
-    VKEXEC_TRY(validate_buffer_use_conflicts(found->regions, range, declaration, step, family, queue));
-    VKEXEC_TRY_ASSIGN(partitioned, partition_buffer_regions(found->regions, range));
+    VKEXEC_TRY(validate_buffer_use_conflicts(found->regions_, range, usage, step, family, queue));
+    VKEXEC_TRY_ASSIGN(partitioned, partition_buffer_regions(found->regions_, range));
     if (!created) { remember_buffer(static_cast<std::size_t>(std::distance(buffers_.begin(), found))); }
     auto regions = std::move(partitioned);
     for (auto &region : regions) {
-      if (overlaps(region.range, range)) {
+      if (overlaps(region.range_, range)) {
         advance_buffer_region(region,
-          declaration,
+          usage,
           step,
           family,
           queue,
-          found->sharing_mode == VK_SHARING_MODE_EXCLUSIVE && region.family != family);
+          found->sharing_mode_ == VK_SHARING_MODE_EXCLUSIVE && region.family_ != family);
       }
     }
     merge_buffer_regions(regions);
-    found->regions = std::move(regions);
+    found->regions_ = std::move(regions);
     return {};
   }
 
-  //! Applies every declaration atomically: on any failure the tracker is left unchanged.
+  //! Applies every usage atomically: on any failure the tracker is left unchanged.
   template<class Uses>
   [[nodiscard]] auto
     use(Uses const &declarations, std::size_t step, std::uint32_t family, VkQueue queue = VK_NULL_HANDLE) -> status
   {
     batch_transaction_guard guard{ *this };
-    if constexpr (requires { declarations.image_extents; }) {
-      for (auto const extent : declarations.image_extents) {
+    if constexpr (requires { declarations.image_extents_; }) {
+      for (auto const extent : declarations.image_extents_) {
         if (auto registered = register_extent(extent); !registered) {
           guard.rollback();
           return fail(registered);
         }
       }
     }
-    if constexpr (requires { declarations.buffer_extents; }) {
-      for (auto const extent : declarations.buffer_extents) {
+    if constexpr (requires { declarations.buffer_extents_; }) {
+      for (auto const extent : declarations.buffer_extents_) {
         if (auto registered = register_extent(extent); !registered) {
           guard.rollback();
           return fail(registered);
         }
       }
     }
-    for (image_use const declaration : declarations.images) {
-      if (auto used = use(declaration, step, family, queue); !used) {
+    for (image_use const usage : declarations.images_) {
+      if (auto used = use(usage, step, family, queue); !used) {
         guard.rollback();
         return fail(used);
       }
     }
-    for (buffer_use const declaration : declarations.buffers) {
-      if (auto used = use(declaration, step, family, queue); !used) {
+    for (buffer_use const usage : declarations.buffers_) {
+      if (auto used = use(usage, step, family, queue); !used) {
         guard.rollback();
         return fail(used);
       }
@@ -575,23 +579,22 @@ public:
   [[nodiscard]] auto region_counts() const noexcept -> resource_region_counts
   {
     resource_region_counts counts{};
-    for (auto const &resource : buffers_) { counts.buffers += resource.regions.size(); }
-    for (auto const &resource : images_) { counts.images += resource.regions.size(); }
+    for (auto const &resource : buffers_) { counts.buffers_ += resource.regions_.size(); }
+    for (auto const &resource : images_) { counts.images_ += resource.regions_.size(); }
     return counts;
   }
 
   [[nodiscard]] auto finish() && -> resource_sync_plan
   {
-    for (auto &step : plan_.steps) {
-      coalesce_barriers(step.buffers_before);
-      coalesce_barriers(step.buffers_after);
-      coalesce_barriers(step.images_before);
-      coalesce_barriers(step.images_after);
+    for (auto &step : plan_.steps_) {
+      coalesce_barriers(step.buffers_before_);
+      coalesce_barriers(step.buffers_after_);
+      coalesce_barriers(step.images_before_);
+      coalesce_barriers(step.images_after_);
     }
     return std::move(plan_);
   }
 };
-
 }// namespace vkexec::detail
 
 #endif// VKEXEC_DETAIL_RESOURCE_STATE_TRACKER_HPP

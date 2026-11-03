@@ -17,8 +17,8 @@ namespace vkexec {
 
 struct heap_index_binding
 {
-  std::uint32_t slot{ 0 };
-  std::uint32_t index{ 0 };
+  std::uint32_t slot_{ 0 };
+  std::uint32_t index_{ 0 };
 };
 
 //! Logical resource slot to physical descriptor-heap index mapping.
@@ -39,21 +39,21 @@ private:
 //! Extension-only state needed to lower resource tables into mapped heap slots.
 struct heap_table_lower_env
 {
-  std::span<std::byte> resource_heap_bytes;
-  std::span<std::byte> sampler_heap_bytes;
-  std::size_t buffer_descriptor_size{ 0 };
-  std::size_t image_descriptor_size{ 0 };
-  std::size_t descriptor_stride{ 0 };
-  std::size_t sampler_descriptor_size{ 0 };
-  std::size_t sampler_descriptor_stride{ 0 };
+  std::span<std::byte> resource_heap_bytes_;
+  std::span<std::byte> sampler_heap_bytes_;
+  std::size_t buffer_descriptor_size_{ 0 };
+  std::size_t image_descriptor_size_{ 0 };
+  std::size_t descriptor_stride_{ 0 };
+  std::size_t sampler_descriptor_size_{ 0 };
+  std::size_t sampler_descriptor_stride_{ 0 };
   //! Physical indices for non-sampler entries, in table order with samplers removed.
-  std::span<std::uint32_t const> indices;
+  std::span<std::uint32_t const> indices_;
   //! Physical indices for sampler entries, in table order with other kinds removed.
-  std::span<std::uint32_t const> sampler_indices;
+  std::span<std::uint32_t const> sampler_indices_;
   //! Create infos for image entries, in table order with non-images removed.
-  std::span<VkImageViewCreateInfo const> image_view_infos;
+  std::span<VkImageViewCreateInfo const> image_view_infos_;
   //! Create infos for sampler entries, in table order with other kinds removed.
-  std::span<VkSamplerCreateInfo const> sampler_infos;
+  std::span<VkSamplerCreateInfo const> sampler_infos_;
 };
 
 }// namespace vkexec

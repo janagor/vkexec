@@ -68,9 +68,9 @@ struct completion_probe_receiver
 {
   using receiver_concept = stdexec::receiver_t;
 
-  std::promise<void> *completed{ nullptr };
+  std::promise<void> *completed_{ nullptr };
 
-  auto signal_done() const noexcept -> void { signal_promise(*completed); }
+  auto signal_done() const noexcept -> void { signal_promise(*completed_); }
 
   auto set_value() const && noexcept -> void { signal_done(); }
 
@@ -91,15 +91,15 @@ struct schedule_outcome_receiver
 {
   using receiver_concept = stdexec::receiver_t;
 
-  std::atomic<int> *outcome{ nullptr };
-  std::binary_semaphore *completed{ nullptr };
+  std::atomic<int> *outcome_{ nullptr };
+  std::binary_semaphore *completed_{ nullptr };
 
   auto complete(int value) const noexcept -> void
   {
     // NOLINTNEXTLINE(misc-const-correctness)
     int expected = 0;
-    if (!outcome->compare_exchange_strong(expected, value)) { std::terminate(); }
-    completed->release();
+    if (!outcome_->compare_exchange_strong(expected, value)) { std::terminate(); }
+    completed_->release();
   }
 
   auto set_value() const && noexcept -> void { complete(1); }
@@ -113,9 +113,9 @@ struct schedule_outcome_receiver
 
 struct move_only_pass_step
 {
-  std::unique_ptr<int> state;
+  std::unique_ptr<int> state_;
 
-  explicit move_only_pass_step(int initial_value) : state(std::make_unique<int>(initial_value)) {}
+  explicit move_only_pass_step(int initial_value) : state_(std::make_unique<int>(initial_value)) {}
   ~move_only_pass_step() = default;
   move_only_pass_step(move_only_pass_step &&) noexcept = default;
   auto operator=(move_only_pass_step &&) noexcept -> move_only_pass_step & = default;
@@ -129,23 +129,23 @@ struct move_only_pass_step
 
 struct counting_pass_step
 {
-  int *record_count{ nullptr };
-  bool should_fail{ false };
+  int *record_count_{ nullptr };
+  bool should_fail_{ false };
 
   auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/) const
     -> vkexec::status
   {
-    ++(*record_count);
-    if (should_fail) { return vkexec::fail(vkexec::errc::invalid_argument); }
+    ++(*record_count_);
+    if (should_fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
     return {};
   }
 };
 
 struct informed_pass_step
 {
-  decltype(vkexec::uses()) resources{};
-  vkexec::pass_recording_info *observed{};
-  bool should_fail{};
+  decltype(vkexec::uses()) resources_{};
+  vkexec::pass_recording_info *observed_{};
+  bool should_fail_{};
 
   auto record(vkexec::context & /*ctx*/,
     VkCommandBuffer /*cmd*/,
@@ -153,37 +153,37 @@ struct informed_pass_step
     vkexec::pass_recording_info const &info) const -> vkexec::status
   {
     (void)info.ensure_submission_id();
-    *observed = info;
-    if (should_fail) { return vkexec::fail(vkexec::errc::invalid_argument); }
+    *observed_ = info;
+    if (should_fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
     return {};
   }
 };
 
 struct completion_commit_step
 {
-  int *commits{};
-  bool should_fail{};
+  int *commits_{};
+  bool should_fail_{};
 
   auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/) const
     -> vkexec::status
   {
-    if (should_fail) { return vkexec::fail(vkexec::errc::invalid_argument); }
+    if (should_fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
     return {};
   }
 
-  auto commit_after_gpu() const -> void { ++*commits; }
+  auto commit_after_gpu() const -> void { ++*commits_; }
 };
 
 static_assert(vkexec::detail::static_pass_step<informed_pass_step>);
 
 struct dual_record_pass_step
 {
-  int *selected{};
+  int *selected_{};
 
   auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/) const
     -> vkexec::status
   {
-    *selected = k_legacy_signature;
+    *selected_ = legacy_signature;
     return {};
   }
 
@@ -192,12 +192,12 @@ struct dual_record_pass_step
     vkexec::detail::pass_cleanup & /*cleanup*/,
     vkexec::pass_recording_info const & /*info*/) const -> vkexec::status
   {
-    *selected = k_context_signature;
+    *selected_ = context_signature;
     return {};
   }
 
-  static constexpr int k_legacy_signature = 3;
-  static constexpr int k_context_signature = 4;
+  static constexpr int legacy_signature = 3;
+  static constexpr int context_signature = 4;
 };
 
 template<class AfterGpu> [[nodiscard]] auto make_empty_pass_step(AfterGpu after_gpu)
@@ -211,9 +211,9 @@ template<class AfterGpu> [[nodiscard]] auto make_empty_pass_step(AfterGpu after_
 
 struct release_flag
 {
-  std::atomic_bool *gate{ nullptr };
+  std::atomic_bool *gate_{ nullptr };
 
-  explicit release_flag(std::atomic_bool &value) noexcept : gate(&value) {}
+  explicit release_flag(std::atomic_bool &value) noexcept : gate_(&value) {}
 
   release_flag(release_flag const &) = delete;
   auto operator=(release_flag const &) -> release_flag & = delete;
@@ -222,10 +222,10 @@ struct release_flag
 
   auto release() noexcept -> void
   {
-    if (gate == nullptr) { return; }
-    gate->store(true, std::memory_order_release);
-    gate->notify_all();
-    gate = nullptr;
+    if (gate_ == nullptr) { return; }
+    gate_->store(true, std::memory_order_release);
+    gate_->notify_all();
+    gate_ = nullptr;
   }
 
   ~release_flag() noexcept { release(); }

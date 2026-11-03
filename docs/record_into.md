@@ -8,7 +8,7 @@ auto graph = stdexec::schedule(ctx.get_scheduler())
   | vkexec::compute_pass(producer_bind, producer_params, dispatch)
   | vkexec::compute_pass(consumer_bind, consumer_params, dispatch);
 auto recorded = vkexec::record_into(ctx, cmd, std::move(graph),
-  { .queue = ctx.compute_queue_ref() });
+  { .queue_ = ctx.compute_queue_ref() });
 if (!recorded) {
   // A recording failure can leave partial commands. Discard/reset cmd;
   // do not end and submit it or continue recording usable work into it.

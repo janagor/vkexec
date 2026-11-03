@@ -21,17 +21,17 @@
 
 namespace {
 
-constexpr VkDeviceSize k_heap_bytes = 64;
-constexpr VkDeviceSize k_requested_heap_alignment = 8192;
+constexpr VkDeviceSize heap_bytes = 64;
+constexpr VkDeviceSize requested_heap_alignment = 8192;
 
 struct test_buffer
 {
-  std::vector<std::byte> bytes;
+  std::vector<std::byte> bytes_;
 
   [[nodiscard]] static auto handle() noexcept -> VkBuffer { return VK_NULL_HANDLE; }
-  [[nodiscard]] auto size() const noexcept -> VkDeviceSize { return bytes.size(); }
-  [[nodiscard]] auto mapped() noexcept -> std::span<std::byte> { return bytes; }
-  [[nodiscard]] auto mapped() const noexcept -> std::span<std::byte const> { return bytes; }
+  [[nodiscard]] auto size() const noexcept -> VkDeviceSize { return bytes_.size(); }
+  [[nodiscard]] auto mapped() noexcept -> std::span<std::byte> { return bytes_; }
+  [[nodiscard]] auto mapped() const noexcept -> std::span<std::byte const> { return bytes_; }
   [[nodiscard]] static auto flush() -> vkexec::status { return {}; }
   [[nodiscard]] static auto device_address() -> vkexec::result<VkDeviceAddress> { return VkDeviceAddress{}; }
 };
@@ -39,22 +39,22 @@ struct test_buffer
 struct test_allocator
 {
   using buffer_type = test_buffer;
-  int allocations{};
-  vkexec::buffer_create_info last_info{};
+  int allocations_{};
+  vkexec::buffer_create_info last_info_{};
 };
 
 [[nodiscard]] auto
   tag_invoke(vkexec::allocate_buffer_t /*tag*/, test_allocator &allocator, vkexec::buffer_create_info info)
 {
   return vkexec::make_sender([&allocator, info]() -> vkexec::result<test_buffer> {
-    ++allocator.allocations;
-    allocator.last_info = info;
-    return test_buffer{ std::vector<std::byte>(static_cast<std::size_t>(info.size)) };
+    ++allocator.allocations_;
+    allocator.last_info_ = info;
+    return test_buffer{ std::vector<std::byte>(static_cast<std::size_t>(info.size_)) };
   });
 }
 
 using heap_sender =
-  decltype(vkexec::factory::make_descriptor_heap_buffer(std::declval<test_allocator &>(), k_heap_bytes));
+  decltype(vkexec::factory::make_descriptor_heap_buffer(std::declval<test_allocator &>(), heap_bytes));
 static_assert(stdexec::sender<heap_sender>);
 // NOLINTBEGIN(misc-include-cleaner)
 static_assert(
@@ -66,20 +66,20 @@ static_assert(
 TEST_CASE("descriptor heap buffer uses a custom allocator", "[vkexec][descriptor_heap][resource_allocator]")
 {
   test_allocator allocator;
-  auto heap = vkexec::try_sync_wait_value(vkexec::factory::make_descriptor_heap_buffer(allocator, k_heap_bytes));
+  auto heap = vkexec::try_sync_wait_value(vkexec::factory::make_descriptor_heap_buffer(allocator, heap_bytes));
   REQUIRE(heap.has_value());
-  REQUIRE(allocator.allocations == 1);
-  REQUIRE(allocator.last_info.alignment == vkexec::k_descriptor_heap_buffer_alignment);
-  REQUIRE(heap->mapped().size() == k_heap_bytes);
+  REQUIRE(allocator.allocations_ == 1);
+  REQUIRE(allocator.last_info_.alignment_ == vkexec::descriptor_heap_buffer_alignment);
+  REQUIRE(heap->mapped().size() == heap_bytes);
 }
 
 TEST_CASE("descriptor heap buffer honors device alignment", "[vkexec][descriptor_heap][resource_allocator]")
 {
   test_allocator allocator;
   auto heap = vkexec::try_sync_wait_value(
-    vkexec::factory::make_descriptor_heap_buffer(allocator, k_heap_bytes, k_requested_heap_alignment));
+    vkexec::factory::make_descriptor_heap_buffer(allocator, heap_bytes, requested_heap_alignment));
   REQUIRE(heap.has_value());
-  REQUIRE(allocator.last_info.alignment == k_requested_heap_alignment);
+  REQUIRE(allocator.last_info_.alignment_ == requested_heap_alignment);
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)

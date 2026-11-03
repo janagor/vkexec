@@ -81,7 +81,7 @@ TEST_CASE("nonfailure Vulkan results violate the error-code contract", "[vkexec]
 TEST_CASE("make_vk_error attaches optional context detail", "[vkexec][error][vulkan]")
 {
   vkexec::error const with_context = vkexec::make_vk_error(VK_ERROR_DEVICE_LOST, "submit failed");
-  REQUIRE(with_context.code == vkexec::make_vk_error_code(VK_ERROR_DEVICE_LOST));
+  REQUIRE(with_context.code_ == vkexec::make_vk_error_code(VK_ERROR_DEVICE_LOST));
   REQUIRE(with_context.message() == "submit failed");
 
   vkexec::error const without_context = vkexec::make_vk_error(VK_ERROR_DEVICE_LOST, {});
@@ -105,24 +105,24 @@ TEST_CASE("vulkan library floors document instance and device requests", "[vkexe
   REQUIRE(vkexec::vulkan_library::required_device_extensions().empty());
 
   vkexec::vulkan_requirements const defaults{};
-  REQUIRE(defaults.api_version_major == 1);
-  REQUIRE(defaults.api_version_minor == 0);
-  REQUIRE(defaults.instance_extensions.empty());
-  REQUIRE(defaults.device_extensions.empty());
-  REQUIRE(defaults.optional_device_extensions.empty());
-  REQUIRE(defaults.required_extension_features.empty());
-  REQUIRE(defaults.optional_extension_features.empty());
+  REQUIRE(defaults.api_version_major_ == 1);
+  REQUIRE(defaults.api_version_minor_ == 0);
+  REQUIRE(defaults.instance_extensions_.empty());
+  REQUIRE(defaults.device_extensions_.empty());
+  REQUIRE(defaults.optional_device_extensions_.empty());
+  REQUIRE(defaults.required_extension_features_.empty());
+  REQUIRE(defaults.optional_extension_features_.empty());
 }
 
 TEST_CASE("factory::make_context returns unsupported when requirements cannot be met", "[vkexec][error][gpu]")
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.device_extensions.push_back("VK_VKEXEC_does_not_exist_EXT");
+  requirements.device_extensions_.push_back("VK_VKEXEC_does_not_exist_EXT");
 
-  auto outcome = vkexec::try_sync_wait(vkexec::factory::make_context({ .requirements = std::move(requirements) }));
+  auto outcome = vkexec::try_sync_wait(vkexec::factory::make_context({ .requirements_ = std::move(requirements) }));
   REQUIRE(outcome.failed());
   vkexec::error const err = outcome.take_error();
-  REQUIRE(err.code == vkexec::make_error_code(vkexec::errc::unsupported));
+  REQUIRE(err.code_ == vkexec::make_error_code(vkexec::errc::unsupported));
   REQUIRE_FALSE(err.message().empty());
 }
 

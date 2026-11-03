@@ -9,16 +9,17 @@ namespace vkexec::examples {
 
 struct sampler_owner
 {
-  VkDevice device{ VK_NULL_HANDLE };
-  VkSampler handle{ VK_NULL_HANDLE };
-  sampler_owner(VkDevice owned_device, VkSampler owned_handle) noexcept : device(owned_device), handle(owned_handle) {}
+  VkDevice device_{ VK_NULL_HANDLE };
+  VkSampler handle_{ VK_NULL_HANDLE };
+  sampler_owner(VkDevice owned_device, VkSampler owned_handle) noexcept : device_(owned_device), handle_(owned_handle)
+  {}
   sampler_owner(sampler_owner const &) = delete;
   auto operator=(sampler_owner const &) -> sampler_owner & = delete;
   sampler_owner(sampler_owner &&) = delete;
   auto operator=(sampler_owner &&) -> sampler_owner & = delete;
   ~sampler_owner()
   {
-    if (handle != VK_NULL_HANDLE) { vkDestroySampler(device, handle, nullptr); }
+    if (handle_ != VK_NULL_HANDLE) { vkDestroySampler(device_, handle_, nullptr); }
   }
 };
 

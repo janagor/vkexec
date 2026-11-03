@@ -96,10 +96,10 @@ namespace factory {
         | stdexec::let_value([&allocator, count, fill = std::move(fill)](VkDeviceSize &bytes) mutable -> auto {
             return allocate_buffer(allocator,
                      buffer_create_info{
-                       .size = bytes,
-                       .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                       .memory = memory_domain::host_visible,
-                       .alignment = alignof(T),
+                       .size_ = bytes,
+                       .usage_ = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                       .memory_ = memory_domain::host_visible,
+                       .alignment_ = alignof(T),
                      })
                    | stdexec::let_value([count, fill = std::move(fill)](resource_type &resource) mutable -> auto {
                        return make_sender(
@@ -113,7 +113,6 @@ namespace factory {
     }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_buffer_t make_buffer{};
 }// namespace factory
 

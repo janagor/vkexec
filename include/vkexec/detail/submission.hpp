@@ -16,12 +16,12 @@ struct legacy_submission_view;
 
 struct legacy_submission
 {
-  std::vector<VkSemaphore> wait_semaphores;
-  std::vector<VkPipelineStageFlags> wait_stages;
-  std::vector<std::uint64_t> wait_values;
-  std::vector<VkSemaphore> signal_semaphores;
-  std::vector<std::uint64_t> signal_values;
-  bool legacy_timeline_submit_info_available{ false };
+  std::vector<VkSemaphore> wait_semaphores_;
+  std::vector<VkPipelineStageFlags> wait_stages_;
+  std::vector<std::uint64_t> wait_values_;
+  std::vector<VkSemaphore> signal_semaphores_;
+  std::vector<std::uint64_t> signal_values_;
+  bool legacy_timeline_submit_info_available_{ false };
 
   [[nodiscard]] auto make_submit_info(queue_submit const &info) const noexcept -> legacy_submission_view;
 };
@@ -30,8 +30,8 @@ struct legacy_submission
 // and queue_submit; both must outlive this view.
 struct legacy_submission_view
 {
-  VkTimelineSemaphoreSubmitInfo timeline{};
-  VkSubmitInfo submit{};
+  VkTimelineSemaphoreSubmitInfo timeline_{};
+  VkSubmitInfo submit_{};
 
   legacy_submission_view(legacy_submission const &lowered, queue_submit const &info) noexcept;
   ~legacy_submission_view() = default;
@@ -43,9 +43,9 @@ struct legacy_submission_view
 
 struct synchronization2_submission
 {
-  std::vector<VkCommandBufferSubmitInfo> commands;
-  std::vector<VkSemaphoreSubmitInfo> waits;
-  std::vector<VkSemaphoreSubmitInfo> signals;
+  std::vector<VkCommandBufferSubmitInfo> commands_;
+  std::vector<VkSemaphoreSubmitInfo> waits_;
+  std::vector<VkSemaphoreSubmitInfo> signals_;
 
   [[nodiscard]] auto submit_info() const noexcept -> VkSubmitInfo2;
 };

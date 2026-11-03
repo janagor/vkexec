@@ -30,26 +30,28 @@ CheckOptions:
   - { key: readability-identifier-naming.TypeAliasCase,                value: lower_case }
   - { key: readability-identifier-naming.TypedefCase,                  value: lower_case }
   - { key: readability-identifier-naming.NamespaceCase,                value: lower_case }
+  - { key: readability-identifier-naming.ConceptCase,                  value: lower_case }
+  - { key: readability-identifier-naming.TypeTemplateParameterCase,    value: CamelCase  }
+  - { key: readability-identifier-naming.TemplateTemplateParameterCase, value: CamelCase }
+  - { key: readability-identifier-naming.ValueTemplateParameterCase,   value: lower_case }
 
   - { key: readability-identifier-naming.ConstexprVariableCase,        value: lower_case }
-  - { key: readability-identifier-naming.ConstexprVariablePrefix,      value: k_         }
   - { key: readability-identifier-naming.EnumConstantCase,             value: lower_case }
   - { key: readability-identifier-naming.GlobalConstantCase,           value: lower_case }
-  - { key: readability-identifier-naming.GlobalConstantPrefix,         value: k_         }
   - { key: readability-identifier-naming.StaticConstantCase,           value: lower_case }
-  - { key: readability-identifier-naming.StaticConstantPrefix,         value: k_         }
 
   - { key: readability-identifier-naming.VariableCase,                 value: lower_case }
   - { key: readability-identifier-naming.StaticVariableCase,           value: lower_case }
   - { key: readability-identifier-naming.ParameterCase,                value: lower_case }
 
   - { key: readability-identifier-naming.ClassMemberCase,              value: lower_case }
+  - { key: readability-identifier-naming.ClassMemberSuffix,            value: _          }
   - { key: readability-identifier-naming.PrivateMemberCase,            value: lower_case }
   - { key: readability-identifier-naming.PrivateMemberSuffix,          value: _          }
   - { key: readability-identifier-naming.ProtectedMemberCase,          value: lower_case }
   - { key: readability-identifier-naming.ProtectedMemberSuffix,        value: _          }
   - { key: readability-identifier-naming.PublicMemberCase,             value: lower_case }
-  - { key: readability-identifier-naming.PublicMemberSuffix,           value: ''         }
+  - { key: readability-identifier-naming.PublicMemberSuffix,           value: _          }
 
   - { key: readability-identifier-naming.FunctionCase,                 value: lower_case }
   - { key: readability-identifier-naming.MethodCase,                   value: lower_case }
@@ -57,10 +59,5 @@ CheckOptions:
 
   - { key: readability-identifier-naming.MacroDefinitionCase,          value: UPPER_CASE }
   - { key: readability-identifier-naming.MacroDefinitionIgnoredRegexp, value: '^[A-Z]+(_[A-Z]+)*_$' }
-  - { key: readability-identifier-naming.MethodIgnoredRegexp,          value: '^(begin|end|cbegin|cend|rbegin|rend|size|empty|clear|front|back|data|get|set_value|set_error|set_stopped|connect|start)$' }
-  - { key: readability-identifier-naming.FunctionIgnoredRegexp,        value: '^(begin|end|cbegin|cend|rbegin|rend|size|empty|clear|data)$' }
-
-  - { key: readability-identifier-naming.TypeAliasIgnoredRegexp,       value: '^(iterator_category|value_type|difference_type|pointer|reference|const_pointer|const_reference|allocator_type|node_type|sender_concept|receiver_concept|completion_signatures)$' }
-  - { key: readability-identifier-naming.TypedefIgnoredRegexp,         value: '^(iterator_category|value_type|difference_type|pointer|reference|const_pointer|const_reference|allocator_type|node_type)$' }
 
   - { key: cppcoreguidelines-pro-bounds-avoid-unchecked-container-access.ExcludeClasses, value: '::vkexec::buffer' }

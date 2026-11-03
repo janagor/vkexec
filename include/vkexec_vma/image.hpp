@@ -39,10 +39,10 @@ namespace vma {
    */
   struct image_create_info
   {
-    std::uint32_t width{ 1 };
-    std::uint32_t height{ 1 };
-    image_usage usage{ image_usage::color_storage };
-    VkFormat format{ VK_FORMAT_UNDEFINED };
+    std::uint32_t width_{ 1 };
+    std::uint32_t height_{ 1 };
+    image_usage usage_{ image_usage::color_storage };
+    VkFormat format_{ VK_FORMAT_UNDEFINED };
   };
 
 }// namespace vma
@@ -55,16 +55,16 @@ namespace detail {
 
   struct make_image_factory
   {
-    vma::allocator *allocator;
-    vma::image_create_info info;
+    vma::allocator *allocator_;
+    vma::image_create_info info_;
 
     [[nodiscard]] auto operator()() const -> result<vma::image>;
   };
 
   struct make_generic_image_factory
   {
-    vma::allocator *allocator;
-    ::vkexec::image_create_info info;
+    vma::allocator *allocator_;
+    ::vkexec::image_create_info info_;
 
     [[nodiscard]] auto operator()() const -> result<vma::image>;
   };
@@ -147,10 +147,9 @@ namespace factory {
   struct make_image_t
   {
     [[nodiscard]] auto operator()(allocator &allocator, image_create_info info) const
-    { return make_sender(::vkexec::detail::make_image_factory{ .allocator = &allocator, .info = info }); }
+    { return make_sender(::vkexec::detail::make_image_factory{ .allocator_ = &allocator, .info_ = info }); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_image_t make_image{};
 
   // Generic allocation requests retain the exact owning VMA image type.
@@ -160,7 +159,7 @@ namespace factory {
     //! Use this overload to select an explicit aspect, view type, or subresource range.
     [[nodiscard]] auto operator()(context &ctx, image const &img, ::vkexec::image_view_create_info info) const
     {
-      if (info.format == VK_FORMAT_UNDEFINED) { info.format = img.format(); }
+      if (info.format_ == VK_FORMAT_UNDEFINED) { info.format_ = img.format(); }
       return ::vkexec::factory::make_image_view(ctx, img.handle(), info);
     }
 
@@ -168,31 +167,31 @@ namespace factory {
     //! for stencil or combined depth/stencil formats and cube arrays.
     [[nodiscard]] auto operator()(context &ctx, image const &img) const
     {
-      constexpr std::uint32_t k_cube_layers = 6;
+      constexpr std::uint32_t cube_layers = 6;
       ::vkexec::image_view_create_info info{};
-      info.range.aspectMask = img.usage() == image_usage::depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
-      info.range.levelCount = img.mip_levels();
-      info.range.layerCount = img.array_layers();
+      info.range_.aspectMask =
+        img.usage() == image_usage::depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+      info.range_.levelCount = img.mip_levels();
+      info.range_.layerCount = img.array_layers();
       if (img.type() == VK_IMAGE_TYPE_1D) {
-        info.type = img.array_layers() == 1 ? VK_IMAGE_VIEW_TYPE_1D : VK_IMAGE_VIEW_TYPE_1D_ARRAY;
+        info.type_ = img.array_layers() == 1 ? VK_IMAGE_VIEW_TYPE_1D : VK_IMAGE_VIEW_TYPE_1D_ARRAY;
       } else if (img.type() == VK_IMAGE_TYPE_3D) {
-        info.type = VK_IMAGE_VIEW_TYPE_3D;
+        info.type_ = VK_IMAGE_VIEW_TYPE_3D;
       } else if ((img.flags() & static_cast<VkImageCreateFlags>(VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT)) != 0
-                 && img.array_layers() == k_cube_layers) {
-        info.type = VK_IMAGE_VIEW_TYPE_CUBE;
+                 && img.array_layers() == cube_layers) {
+        info.type_ = VK_IMAGE_VIEW_TYPE_CUBE;
       } else {
-        info.type = img.array_layers() == 1 ? VK_IMAGE_VIEW_TYPE_2D : VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+        info.type_ = img.array_layers() == 1 ? VK_IMAGE_VIEW_TYPE_2D : VK_IMAGE_VIEW_TYPE_2D_ARRAY;
       }
       return (*this)(ctx, img, info);
     }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_image_view_t make_image_view{};
 }// namespace factory
 
 [[nodiscard]] inline auto tag_invoke(allocate_image_t /*tag*/, allocator &alloc, ::vkexec::image_create_info info)
-{ return make_sender(::vkexec::detail::make_generic_image_factory{ .allocator = &alloc, .info = std::move(info) }); }
+{ return make_sender(::vkexec::detail::make_generic_image_factory{ .allocator_ = &alloc, .info_ = std::move(info) }); }
 
 static_assert(image_allocator<allocator>);
 

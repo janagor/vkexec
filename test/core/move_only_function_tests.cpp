@@ -60,11 +60,11 @@ struct throwing_stop_token
 {
   template<class Callback> using callback_type = stdexec::inplace_stop_callback<Callback>;
 
-  bool requested{ false };
-  bool possible{ true };
+  bool requested_{ false };
+  bool possible_{ true };
 
-  [[nodiscard]] auto stop_requested() const -> bool { return requested; }
-  [[nodiscard]] auto stop_possible() const noexcept -> bool { return possible; }
+  [[nodiscard]] auto stop_requested() const -> bool { return requested_; }
+  [[nodiscard]] auto stop_possible() const noexcept -> bool { return possible_; }
 
   friend auto operator==(throwing_stop_token const &, throwing_stop_token const &) -> bool = default;
 };
@@ -166,12 +166,12 @@ TEST_CASE("noexcept move-only callback moves and invokes", "[vkexec][callback]")
 TEST_CASE("noexcept callback invokes heap-backed callable", "[vkexec][callback]")
 {
   std::array<int, 32> values{};
-  constexpr int k_expected = 42;
-  values.front() = k_expected;
+  constexpr int expected = 42;
+  values.front() = expected;
   int result = 0;
   task_fn callback{ [values, &result]() noexcept -> void { result = values.front(); } };
   callback();
-  REQUIRE(result == k_expected);
+  REQUIRE(result == expected);
 }
 
 TEST_CASE("noexcept callback stores a callable with a throwing move", "[vkexec][callback]")

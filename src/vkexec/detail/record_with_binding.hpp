@@ -12,7 +12,7 @@ template<descriptor_backend Backend, class Bind>
   Bind const &bind,
   std::span<std::byte const> push) -> status
 {
-  vkCmdBindPipeline(cmd, bind_point, bind.pipeline);
+  vkCmdBindPipeline(cmd, bind_point, bind.pipeline_);
   Backend::bind_resources(cmd, bind_point, bind);
   return Backend::push(ctx, cmd, bind_point, bind, push);
 }

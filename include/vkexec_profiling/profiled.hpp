@@ -18,19 +18,19 @@ namespace detail {
 
   template<class Pass> struct profiled_data
   {
-    profiler owner;
-    std::string name;
-    Pass pass;
+    profiler owner_;
+    std::string name_;
+    Pass pass_;
   };
 
   template<class Pass, class Env>
   [[nodiscard]] auto lower_vkexec_pass_step(profiled_t /*tag*/, profiled_data<Pass> data, Env const &env) -> auto
   {
     using vkexec::detail::lower_vkexec_pass_step;
-    auto inner = lower_vkexec_pass_step(std::move(data.pass.tag), std::move(data.pass.data), env);
+    auto inner = lower_vkexec_pass_step(std::move(data.pass_.tag_), std::move(data.pass_.data_), env);
     using step_t = decltype(inner);
     static_assert(vkexec::detail::static_pass_step<step_t>, "profiled requires one primitive pass step");
-    return profiled_pass_step<step_t>{ std::move(inner), std::move(data.name), std::move(data.owner) };
+    return profiled_pass_step<step_t>{ std::move(inner), std::move(data.name_), std::move(data.owner_) };
   }
 }// namespace detail
 
@@ -43,7 +43,7 @@ template<class Tag, class Data>
 {
   using pass_t = vkexec::detail::expr_closure<Tag, Data>;
   return vkexec::detail::make_expr_closure(
-    detail::profiled_t{}, detail::profiled_data<pass_t>{ .owner = owner, .name = name, .pass = std::move(pass) });
+    detail::profiled_t{}, detail::profiled_data<pass_t>{ .owner_ = owner, .name_ = name, .pass_ = std::move(pass) });
 }
 
 }// namespace vkexec::profiling

@@ -27,7 +27,7 @@ namespace vkexec {
  */
 struct present_options
 {
-  void const *p_next{ nullptr };
+  void const *p_next_{ nullptr };
 };
 
 /**
@@ -37,13 +37,13 @@ struct present_options
  */
 struct swapchain_create_info
 {
-  VkSurfaceKHR surface{ VK_NULL_HANDLE };
-  std::uint32_t width{ 0 };
-  std::uint32_t height{ 0 };
-  VkFormat preferred_format{ VK_FORMAT_B8G8R8A8_SRGB };
-  VkColorSpaceKHR preferred_color_space{ VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
-  VkPresentModeKHR present_mode{ VK_PRESENT_MODE_FIFO_KHR };
-  VkSwapchainCreateFlagsKHR flags{ 0 };
+  VkSurfaceKHR surface_{ VK_NULL_HANDLE };
+  std::uint32_t width_{ 0 };
+  std::uint32_t height_{ 0 };
+  VkFormat preferred_format_{ VK_FORMAT_B8G8R8A8_SRGB };
+  VkColorSpaceKHR preferred_color_space_{ VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
+  VkPresentModeKHR present_mode_{ VK_PRESENT_MODE_FIFO_KHR };
+  VkSwapchainCreateFlagsKHR flags_{ 0 };
 };
 
 namespace owned {
@@ -54,8 +54,8 @@ namespace detail {
 
   struct make_swapchain_factory
   {
-    context *ctx{};
-    swapchain_create_info info;
+    context *ctx_{};
+    swapchain_create_info info_;
 
     [[nodiscard]] auto operator()() const -> result<owned::swapchain>;
   };
@@ -68,16 +68,15 @@ namespace factory {
   {
 
     /**
-     * Creates a swapchain for `info.surface` at the given extent.
+     * Creates a swapchain for `info.surface_` at the given extent.
      *
      * @param ctx Context with presentation queues enabled.
      * @param info Surface, extent, and present preferences.
      */
     [[nodiscard]] auto operator()(context &ctx, swapchain_create_info info) const
-    { return make_sender(::vkexec::detail::make_swapchain_factory{ .ctx = &ctx, .info = info }); }
+    { return make_sender(::vkexec::detail::make_swapchain_factory{ .ctx_ = &ctx, .info_ = info }); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_swapchain_t make_swapchain{};
 
 }// namespace factory

@@ -49,13 +49,13 @@ public:
 private:
   struct job
   {
-    VkSemaphore semaphore{ VK_NULL_HANDLE };
-    VkFence fence{ VK_NULL_HANDLE };
-    stop_fn stop_requested;
-    done_fn on_done;
-    bool stop_seen{ false };
+    VkSemaphore semaphore_{ VK_NULL_HANDLE };
+    VkFence fence_{ VK_NULL_HANDLE };
+    stop_fn stop_requested_;
+    done_fn on_done_;
+    bool stop_seen_{ false };
     // When false, wait for the fence but leave destruction to the caller.
-    bool destroy_sync{ true };
+    bool destroy_sync_{ true };
   };
 
   auto run() -> void;

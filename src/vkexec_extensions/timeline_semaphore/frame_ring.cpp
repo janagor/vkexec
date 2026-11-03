@@ -35,23 +35,23 @@ namespace {
 
 auto detail::make_frame_ring_factory::operator()() const -> result<::vkexec::owned::frame_ring>
 {
-  if (ctx->device() == VK_NULL_HANDLE) { return fail(errc::invalid_argument, "frame_ring requires a VkDevice"); }
-  if (info.slot_count == 0) { return fail(errc::invalid_argument, "frame_ring requires slot_count > 0"); }
-  if (!feat::available<feat::timeline_semaphore>(*ctx)) {
+  if (ctx_->device() == VK_NULL_HANDLE) { return fail(errc::invalid_argument, "frame_ring requires a VkDevice"); }
+  if (info_.slot_count_ == 0) { return fail(errc::invalid_argument, "frame_ring requires slot_count > 0"); }
+  if (!feat::available<feat::timeline_semaphore>(*ctx_)) {
     return fail(errc::unsupported, "frame_ring requires feat::timeline_semaphore");
   }
 
-  VKEXEC_TRY_ASSIGN(timeline_sem, detail::make_timeline_semaphore(*ctx, 0));
-  ::vkexec::owned::frame_ring ring{ ctx, std::move(timeline_sem) };
-  ring.acquire_.resize(info.slot_count, VK_NULL_HANDLE);
-  ring.slot_timeline_value_.assign(info.slot_count, 0);
+  VKEXEC_TRY_ASSIGN(timeline_sem, detail::make_timeline_semaphore(*ctx_, 0));
+  ::vkexec::owned::frame_ring ring{ ctx_, std::move(timeline_sem) };
+  ring.acquire_.resize(info_.slot_count_, VK_NULL_HANDLE);
+  ring.slot_timeline_value_.assign(info_.slot_count_, 0);
 
-  for (std::size_t slot = 0; slot < info.slot_count; ++slot) {
-    auto semaphore_result = create_binary_semaphore(ctx->device());
+  for (std::size_t slot = 0; slot < info_.slot_count_; ++slot) {
+    auto semaphore_result = create_binary_semaphore(ctx_->device());
     if (!semaphore_result) {
       for (std::size_t index = 0; index < slot; ++index) {
         if (ring.acquire_.at(index) != VK_NULL_HANDLE) {
-          vkDestroySemaphore(ctx->device(), ring.acquire_.at(index), nullptr);
+          vkDestroySemaphore(ctx_->device(), ring.acquire_.at(index), nullptr);
           ring.acquire_.at(index) = VK_NULL_HANDLE;
         }
       }
@@ -60,7 +60,7 @@ auto detail::make_frame_ring_factory::operator()() const -> result<::vkexec::own
     ring.acquire_.at(slot) = expected_take(semaphore_result);
   }
 
-  VKEXEC_TRY(ring.create_image_semaphores(info.image_count));
+  VKEXEC_TRY(ring.create_image_semaphores(info_.image_count_));
   return ring;
 }
 
@@ -165,21 +165,21 @@ auto owned::frame_ring::make_submit_sync(std::size_t slot,
 
   frame_ring_submit_sync sync{};
   // Binary acquire wait + binary present signal + timeline completion signal.
-  sync.waits = { semaphore_submit{
-    .semaphore = acquire_.at(slot),
-    .value = 0,
-    .stage = acquire_wait_stage,
+  sync.waits_ = { semaphore_submit{
+    .semaphore_ = acquire_.at(slot),
+    .value_ = 0,
+    .stage_ = acquire_wait_stage,
   } };
-  sync.signals = {
+  sync.signals_ = {
     semaphore_submit{
-      .semaphore = render_finished_.at(image_index),
-      .value = 0,
-      .stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+      .semaphore_ = render_finished_.at(image_index),
+      .value_ = 0,
+      .stage_ = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
     },
     semaphore_submit{
-      .semaphore = timeline_.handle(),
-      .value = signal_value,
-      .stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+      .semaphore_ = timeline_.handle(),
+      .value_ = signal_value,
+      .stage_ = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
     },
   };
   return sync;

@@ -23,11 +23,11 @@ namespace {
 auto open_timeline_context() -> std::unique_ptr<vkexec::context>
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 2;
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 2;
   vkexec::feat::configure<vkexec::feat::timeline_semaphore>(requirements);
 
-  return vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements = std::move(requirements) }));
+  return vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements_ = std::move(requirements) }));
 }
 
 auto record_empty(vkexec::context &ctx) -> VkCommandBuffer
@@ -50,7 +50,7 @@ TEST_CASE("frame_ring creates slot and image semaphores", "[vkexec][frame_ring][
   auto ctx = open_timeline_context();
 
   auto ring = vkexec::test::sync_wait_value(
-    vkexec::factory::make_frame_ring(*ctx, vkexec::frame_ring_create_info{ .slot_count = 2, .image_count = 3 }));
+    vkexec::factory::make_frame_ring(*ctx, vkexec::frame_ring_create_info{ .slot_count_ = 2, .image_count_ = 3 }));
   REQUIRE(ring.slot_count() == 2);
   REQUIRE(ring.image_count() == 3);
   auto const acquire0 = ring.acquire_semaphore(0);
@@ -73,7 +73,7 @@ TEST_CASE("frame_ring gates slot reuse via timeline", "[vkexec][frame_ring][gpu]
   auto ctx = open_timeline_context();
 
   auto ring = vkexec::test::sync_wait_value(
-    vkexec::factory::make_frame_ring(*ctx, vkexec::frame_ring_create_info{ .slot_count = 2, .image_count = 2 }));
+    vkexec::factory::make_frame_ring(*ctx, vkexec::frame_ring_create_info{ .slot_count_ = 2, .image_count_ = 2 }));
 
   // Prime the acquire semaphore so the wait is satisfied without a real swapchain acquire.
   {
@@ -97,9 +97,9 @@ TEST_CASE("frame_ring gates slot reuse via timeline", "[vkexec][frame_ring][gpu]
   std::array<VkCommandBuffer, 1> const cmds{ record_empty(*ctx) };
 
   REQUIRE(ctx->submit(vkexec::queue_submit{
-    .command_buffers = cmds,
-    .waits = sync->waits,
-    .signals = sync->signals,
+    .command_buffers_ = cmds,
+    .waits_ = sync->waits_,
+    .signals_ = sync->signals_,
   }));
   REQUIRE(ring.mark_submitted(0, 0, signal_value));
 
@@ -112,7 +112,7 @@ TEST_CASE("frame_ring resize_images rebuilds image synchronization", "[vkexec][f
   auto ctx = open_timeline_context();
 
   auto ring = vkexec::test::sync_wait_value(
-    vkexec::factory::make_frame_ring(*ctx, vkexec::frame_ring_create_info{ .slot_count = 2, .image_count = 2 }));
+    vkexec::factory::make_frame_ring(*ctx, vkexec::frame_ring_create_info{ .slot_count_ = 2, .image_count_ = 2 }));
 
   REQUIRE(ring.resize_images(4));
   REQUIRE(ring.image_count() == 4);
@@ -131,7 +131,7 @@ TEST_CASE("frame_ring reset preserves live timeline sequence", "[vkexec][frame_r
 {
   auto ctx = open_timeline_context();
   auto ring = vkexec::test::sync_wait_value(
-    vkexec::factory::make_frame_ring(*ctx, vkexec::frame_ring_create_info{ .slot_count = 1, .image_count = 1 }));
+    vkexec::factory::make_frame_ring(*ctx, vkexec::frame_ring_create_info{ .slot_count_ = 1, .image_count_ = 1 }));
 
   (void)ring.allocate_signal_value();
   (void)ring.allocate_signal_value();
@@ -140,18 +140,18 @@ TEST_CASE("frame_ring reset preserves live timeline sequence", "[vkexec][frame_r
   REQUIRE(signal_value == 4);
 
   std::array<vkexec::semaphore_submit, 1> const signals{ vkexec::semaphore_submit{
-    .semaphore = ring.timeline().handle(),
-    .value = signal_value,
-    .stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+    .semaphore_ = ring.timeline().handle(),
+    .value_ = signal_value,
+    .stage_ = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
   } };
   auto *cmd = record_empty(*ctx);
   std::array<VkCommandBuffer, 1> const commands{ cmd };
   REQUIRE(ctx->submit(vkexec::queue_submit{
-    .command_buffers = commands,
-    .waits = {},
-    .signals = signals,
-    .fence = VK_NULL_HANDLE,
-    .queue = VK_NULL_HANDLE,
+    .command_buffers_ = commands,
+    .waits_ = {},
+    .signals_ = signals,
+    .fence_ = VK_NULL_HANDLE,
+    .queue_ = VK_NULL_HANDLE,
   }));
   REQUIRE(ring.timeline().wait(signal_value));
   ctx->free_command_buffer(cmd);

@@ -13,24 +13,24 @@
 #include "vkexec/context.hpp"
 
 namespace {
-constexpr std::uint32_t k_window_width = 800;
-constexpr std::uint32_t k_window_height = 600;
-constexpr std::uint32_t k_triangle_vertices = 3;
+constexpr std::uint32_t window_width = 800;
+constexpr std::uint32_t window_height = 600;
+constexpr std::uint32_t triangle_vertices = 3;
 }// namespace
 
 // NOLINTNEXTLINE(bugprone-exception-escape)
 static auto run() -> int
 {
-  auto win = vkexec::examples::glfw_presenter::create({ .width = k_window_width,
-    .height = k_window_height,
-    .title = "vkexec graphics execution",
-    .validation_layers = true });
+  auto win = vkexec::examples::glfw_presenter::create({ .width_ = window_width,
+    .height_ = window_height,
+    .title_ = "vkexec graphics execution",
+    .validation_layers_ = true });
 
   auto resources_result = vkexec::create(win.ctx(),
     win.render_pass(),
     vkexec::graphics_pipeline_config{},
-    vkexec::shaders::k_triangle_vert,
-    vkexec::shaders::k_triangle_frag);
+    vkexec::shaders::triangle_vert,
+    vkexec::shaders::triangle_frag);
   if (!resources_result) { vkexec::examples::abort_with_error(resources_result.error()); }
   auto resources = vkexec::expected_take(resources_result);
 
@@ -38,7 +38,7 @@ static auto run() -> int
   while (!win.should_close()) {
     win.poll_events();
     vkexec::examples::sync_wait_graph(stdexec::schedule(win.ctx().get_scheduler())
-                                      | vkexec::draw(win.target(), resources, VK_NULL_HANDLE, k_triangle_vertices));
+                                      | vkexec::draw(win.target(), resources, VK_NULL_HANDLE, triangle_vertices));
   }
 
   win.wait_idle();

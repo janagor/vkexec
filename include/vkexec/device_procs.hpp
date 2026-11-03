@@ -15,9 +15,9 @@ namespace vkexec {
  */
 struct device_procs
 {
-  PFN_vkGetBufferDeviceAddress get_buffer_device_address{};
-  PFN_vkCmdPipelineBarrier2 cmd_pipeline_barrier2{};
-  PFN_vkQueueSubmit2 queue_submit2{};
+  PFN_vkGetBufferDeviceAddress get_buffer_device_address_{};
+  PFN_vkCmdPipelineBarrier2 cmd_pipeline_barrier2_{};
+  PFN_vkQueueSubmit2 queue_submit2_{};
 };
 
 }// namespace vkexec

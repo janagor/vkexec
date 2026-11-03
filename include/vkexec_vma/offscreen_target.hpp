@@ -17,10 +17,10 @@ namespace vkexec::vma {
 
 struct offscreen_target_config
 {
-  VkExtent2D extent{};
-  std::vector<VkFormat> color_formats;
-  VkFormat depth_format{ VK_FORMAT_UNDEFINED };
-  bool sample_depth{ false };
+  VkExtent2D extent_{};
+  std::vector<VkFormat> color_formats_;
+  VkFormat depth_format_{ VK_FORMAT_UNDEFINED };
+  bool sample_depth_{ false };
 };
 
 class offscreen_target

@@ -33,28 +33,28 @@
 
 namespace {
 
-constexpr float k_clear_r = 0.1F;
-constexpr float k_clear_g = 0.2F;
-constexpr float k_clear_b = 0.3F;
-constexpr float k_clear_a = 0.4F;
-constexpr std::size_t k_first_step = 0;
-constexpr std::size_t k_second_step = 1;
-constexpr std::size_t k_one_step_count = 1;
-constexpr std::size_t k_two_step_count = 2;
-constexpr std::uint32_t k_vertex_count = 1;
-constexpr std::uint32_t k_one_binding = 1;
-constexpr std::uint32_t k_no_colors = 0;
-constexpr std::uint32_t k_graphics_family = 1;
-constexpr std::uint32_t k_compute_family = 2;
-constexpr std::uint32_t k_sampled_slot = 0;
-constexpr VkImageSubresourceRange k_color_range{
+constexpr float clear_r = 0.1F;
+constexpr float clear_g = 0.2F;
+constexpr float clear_b = 0.3F;
+constexpr float clear_a = 0.4F;
+constexpr std::size_t first_step = 0;
+constexpr std::size_t second_step = 1;
+constexpr std::size_t one_step_count = 1;
+constexpr std::size_t two_step_count = 2;
+constexpr std::uint32_t vertex_count = 1;
+constexpr std::uint32_t one_binding = 1;
+constexpr std::uint32_t no_colors = 0;
+constexpr std::uint32_t graphics_family = 1;
+constexpr std::uint32_t compute_family = 2;
+constexpr std::uint32_t sampled_slot = 0;
+constexpr VkImageSubresourceRange color_range{
   .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
   .baseMipLevel = 0,
   .levelCount = 1,
   .baseArrayLayer = 0,
   .layerCount = 1,
 };
-constexpr VkImageSubresourceRange k_depth_range{
+constexpr VkImageSubresourceRange depth_range{
   .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
   .baseMipLevel = 0,
   .levelCount = 1,
@@ -80,30 +80,30 @@ TEST_CASE("graphics pass infers attachment and mesh uses", "[vkexec][graphics][p
   vkexec::handles::graphics_pipeline const pipe{};
   auto bind = vkexec::bind_graphics(pipe);
   vkexec::graphics_target target{};
-  target.colors.push_back(vkexec::graphics_attachment{ .image = color,
-    .range = k_color_range,
-    .initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .render_pass_initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .final_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-    .access = vkexec::resource_access::write });
+  target.colors_.push_back(vkexec::graphics_attachment{ .image_ = color,
+    .range_ = color_range,
+    .initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .render_pass_initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .final_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    .access_ = vkexec::resource_access::write });
   vkexec::detail::graphics_pass_step<vkexec::mesh_draw> const step{
-    .target = std::move(target),
-    .bind = std::move(bind),
-    .draw = vkexec::mesh_draw{ .vertex_buffer = vertex, .index_buffer = index },
+    .target_ = std::move(target),
+    .bind_ = std::move(bind),
+    .draw_ = vkexec::mesh_draw{ .vertex_buffer_ = vertex, .index_buffer_ = index },
   };
-  vkexec::detail::resource_state_tracker tracker{ k_two_step_count };
-  REQUIRE(tracker.use(
-    vkexec::write(color, k_color_range, vkexec::image_usage::storage_compute), k_first_step, k_graphics_family));
-  REQUIRE(tracker.use(vkexec::write(vertex, vkexec::buffer_usage::storage_compute), k_first_step, k_graphics_family));
-  REQUIRE(tracker.use(vkexec::write(index, vkexec::buffer_usage::storage_compute), k_first_step, k_graphics_family));
-  REQUIRE(step.declare_resources(tracker, k_second_step, vkexec::queue_ref{ .family = k_graphics_family }));
-  auto const plan = std::move(tracker).finish();
-  REQUIRE(plan.steps.at(k_second_step).images_before.size() == k_one_step_count);
-  REQUIRE(plan.steps.at(k_second_step).images_before.front().dst_access == VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-  REQUIRE(plan.steps.at(k_second_step).buffers_before.size() == k_two_step_count);
+  vkexec::detail::resource_state_tracker tracker{ two_step_count };
   REQUIRE(
-    plan.steps.at(k_second_step).buffers_before.at(k_first_step).dst_access == VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT);
-  REQUIRE(plan.steps.at(k_second_step).buffers_before.at(k_second_step).dst_access == VK_ACCESS_2_INDEX_READ_BIT);
+    tracker.use(vkexec::write(color, color_range, vkexec::image_usage::storage_compute), first_step, graphics_family));
+  REQUIRE(tracker.use(vkexec::write(vertex, vkexec::buffer_usage::storage_compute), first_step, graphics_family));
+  REQUIRE(tracker.use(vkexec::write(index, vkexec::buffer_usage::storage_compute), first_step, graphics_family));
+  REQUIRE(step.declare_resources(tracker, second_step, vkexec::queue_ref{ .family_ = graphics_family }));
+  auto const plan = std::move(tracker).finish();
+  REQUIRE(plan.steps_.at(second_step).images_before_.size() == one_step_count);
+  REQUIRE(plan.steps_.at(second_step).images_before_.front().dst_access_ == VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+  REQUIRE(plan.steps_.at(second_step).buffers_before_.size() == two_step_count);
+  REQUIRE(
+    plan.steps_.at(second_step).buffers_before_.at(first_step).dst_access_ == VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT);
+  REQUIRE(plan.steps_.at(second_step).buffers_before_.at(second_step).dst_access_ == VK_ACCESS_2_INDEX_READ_BIT);
 }
 
 TEST_CASE("graphics pass infers depth read and write access", "[vkexec][graphics][pass]")
@@ -111,43 +111,43 @@ TEST_CASE("graphics pass infers depth read and write access", "[vkexec][graphics
   char const depth_storage{};
   auto *const depth = fake_image(&depth_storage);
   vkexec::handles::graphics_pipeline pipe{};
-  pipe.cfg.color_attachment_count = k_no_colors;
-  pipe.cfg.depth_test = true;
-  pipe.cfg.depth_write = true;
+  pipe.cfg_.color_attachment_count_ = no_colors;
+  pipe.cfg_.depth_test_ = true;
+  pipe.cfg_.depth_write_ = true;
   auto bind = vkexec::bind_graphics(pipe);
   vkexec::graphics_target target{};
-  target.depth = vkexec::graphics_attachment{ .image = depth,
-    .range = k_depth_range,
-    .initial_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-    .render_pass_initial_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-    .final_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-    .access = vkexec::resource_access::read_write };
+  target.depth_ = vkexec::graphics_attachment{ .image_ = depth,
+    .range_ = depth_range,
+    .initial_layout_ = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+    .render_pass_initial_layout_ = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+    .final_layout_ = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+    .access_ = vkexec::resource_access::read_write };
   vkexec::detail::graphics_pass_step<std::uint32_t> const step{
-    .target = std::move(target),
-    .bind = std::move(bind),
-    .draw = k_vertex_count,
+    .target_ = std::move(target),
+    .bind_ = std::move(bind),
+    .draw_ = vertex_count,
   };
-  vkexec::detail::resource_state_tracker tracker{ k_one_step_count };
-  REQUIRE(step.declare_resources(tracker, k_first_step, vkexec::queue_ref{ .family = k_graphics_family }));
+  vkexec::detail::resource_state_tracker tracker{ one_step_count };
+  REQUIRE(step.declare_resources(tracker, first_step, vkexec::queue_ref{ .family_ = graphics_family }));
   auto const plan = std::move(tracker).finish();
-  REQUIRE(plan.steps.at(k_first_step).images_before.front().dst_access
+  REQUIRE(plan.steps_.at(first_step).images_before_.front().dst_access_
           == (VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT));
 }
 
 TEST_CASE("depth-tested graphics pass requires depth metadata", "[vkexec][graphics][pass]")
 {
   vkexec::handles::graphics_pipeline pipe{};
-  pipe.cfg.color_attachment_count = k_no_colors;
-  pipe.cfg.depth_test = true;
+  pipe.cfg_.color_attachment_count_ = no_colors;
+  pipe.cfg_.depth_test_ = true;
   auto bind = vkexec::bind_graphics(pipe);
   vkexec::detail::graphics_pass_step<std::uint32_t> const step{
-    .target = vkexec::graphics_target{},
-    .bind = std::move(bind),
-    .draw = k_vertex_count,
+    .target_ = vkexec::graphics_target{},
+    .bind_ = std::move(bind),
+    .draw_ = vertex_count,
   };
   REQUIRE_FALSE(step.has_resource_declarations());
-  vkexec::detail::resource_state_tracker tracker{ k_one_step_count };
-  REQUIRE_FALSE(step.declare_resources(tracker, k_first_step, vkexec::queue_ref{ .family = k_graphics_family }));
+  vkexec::detail::resource_state_tracker tracker{ one_step_count };
+  REQUIRE_FALSE(step.declare_resources(tracker, first_step, vkexec::queue_ref{ .family_ = graphics_family }));
 }
 
 TEST_CASE("graphics descriptors synchronize after compute writes", "[vkexec][graphics][pass]")
@@ -155,26 +155,26 @@ TEST_CASE("graphics descriptors synchronize after compute writes", "[vkexec][gra
   char const image_storage{};
   auto *const image = fake_image(&image_storage);
   vkexec::handles::graphics_pipeline pipe{};
-  pipe.cfg.color_attachment_count = k_no_colors;
-  pipe.binding_count = k_one_binding;
-  pipe.binding_slots.push_back(k_sampled_slot);
-  pipe.binding_kinds.push_back(vkexec::resource_kind::sampled_image);
-  auto const table = vkexec::bindings(vkexec::resource_binding{ .slot = k_sampled_slot,
-    .resource =
-      vkexec::sampled_image_resource(image, VK_NULL_HANDLE, k_color_range, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) });
+  pipe.cfg_.color_attachment_count_ = no_colors;
+  pipe.binding_count_ = one_binding;
+  pipe.binding_slots_.push_back(sampled_slot);
+  pipe.binding_kinds_.push_back(vkexec::resource_kind::sampled_image);
+  auto const table = vkexec::bindings(vkexec::resource_binding{ .slot_ = sampled_slot,
+    .resource_ =
+      vkexec::sampled_image_resource(image, VK_NULL_HANDLE, color_range, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) });
   auto bind = vkexec::bind_graphics(pipe, VK_NULL_HANDLE, table);
   vkexec::detail::graphics_pass_step<std::uint32_t> const step{
-    .target = vkexec::graphics_target{},
-    .bind = std::move(bind),
-    .draw = k_vertex_count,
+    .target_ = vkexec::graphics_target{},
+    .bind_ = std::move(bind),
+    .draw_ = vertex_count,
   };
-  vkexec::detail::resource_state_tracker tracker{ k_two_step_count };
-  REQUIRE(tracker.use(
-    vkexec::write(image, k_color_range, vkexec::image_usage::storage_compute), k_first_step, k_compute_family));
-  REQUIRE(step.declare_resources(tracker, k_second_step, vkexec::queue_ref{ .family = k_graphics_family }));
+  vkexec::detail::resource_state_tracker tracker{ two_step_count };
+  REQUIRE(
+    tracker.use(vkexec::write(image, color_range, vkexec::image_usage::storage_compute), first_step, compute_family));
+  REQUIRE(step.declare_resources(tracker, second_step, vkexec::queue_ref{ .family_ = graphics_family }));
   auto const plan = std::move(tracker).finish();
-  REQUIRE(plan.steps.at(k_first_step).images_after.size() == k_one_step_count);
-  REQUIRE(plan.steps.at(k_second_step).images_before.front().dst_access == VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+  REQUIRE(plan.steps_.at(first_step).images_after_.size() == one_step_count);
+  REQUIRE(plan.steps_.at(second_step).images_before_.front().dst_access_ == VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
 TEST_CASE("opaque graphics descriptors require explicit complete resources", "[vkexec][graphics][pass]")
@@ -182,46 +182,46 @@ TEST_CASE("opaque graphics descriptors require explicit complete resources", "[v
   char const storage{};
   auto *const buffer = fake_buffer(&storage);
   vkexec::handles::graphics_pipeline pipe{};
-  pipe.binding_count = k_one_binding;
-  pipe.cfg.color_attachment_count = k_no_colors;
+  pipe.binding_count_ = one_binding;
+  pipe.cfg_.color_attachment_count_ = no_colors;
   auto const raw = vkexec::bind_graphics(pipe);
-  vkexec::detail::graphics_pass_step<std::uint32_t> const missing{ .target = {}, .bind = raw, .draw = k_vertex_count };
-  vkexec::detail::resource_state_tracker tracker{ k_two_step_count };
+  vkexec::detail::graphics_pass_step<std::uint32_t> const missing{ .target_ = {}, .bind_ = raw, .draw_ = vertex_count };
+  vkexec::detail::resource_state_tracker tracker{ two_step_count };
   REQUIRE_FALSE(vkexec::detail::declare_step_resources(
-    missing, tracker, k_second_step, vkexec::queue_ref{ .family = k_graphics_family }, false));
-  REQUIRE(tracker.use(vkexec::write(buffer, vkexec::buffer_usage::storage_compute), k_first_step, k_graphics_family));
-  vkexec::detail::graphics_pass_step<std::uint32_t> const declared{ .target = {},
-    .bind = raw.with_resources({}, { vkexec::read(buffer, vkexec::buffer_usage::storage_graphics) }),
-    .draw = k_vertex_count };
+    missing, tracker, second_step, vkexec::queue_ref{ .family_ = graphics_family }, false));
+  REQUIRE(tracker.use(vkexec::write(buffer, vkexec::buffer_usage::storage_compute), first_step, graphics_family));
+  vkexec::detail::graphics_pass_step<std::uint32_t> const declared{ .target_ = {},
+    .bind_ = raw.with_resources({}, { vkexec::read(buffer, vkexec::buffer_usage::storage_graphics) }),
+    .draw_ = vertex_count };
   REQUIRE(vkexec::detail::declare_step_resources(
-    declared, tracker, k_second_step, vkexec::queue_ref{ .family = k_graphics_family }, false));
+    declared, tracker, second_step, vkexec::queue_ref{ .family_ = graphics_family }, false));
   auto const plan = std::move(tracker).finish();
-  REQUIRE_FALSE(plan.steps.at(k_second_step).buffers_before.empty());
+  REQUIRE_FALSE(plan.steps_.at(second_step).buffers_before_.empty());
 }
 
 TEST_CASE("graphics pass rejects incomplete descriptor metadata", "[vkexec][graphics][pass]")
 {
   char const color_storage{};
   vkexec::handles::graphics_pipeline pipe{};
-  pipe.binding_count = k_one_binding;
+  pipe.binding_count_ = one_binding;
   auto bind = vkexec::bind_graphics(pipe);
   vkexec::graphics_target target{};
-  target.colors.push_back(vkexec::graphics_attachment{ .image = fake_image(&color_storage),
-    .range = k_color_range,
-    .initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .render_pass_initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .final_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-    .access = vkexec::resource_access::write });
+  target.colors_.push_back(vkexec::graphics_attachment{ .image_ = fake_image(&color_storage),
+    .range_ = color_range,
+    .initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .render_pass_initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .final_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    .access_ = vkexec::resource_access::write });
   vkexec::detail::graphics_pass_step<std::uint32_t> const step{
-    .target = std::move(target),
-    .bind = std::move(bind),
-    .draw = k_vertex_count,
+    .target_ = std::move(target),
+    .bind_ = std::move(bind),
+    .draw_ = vertex_count,
   };
   REQUIRE_FALSE(step.has_resource_declarations());
-  vkexec::detail::resource_state_tracker tracker{ k_one_step_count };
+  vkexec::detail::resource_state_tracker tracker{ one_step_count };
   REQUIRE_FALSE(vkexec::detail::declare_step_resources(
-    step, tracker, k_first_step, vkexec::queue_ref{ .family = k_graphics_family }, true));
-  REQUIRE_FALSE(step.declare_resources(tracker, k_first_step, vkexec::queue_ref{ .family = k_graphics_family }));
+    step, tracker, first_step, vkexec::queue_ref{ .family_ = graphics_family }, true));
+  REQUIRE_FALSE(step.declare_resources(tracker, first_step, vkexec::queue_ref{ .family_ = graphics_family }));
 }
 
 TEST_CASE("render-pass final layout becomes the next graph layout", "[vkexec][graphics][pass]")
@@ -231,23 +231,23 @@ TEST_CASE("render-pass final layout becomes the next graph layout", "[vkexec][gr
   vkexec::handles::graphics_pipeline const pipe{};
   auto bind = vkexec::bind_graphics(pipe);
   vkexec::graphics_target target{};
-  target.colors.push_back(vkexec::graphics_attachment{ .image = image,
-    .range = k_color_range,
-    .initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .render_pass_initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .final_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-    .access = vkexec::resource_access::write });
+  target.colors_.push_back(vkexec::graphics_attachment{ .image_ = image,
+    .range_ = color_range,
+    .initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .render_pass_initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .final_layout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    .access_ = vkexec::resource_access::write });
   vkexec::detail::graphics_pass_step<std::uint32_t> const step{
-    .target = std::move(target),
-    .bind = std::move(bind),
-    .draw = k_vertex_count,
+    .target_ = std::move(target),
+    .bind_ = std::move(bind),
+    .draw_ = vertex_count,
   };
-  vkexec::detail::resource_state_tracker tracker{ k_two_step_count };
-  REQUIRE(step.declare_resources(tracker, k_first_step, vkexec::queue_ref{ .family = k_graphics_family }));
-  REQUIRE(tracker.use(
-    vkexec::read(image, k_color_range, vkexec::image_usage::sampled_fragment), k_second_step, k_graphics_family));
+  vkexec::detail::resource_state_tracker tracker{ two_step_count };
+  REQUIRE(step.declare_resources(tracker, first_step, vkexec::queue_ref{ .family_ = graphics_family }));
+  REQUIRE(
+    tracker.use(vkexec::read(image, color_range, vkexec::image_usage::sampled_fragment), second_step, graphics_family));
   auto const plan = std::move(tracker).finish();
-  REQUIRE(plan.steps.at(k_second_step).images_before.front().old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  REQUIRE(plan.steps_.at(second_step).images_before_.front().old_layout_ == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 TEST_CASE("graphics pass enters the render pass initial layout", "[vkexec][graphics][pass]")
@@ -257,25 +257,25 @@ TEST_CASE("graphics pass enters the render pass initial layout", "[vkexec][graph
   vkexec::handles::graphics_pipeline const pipe{};
   auto bind = vkexec::bind_graphics(pipe);
   vkexec::graphics_target target{};
-  target.colors.push_back(vkexec::graphics_attachment{ .image = image,
-    .range = k_color_range,
-    .initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .render_pass_initial_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-    .final_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-    .access = vkexec::resource_access::write });
+  target.colors_.push_back(vkexec::graphics_attachment{ .image_ = image,
+    .range_ = color_range,
+    .initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .render_pass_initial_layout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    .final_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    .access_ = vkexec::resource_access::write });
   vkexec::detail::graphics_pass_step<std::uint32_t> const step{
-    .target = std::move(target),
-    .bind = std::move(bind),
-    .draw = k_vertex_count,
+    .target_ = std::move(target),
+    .bind_ = std::move(bind),
+    .draw_ = vertex_count,
   };
-  vkexec::detail::resource_state_tracker tracker{ k_two_step_count };
-  REQUIRE(tracker.use(
-    vkexec::write(image, k_color_range, vkexec::image_usage::storage_compute), k_first_step, k_graphics_family));
-  REQUIRE(step.declare_resources(tracker, k_second_step, vkexec::queue_ref{ .family = k_graphics_family }));
+  vkexec::detail::resource_state_tracker tracker{ two_step_count };
+  REQUIRE(
+    tracker.use(vkexec::write(image, color_range, vkexec::image_usage::storage_compute), first_step, graphics_family));
+  REQUIRE(step.declare_resources(tracker, second_step, vkexec::queue_ref{ .family_ = graphics_family }));
   auto const plan = std::move(tracker).finish();
-  auto const &barrier = plan.steps.at(k_second_step).images_before.front();
-  REQUIRE(barrier.old_layout == VK_IMAGE_LAYOUT_GENERAL);
-  REQUIRE(barrier.new_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+  auto const &barrier = plan.steps_.at(second_step).images_before_.front();
+  REQUIRE(barrier.old_layout_ == VK_IMAGE_LAYOUT_GENERAL);
+  REQUIRE(barrier.new_layout_ == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 TEST_CASE("undefined render-pass initial layout leaves its transition implicit", "[vkexec][graphics][pass]")
@@ -285,26 +285,26 @@ TEST_CASE("undefined render-pass initial layout leaves its transition implicit",
   vkexec::handles::graphics_pipeline const pipe{};
   auto bind = vkexec::bind_graphics(pipe);
   vkexec::graphics_target target{};
-  target.colors.push_back(vkexec::graphics_attachment{ .image = image,
-    .range = k_color_range,
-    .initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .render_pass_initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .final_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-    .access = vkexec::resource_access::write });
+  target.colors_.push_back(vkexec::graphics_attachment{ .image_ = image,
+    .range_ = color_range,
+    .initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .render_pass_initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .final_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    .access_ = vkexec::resource_access::write });
   vkexec::detail::graphics_pass_step<std::uint32_t> const step{
-    .target = std::move(target),
-    .bind = std::move(bind),
-    .draw = k_vertex_count,
+    .target_ = std::move(target),
+    .bind_ = std::move(bind),
+    .draw_ = vertex_count,
   };
-  vkexec::detail::resource_state_tracker tracker{ k_two_step_count };
-  REQUIRE(tracker.use(
-    vkexec::write(image, k_color_range, vkexec::image_usage::storage_compute), k_first_step, k_graphics_family));
-  REQUIRE(step.declare_resources(tracker, k_second_step, vkexec::queue_ref{ .family = k_graphics_family }));
+  vkexec::detail::resource_state_tracker tracker{ two_step_count };
+  REQUIRE(
+    tracker.use(vkexec::write(image, color_range, vkexec::image_usage::storage_compute), first_step, graphics_family));
+  REQUIRE(step.declare_resources(tracker, second_step, vkexec::queue_ref{ .family_ = graphics_family }));
   auto const plan = std::move(tracker).finish();
-  auto const &barrier = plan.steps.at(k_second_step).images_before.front();
-  REQUIRE(barrier.old_layout == VK_IMAGE_LAYOUT_GENERAL);
-  REQUIRE(barrier.new_layout == VK_IMAGE_LAYOUT_GENERAL);
-  REQUIRE(barrier.dst_access == VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+  auto const &barrier = plan.steps_.at(second_step).images_before_.front();
+  REQUIRE(barrier.old_layout_ == VK_IMAGE_LAYOUT_GENERAL);
+  REQUIRE(barrier.new_layout_ == VK_IMAGE_LAYOUT_GENERAL);
+  REQUIRE(barrier.dst_access_ == VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 }
 
 TEST_CASE("first attachment use with undefined render-pass layout has no graph transition", "[vkexec][graphics][pass]")
@@ -313,21 +313,21 @@ TEST_CASE("first attachment use with undefined render-pass layout has no graph t
   vkexec::handles::graphics_pipeline const pipe{};
   auto bind = vkexec::bind_graphics(pipe);
   vkexec::graphics_target target{};
-  target.colors.push_back(vkexec::graphics_attachment{ .image = fake_image(&image_storage),
-    .range = k_color_range,
-    .initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .render_pass_initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .final_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-    .access = vkexec::resource_access::write });
+  target.colors_.push_back(vkexec::graphics_attachment{ .image_ = fake_image(&image_storage),
+    .range_ = color_range,
+    .initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .render_pass_initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .final_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    .access_ = vkexec::resource_access::write });
   vkexec::detail::graphics_pass_step<std::uint32_t> const step{
-    .target = std::move(target),
-    .bind = std::move(bind),
-    .draw = k_vertex_count,
+    .target_ = std::move(target),
+    .bind_ = std::move(bind),
+    .draw_ = vertex_count,
   };
-  vkexec::detail::resource_state_tracker tracker{ k_one_step_count };
-  REQUIRE(step.declare_resources(tracker, k_first_step, vkexec::queue_ref{ .family = k_graphics_family }));
+  vkexec::detail::resource_state_tracker tracker{ one_step_count };
+  REQUIRE(step.declare_resources(tracker, first_step, vkexec::queue_ref{ .family_ = graphics_family }));
   auto const plan = std::move(tracker).finish();
-  REQUIRE(plan.steps.at(k_first_step).images_before.empty());
+  REQUIRE(plan.steps_.at(first_step).images_before_.empty());
 }
 
 TEST_CASE("graphics pass requires explicit render-pass attachment layouts", "[vkexec][graphics][pass]")
@@ -336,58 +336,58 @@ TEST_CASE("graphics pass requires explicit render-pass attachment layouts", "[vk
   vkexec::handles::graphics_pipeline const pipe{};
   auto bind = vkexec::bind_graphics(pipe);
   vkexec::graphics_target target{};
-  target.colors.push_back(vkexec::graphics_attachment{ .image = fake_image(&image_storage),
-    .range = k_color_range,
-    .initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .render_pass_initial_layout = std::nullopt,
-    .final_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .access = vkexec::resource_access::write });
+  target.colors_.push_back(vkexec::graphics_attachment{ .image_ = fake_image(&image_storage),
+    .range_ = color_range,
+    .initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .render_pass_initial_layout_ = std::nullopt,
+    .final_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .access_ = vkexec::resource_access::write });
   vkexec::detail::graphics_pass_step<std::uint32_t> const step{
-    .target = std::move(target),
-    .bind = std::move(bind),
-    .draw = k_vertex_count,
+    .target_ = std::move(target),
+    .bind_ = std::move(bind),
+    .draw_ = vertex_count,
   };
   REQUIRE_FALSE(step.has_resource_declarations());
-  vkexec::detail::resource_state_tracker tracker{ k_one_step_count };
-  REQUIRE_FALSE(step.declare_resources(tracker, k_first_step, vkexec::queue_ref{ .family = k_graphics_family }));
+  vkexec::detail::resource_state_tracker tracker{ one_step_count };
+  REQUIRE_FALSE(step.declare_resources(tracker, first_step, vkexec::queue_ref{ .family_ = graphics_family }));
 }
 
 TEST_CASE("present_options carries an extension-neutral pNext chain", "[vkexec][graphics]")
 {
   VkPresentIdKHR present_id{};
   present_id.sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR;
-  vkexec::present_options const options{ .p_next = &present_id };
+  vkexec::present_options const options{ .p_next_ = &present_id };
 
-  REQUIRE(options.p_next == &present_id);
+  REQUIRE(options.p_next_ == &present_id);
 }
 
 TEST_CASE("swapchain create info carries Vulkan create flags", "[vkexec][graphics]")
 {
   vkexec::swapchain_create_info const defaults{};
-  REQUIRE(defaults.flags == 0);
+  REQUIRE(defaults.flags_ == 0);
 
   vkexec::swapchain_create_info configured{};
-  configured.flags = VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR;
-  REQUIRE(configured.flags == VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR);
+  configured.flags_ = VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR;
+  REQUIRE(configured.flags_ == VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR);
 }
 
 // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access)
 TEST_CASE("make_clear_values maps pipeline config to Vulkan clears", "[vkexec][graphics]")
 {
   vkexec::graphics_pipeline_config cfg{};
-  cfg.clear_r = k_clear_r;
-  cfg.clear_g = k_clear_g;
-  cfg.clear_b = k_clear_b;
-  cfg.clear_a = k_clear_a;
+  cfg.clear_r_ = clear_r;
+  cfg.clear_g_ = clear_g;
+  cfg.clear_b_ = clear_b;
+  cfg.clear_a_ = clear_a;
 
   auto const clears = vkexec::make_clear_values(cfg);
 
-  REQUIRE(clears.at(0).color.float32[0] == Catch::Approx(k_clear_r));
-  REQUIRE(clears.at(0).color.float32[1] == Catch::Approx(k_clear_g));
-  REQUIRE(clears.at(0).color.float32[2] == Catch::Approx(k_clear_b));
-  REQUIRE(clears.at(0).color.float32[3] == Catch::Approx(k_clear_a));
-  REQUIRE(clears.at(1).depthStencil.depth == Catch::Approx(vkexec::k_depth_clear_value));
-  REQUIRE(clears.at(1).depthStencil.stencil == vkexec::k_stencil_clear_value);
+  REQUIRE(clears.at(0).color.float32[0] == Catch::Approx(clear_r));
+  REQUIRE(clears.at(0).color.float32[1] == Catch::Approx(clear_g));
+  REQUIRE(clears.at(0).color.float32[2] == Catch::Approx(clear_b));
+  REQUIRE(clears.at(0).color.float32[3] == Catch::Approx(clear_a));
+  REQUIRE(clears.at(1).depthStencil.depth == Catch::Approx(vkexec::depth_clear_value));
+  REQUIRE(clears.at(1).depthStencil.stencil == vkexec::stencil_clear_value);
 }
 
 TEST_CASE("make_clear_values uses default clear color from config", "[vkexec][graphics]")
@@ -395,10 +395,10 @@ TEST_CASE("make_clear_values uses default clear color from config", "[vkexec][gr
   vkexec::graphics_pipeline_config const cfg{};
   auto const clears = vkexec::make_clear_values(cfg);
 
-  REQUIRE(clears.at(0).color.float32[0] == Catch::Approx(vkexec::k_default_clear_r));
-  REQUIRE(clears.at(0).color.float32[1] == Catch::Approx(vkexec::k_default_clear_g));
-  REQUIRE(clears.at(0).color.float32[2] == Catch::Approx(vkexec::k_default_clear_b));
-  REQUIRE(clears.at(0).color.float32[3] == Catch::Approx(vkexec::k_default_clear_a));
+  REQUIRE(clears.at(0).color.float32[0] == Catch::Approx(vkexec::default_clear_r));
+  REQUIRE(clears.at(0).color.float32[1] == Catch::Approx(vkexec::default_clear_g));
+  REQUIRE(clears.at(0).color.float32[2] == Catch::Approx(vkexec::default_clear_b));
+  REQUIRE(clears.at(0).color.float32[3] == Catch::Approx(vkexec::default_clear_a));
 }
 // NOLINTEND(cppcoreguidelines-pro-type-union-access)
 
@@ -406,10 +406,10 @@ TEST_CASE("draw | submit yields stop-aware async sender", "[vkexec][graphics][sc
 {
   vkexec::scheduler const sched{ nullptr };
   vkexec::draw_sender const sync{
-    .state = {},
-    .win = nullptr,
-    .pipeline = nullptr,
-    .vertex_count = 0,
+    .state_ = {},
+    .win_ = nullptr,
+    .pipeline_ = nullptr,
+    .vertex_count_ = 0,
   };
   auto const async_sender = sync | vkexec::submit;
 
@@ -439,39 +439,37 @@ TEST_CASE("draw senders retain runtime after context destruction", "[vkexec][gra
 
 TEST_CASE("graphics attachment final layout leaves other mips unchanged", "[vkexec][graphics][pass]")
 {
-  constexpr std::uint32_t k_two_mips = 2;
-  constexpr std::uint32_t k_attachment_mip = 1;
-  constexpr std::size_t k_third_step = 2;
-  constexpr std::size_t k_three_steps = 3;
+  constexpr std::uint32_t two_mips = 2;
+  constexpr std::uint32_t attachment_mip = 1;
+  constexpr std::size_t third_step = 2;
+  constexpr std::size_t three_steps = 3;
   char const storage{};
   auto *const image = fake_image(&storage);
-  auto whole = k_color_range;
-  whole.levelCount = k_two_mips;
-  auto attachment_range = k_color_range;
-  attachment_range.baseMipLevel = k_attachment_mip;
+  auto whole = color_range;
+  whole.levelCount = two_mips;
+  auto attachment_range = color_range;
+  attachment_range.baseMipLevel = attachment_mip;
   vkexec::handles::graphics_pipeline const pipe{};
   vkexec::graphics_target target{};
-  target.colors.push_back(vkexec::graphics_attachment{ .image = image,
-    .range = attachment_range,
-    .render_pass_initial_layout = VK_IMAGE_LAYOUT_UNDEFINED,
-    .final_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-    .access = vkexec::resource_access::write });
+  target.colors_.push_back(vkexec::graphics_attachment{ .image_ = image,
+    .range_ = attachment_range,
+    .render_pass_initial_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+    .final_layout_ = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+    .access_ = vkexec::resource_access::write });
   vkexec::detail::graphics_pass_step<std::uint32_t> const step{
-    .target = std::move(target), .bind = vkexec::bind_graphics(pipe), .draw = k_vertex_count
+    .target_ = std::move(target), .bind_ = vkexec::bind_graphics(pipe), .draw_ = vertex_count
   };
-  vkexec::detail::resource_state_tracker tracker{ k_three_steps };
-  REQUIRE(
-    tracker.use(vkexec::write(image, whole, vkexec::image_usage::storage_compute), k_first_step, k_graphics_family));
-  REQUIRE(step.declare_resources(tracker, k_second_step, vkexec::queue_ref{ .family = k_graphics_family }));
-  REQUIRE(
-    tracker.use(vkexec::read(image, whole, vkexec::image_usage::sampled_fragment), k_third_step, k_graphics_family));
+  vkexec::detail::resource_state_tracker tracker{ three_steps };
+  REQUIRE(tracker.use(vkexec::write(image, whole, vkexec::image_usage::storage_compute), first_step, graphics_family));
+  REQUIRE(step.declare_resources(tracker, second_step, vkexec::queue_ref{ .family_ = graphics_family }));
+  REQUIRE(tracker.use(vkexec::read(image, whole, vkexec::image_usage::sampled_fragment), third_step, graphics_family));
   auto const plan = std::move(tracker).finish();
-  REQUIRE(plan.steps.at(k_second_step).images_before.front().range.baseMipLevel == k_attachment_mip);
-  REQUIRE(plan.steps.at(k_third_step).images_before.size() == k_two_mips);
-  for (auto const &barrier : plan.steps.at(k_third_step).images_before) {
-    REQUIRE(barrier.old_layout
-            == (barrier.range.baseMipLevel == k_attachment_mip ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
-                                                               : VK_IMAGE_LAYOUT_GENERAL));
+  REQUIRE(plan.steps_.at(second_step).images_before_.front().range_.baseMipLevel == attachment_mip);
+  REQUIRE(plan.steps_.at(third_step).images_before_.size() == two_mips);
+  for (auto const &barrier : plan.steps_.at(third_step).images_before_) {
+    REQUIRE(barrier.old_layout_
+            == (barrier.range_.baseMipLevel == attachment_mip ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+                                                              : VK_IMAGE_LAYOUT_GENERAL));
   }
 }
 

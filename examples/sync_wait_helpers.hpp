@@ -27,8 +27,8 @@ namespace vkexec::examples {
 #if VKEXEC_HAS_EXCEPTIONS
 [[noreturn]] inline auto throw_example_error(error const &err) -> void
 {
-  if (err.detail.empty()) { throw std::system_error(err.code); }
-  throw std::system_error(err.code, err.detail);
+  if (err.detail_.empty()) { throw std::system_error(err.code_); }
+  throw std::system_error(err.code_, err.detail_);
 }
 #endif
 
@@ -54,7 +54,7 @@ template<class Sender> auto sync_wait_graph(Sender &&sender) -> void
     abort_with_error(outcome.take_error());
 #endif
   }
-  if (outcome.stopped || !outcome.values.has_value()) {
+  if (outcome.stopped_ || !outcome.values_.has_value()) {
 #if VKEXEC_HAS_EXCEPTIONS
     throw_example_error(make_error(errc::cancelled, "pipeline was stopped"));
 #else

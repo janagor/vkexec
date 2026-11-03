@@ -17,11 +17,11 @@ struct when_all_t
 {
 };
 
-inline constexpr std::size_t k_min_branch_count = 2;
+inline constexpr std::size_t min_branch_count = 2;
 
 template<class... Branches> struct when_all_data
 {
-  std::tuple<Branches...> branches;
+  std::tuple<Branches...> branches_;
 };
 
 struct custom_pass_t
@@ -30,21 +30,21 @@ struct custom_pass_t
 
 template<class Uses, class Record> struct custom_pass_data
 {
-  VKEXEC_NO_UNIQUE_ADDRESS Uses resources;
-  VKEXEC_NO_UNIQUE_ADDRESS Record record_fn;
+  VKEXEC_NO_UNIQUE_ADDRESS Uses resources_;
+  VKEXEC_NO_UNIQUE_ADDRESS Record record_fn_;
 };
 
 template<class Uses, class Record> struct custom_pass_step
 {
-  VKEXEC_NO_UNIQUE_ADDRESS Uses resources;
-  VKEXEC_NO_UNIQUE_ADDRESS Record record_fn;
+  VKEXEC_NO_UNIQUE_ADDRESS Uses resources_;
+  VKEXEC_NO_UNIQUE_ADDRESS Record record_fn_;
 
   auto record(context & /*ctx*/, VkCommandBuffer cmd, pass_cleanup & /*cleanup*/) -> status
   {
     if constexpr (std::same_as<std::invoke_result_t<Record &, VkCommandBuffer>, status>) {
-      return std::invoke(record_fn, cmd);
+      return std::invoke(record_fn_, cmd);
     } else {
-      std::invoke(record_fn, cmd);
+      std::invoke(record_fn_, cmd);
       return {};
     }
   }
@@ -54,16 +54,16 @@ template<class T> struct is_byte_span : std::false_type
 {
 };
 
-template<std::size_t Extent> struct is_byte_span<std::span<std::byte, Extent>> : std::true_type
+template<std::size_t extent> struct is_byte_span<std::span<std::byte, extent>> : std::true_type
 {
 };
 
-template<std::size_t Extent> struct is_byte_span<std::span<std::byte const, Extent>> : std::true_type
+template<std::size_t extent> struct is_byte_span<std::span<std::byte const, extent>> : std::true_type
 {
 };
 
 template<class T>
-// NOLINTNEXTLINE(readability-identifier-naming)
+
 inline constexpr bool is_byte_span_v = is_byte_span<std::remove_cvref_t<T>>::value;
 
 template<class T>
@@ -101,9 +101,9 @@ template<static_pass_step Step>
   }
 }
 
-inline constexpr std::uint64_t k_first_submission_id = 1;
+inline constexpr std::uint64_t first_submission_id = 1;
 [[nodiscard]] inline auto recording_info(queue_ref queue) noexcept -> pass_recording_info
-{ return pass_recording_info{ .queue = queue }; }
+{ return pass_recording_info{ .queue_ = queue }; }
 
 template<class T>
 concept sender_adaptor_closure =
@@ -131,14 +131,16 @@ template<class Step> auto commit_after_gpu(Step &step) -> void
 template<class Step> [[nodiscard]] auto step_has_resource_declarations(Step const &step) noexcept -> bool
 {
   if constexpr (requires { step.has_resource_declarations(); }) { return step.has_resource_declarations(); }
-  if constexpr (requires { step.bind.metadata; }) { return step.bind.metadata == resource_metadata_state::complete; }
-  return requires { &Step::resources; };
+  if constexpr (requires { step.bind_.metadata_; }) {
+    return step.bind_.metadata_ == resource_metadata_state::complete;
+  }
+  return requires { &Step::resources_; };
 }
 
 template<class Step> [[nodiscard]] auto step_requires_complete_metadata(Step const &step) noexcept -> bool
 {
   if constexpr (requires { step.requires_complete_metadata(); }) { return step.requires_complete_metadata(); }
-  return requires { step.has_resource_declarations(); } || requires { sizeof(step.bind.metadata); };
+  return requires { step.has_resource_declarations(); } || requires { sizeof(step.bind_.metadata_); };
 }
 
 template<class Step>
@@ -173,27 +175,27 @@ class dynamic_pass_step
 
   template<static_pass_step Step> struct model final : interface
   {
-    Step step;
+    Step step_;
 
-    explicit model(Step value) : step(std::move(value)) {}
+    explicit model(Step value) : step_(std::move(value)) {}
 
     auto record(context &ctx, VkCommandBuffer cmd, pass_cleanup &cleanup, pass_recording_info const &info)
       -> status override
-    { return record_step(step, ctx, cmd, cleanup, info); }
+    { return record_step(step_, ctx, cmd, cleanup, info); }
 
-    auto after_gpu() -> void override { detail::run_after_gpu(step); }
+    auto after_gpu() -> void override { detail::run_after_gpu(step_); }
 
-    auto commit_after_gpu() -> void override { detail::commit_after_gpu(step); }
+    auto commit_after_gpu() -> void override { detail::commit_after_gpu(step_); }
 
     auto declare_resources(resource_state_tracker &tracker, std::size_t index, queue_ref queue, bool crosses_families)
       -> status override
-    { return declare_step_resources(step, tracker, index, queue, crosses_families); }
+    { return declare_step_resources(step_, tracker, index, queue, crosses_families); }
 
     [[nodiscard]] auto has_resource_declarations() const noexcept -> bool override
-    { return step_has_resource_declarations(step); }
+    { return step_has_resource_declarations(step_); }
 
     [[nodiscard]] auto requires_complete_metadata() const noexcept -> bool override
-    { return step_requires_complete_metadata(step); }
+    { return step_requires_complete_metadata(step_); }
   };
 
   std::unique_ptr<interface> impl_;
@@ -241,12 +243,12 @@ template<class Push>
 
 template<push_constant_type Push, dispatch_kind Dispatch> struct compute_pass_step
 {
-  compute_bind bind{};
-  VKEXEC_NO_UNIQUE_ADDRESS Push push{};
-  Dispatch dispatch_info{};
+  compute_bind bind_{};
+  VKEXEC_NO_UNIQUE_ADDRESS Push push_{};
+  Dispatch dispatch_info_{};
 
   [[nodiscard]] auto has_resource_declarations() const noexcept -> bool
-  { return bind.metadata == resource_metadata_state::complete; }
+  { return bind_.metadata_ == resource_metadata_state::complete; }
 
   auto declare_resources(resource_state_tracker &tracker, std::size_t step, queue_ref queue) const -> status
   {
@@ -255,68 +257,68 @@ template<push_constant_type Push, dispatch_kind Dispatch> struct compute_pass_st
     }
     if constexpr (std::same_as<Dispatch, indirect_dispatch>) {
       VKEXEC_TRY(tracker.use(
-        read(dispatch_info.buffer, dispatch_info.offset, sizeof(VkDispatchIndirectCommand), buffer_usage::indirect),
+        read(dispatch_info_.buffer_, dispatch_info_.offset_, sizeof(VkDispatchIndirectCommand), buffer_usage::indirect),
         step,
-        queue.family,
-        queue.queue));
+        queue.family_,
+        queue.queue_));
     }
-    for (auto const &image : bind.images) { VKEXEC_TRY(tracker.use(image, step, queue.family, queue.queue)); }
-    for (auto const &buffer : bind.buffers) { VKEXEC_TRY(tracker.use(buffer, step, queue.family, queue.queue)); }
+    for (auto const &image : bind_.images_) { VKEXEC_TRY(tracker.use(image, step, queue.family_, queue.queue_)); }
+    for (auto const &buffer : bind_.buffers_) { VKEXEC_TRY(tracker.use(buffer, step, queue.family_, queue.queue_)); }
     return {};
   }
 
   auto record(context & /*ctx*/, VkCommandBuffer cmd, pass_cleanup & /*cleanup*/) -> status
   {
-    auto const bytes = push_bytes(push);
+    auto const bytes = push_bytes(push_);
     void const *const data = bytes.empty() ? nullptr : static_cast<void const *>(bytes.data());
-    record_pass(cmd, bind, data, static_cast<std::uint32_t>(bytes.size()), dispatch_info);
+    record_pass(cmd, bind_, data, static_cast<std::uint32_t>(bytes.size()), dispatch_info_);
     return {};
   }
 };
 
 template<push_constant_type Push, dispatch_kind Dispatch> struct compute_pass_data
 {
-  compute_bind bind{};
-  VKEXEC_NO_UNIQUE_ADDRESS Push push{};
-  Dispatch dispatch_info{};
+  compute_bind bind_{};
+  VKEXEC_NO_UNIQUE_ADDRESS Push push_{};
+  Dispatch dispatch_info_{};
 };
 
 template<class Tag> struct barrier_step
 {
-  VKEXEC_NO_UNIQUE_ADDRESS Tag tag;
+  VKEXEC_NO_UNIQUE_ADDRESS Tag tag_;
 
-  auto record(context &ctx, VkCommandBuffer cmd, pass_cleanup & /*cleanup*/) -> status { return tag(ctx, cmd); }
+  auto record(context &ctx, VkCommandBuffer cmd, pass_cleanup & /*cleanup*/) -> status { return tag_(ctx, cmd); }
 };
 
 template<class Tag> [[nodiscard]] auto make_barrier_step(Tag tag) -> barrier_step<Tag>
-{ return barrier_step<Tag>{ .tag = std::move(tag) }; }
+{ return barrier_step<Tag>{ .tag_ = std::move(tag) }; }
 
 template<class Record> struct callback_pass_step
 {
-  VKEXEC_NO_UNIQUE_ADDRESS Record record_fn;
+  VKEXEC_NO_UNIQUE_ADDRESS Record record_fn_;
 
   auto record(context &ctx, VkCommandBuffer cmd, pass_cleanup &cleanup) -> status
-  { return record_fn(ctx, cmd, cleanup); }
+  { return record_fn_(ctx, cmd, cleanup); }
 };
 
 template<class Record, class AfterGpu> struct callback_after_gpu_pass_step
 {
-  VKEXEC_NO_UNIQUE_ADDRESS Record record_fn;
-  VKEXEC_NO_UNIQUE_ADDRESS AfterGpu after_gpu_fn;
+  VKEXEC_NO_UNIQUE_ADDRESS Record record_fn_;
+  VKEXEC_NO_UNIQUE_ADDRESS AfterGpu after_gpu_fn_;
 
   auto record(context &ctx, VkCommandBuffer cmd, pass_cleanup &cleanup) -> status
-  { return record_fn(ctx, cmd, cleanup); }
+  { return record_fn_(ctx, cmd, cleanup); }
 
-  auto after_gpu() -> void { after_gpu_fn(); }
+  auto after_gpu() -> void { after_gpu_fn_(); }
 };
 
 template<class Record> [[nodiscard]] auto make_callback_pass_step(Record record)
-{ return callback_pass_step<Record>{ .record_fn = std::move(record) }; }
+{ return callback_pass_step<Record>{ .record_fn_ = std::move(record) }; }
 
 template<class Record, class AfterGpu> [[nodiscard]] auto make_callback_pass_step(Record record, AfterGpu after_gpu)
 {
-  return callback_after_gpu_pass_step<Record, AfterGpu>{ .record_fn = std::move(record),
-    .after_gpu_fn = std::move(after_gpu) };
+  return callback_after_gpu_pass_step<Record, AfterGpu>{ .record_fn_ = std::move(record),
+    .after_gpu_fn_ = std::move(after_gpu) };
 }
 
 template<class... Steps>
@@ -356,8 +358,8 @@ template<class... Steps>
 template<class... Steps>
 [[nodiscard]] auto record_pass_steps(submit_scope &scope, std::tuple<Steps...> &steps) -> status
 {
-  auto facade = context_access::facade(scope.state);
-  if (auto recorded = record_static_steps(facade, scope.cmd, scope.cleanup, steps, recording_info(scope.queue));
+  auto facade = context_access::facade(scope.state_);
+  if (auto recorded = record_static_steps(facade, scope.cmd_, scope.cleanup_, steps, recording_info(scope.queue_));
     !recorded) {
     return fail(recorded);
   }
@@ -366,8 +368,8 @@ template<class... Steps>
 
 [[nodiscard]] inline auto record_pass_steps(submit_scope &scope, std::vector<dynamic_pass_step> &steps) -> status
 {
-  auto facade = context_access::facade(scope.state);
-  if (auto recorded = record_dynamic_steps(facade, scope.cmd, scope.cleanup, steps, recording_info(scope.queue));
+  auto facade = context_access::facade(scope.state_);
+  if (auto recorded = record_dynamic_steps(facade, scope.cmd_, scope.cleanup_, steps, recording_info(scope.queue_));
     !recorded) {
     return fail(recorded);
   }

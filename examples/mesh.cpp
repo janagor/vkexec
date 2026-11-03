@@ -19,16 +19,16 @@
 #include "vkexec/context.hpp"
 
 namespace {
-constexpr std::uint32_t k_window_width = 800;
-constexpr std::uint32_t k_window_height = 600;
+constexpr std::uint32_t window_width = 800;
+constexpr std::uint32_t window_height = 600;
 
 #ifndef VKEXEC_MESH_GLTF_PATH
 #error "VKEXEC_MESH_GLTF_PATH must be defined by the mesh example target"
 #endif
 
-constexpr char const *k_gltf_path = VKEXEC_MESH_GLTF_PATH;
+constexpr char const *gltf_path = VKEXEC_MESH_GLTF_PATH;
 
-constexpr std::string_view k_mesh_vert = R"(
+constexpr std::string_view mesh_vert = R"(
 #version 450
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inColor;
@@ -39,7 +39,7 @@ void main() {
 }
 )";
 
-constexpr std::string_view k_mesh_frag = R"(
+constexpr std::string_view mesh_frag = R"(
 #version 450
 layout(location = 0) in vec3 vColor;
 layout(location = 0) out vec4 outColor;
@@ -53,37 +53,37 @@ void main() {
 static auto run() -> int
 {
   auto win = vkexec::examples::glfw_presenter::create(
-    { .width = k_window_width, .height = k_window_height, .title = "vkexec mesh", .validation_layers = true });
-  auto mesh_data = vkexec::examples::sync_wait_value(vkexec::examples::load_gltf_mesh(k_gltf_path));
+    { .width_ = window_width, .height_ = window_height, .title_ = "vkexec mesh", .validation_layers_ = true });
+  auto mesh_data = vkexec::examples::sync_wait_value(vkexec::examples::load_gltf_mesh(gltf_path));
   auto allocator = vkexec::examples::make_vma_allocator(win.ctx());
   auto vertices = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
     vkexec::vma::gpu_buffer_create_info{
-      .size = std::as_bytes(std::span{ mesh_data.vertices }).size(),
-      .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-      .memory = vkexec::vma::buffer_memory::host_visible,
+      .size_ = std::as_bytes(std::span{ mesh_data.vertices_ }).size(),
+      .usage_ = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+      .memory_ = vkexec::vma::buffer_memory::host_visible,
     }));
   auto indices = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
     vkexec::vma::gpu_buffer_create_info{
-      .size = std::as_bytes(std::span{ mesh_data.indices }).size(),
-      .usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-      .memory = vkexec::vma::buffer_memory::host_visible,
+      .size_ = std::as_bytes(std::span{ mesh_data.indices_ }).size(),
+      .usage_ = VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+      .memory_ = vkexec::vma::buffer_memory::host_visible,
     }));
-  std::memcpy(vertices.mapped().data(), mesh_data.vertices.data(), vertices.mapped().size());
-  std::memcpy(indices.mapped().data(), mesh_data.indices.data(), indices.mapped().size());
+  std::memcpy(vertices.mapped().data(), mesh_data.vertices_.data(), vertices.mapped().size());
+  std::memcpy(indices.mapped().data(), mesh_data.indices_.data(), indices.mapped().size());
   vkexec::mesh_draw const drawn{
-    .vertex_buffer = vertices.handle(),
-    .index_buffer = indices.handle(),
-    .index_count = static_cast<std::uint32_t>(mesh_data.indices.size()),
+    .vertex_buffer_ = vertices.handle(),
+    .index_buffer_ = indices.handle(),
+    .index_count_ = static_cast<std::uint32_t>(mesh_data.indices_.size()),
   };
 
   vkexec::graphics_pipeline_config const cfg{
-    .depth_test = true,
-    .use_mesh_vertices = true,
+    .depth_test_ = true,
+    .use_mesh_vertices_ = true,
   };
   auto pipeline = vkexec::examples::sync_wait_value(
-    vkexec::factory::make_graphics_pipeline(win.ctx(), win.render_pass(), cfg, k_mesh_vert, k_mesh_frag));
+    vkexec::factory::make_graphics_pipeline(win.ctx(), win.render_pass(), cfg, mesh_vert, mesh_frag));
 
-  std::cout << "vkexec indexed mesh (gltf: " << k_gltf_path << ") - close the window to exit\n";
+  std::cout << "vkexec indexed mesh (gltf: " << gltf_path << ") - close the window to exit\n";
   while (!win.should_close()) {
     win.poll_events();
     vkexec::examples::sync_wait_graph(

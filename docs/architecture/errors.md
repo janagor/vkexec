@@ -3,7 +3,7 @@
 ## `vkexec::error`
 
 Expected Vulkan and vkexec failures are normalized into the `vkexec::error` completion channel.
-Synchronous helpers return `result<T>` or `status`; senders complete with `set_error(vkexec::error)`. `error::code` uses `std::error_code`. `make_vk_error_code` accepts failed (negative) `VkResult` values only; nonnegative Vulkan status values remain ordinary operation results.
+Synchronous helpers return `result<T>` or `status`; senders complete with `set_error(vkexec::error)`. `error::code_` uses `std::error_code`. `make_vk_error_code` accepts failed (negative) `VkResult` values only; nonnegative Vulkan status values remain ordinary operation results.
 
 The two categories are singletons in the linked vkexec library. Independently linked copies in separate shared objects do not have equal `std::error_category` identities. Boost's former category IDs provided that guarantee; this API no longer promises it.
 

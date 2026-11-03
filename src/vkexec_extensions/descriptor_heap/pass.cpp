@@ -24,7 +24,7 @@ auto record_pass(context const &ctx,
     !bound) {
     return fail(bound);
   }
-  vkCmdDispatch(cmd, groups.x, groups.y, groups.z);
+  vkCmdDispatch(cmd, groups.x_, groups.y_, groups.z_);
   return {};
 }
 
@@ -39,7 +39,7 @@ auto record_pass(context const &ctx,
     !bound) {
     return fail(bound);
   }
-  vkCmdDispatchIndirect(cmd, groups.buffer, groups.offset);
+  vkCmdDispatchIndirect(cmd, groups.buffer_, groups.offset_);
   return {};
 }
 

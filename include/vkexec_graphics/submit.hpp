@@ -12,7 +12,6 @@ struct submit_t
 {
 };
 
-// NOLINTNEXTLINE(readability-identifier-naming)
 inline constexpr submit_t submit{};
 
 }// namespace vkexec

@@ -25,29 +25,29 @@ enum class memory_domain : std::uint8_t { host_visible, device_local, staging };
 
 struct buffer_create_info
 {
-  VkDeviceSize size{};
-  VkBufferUsageFlags usage{};
-  memory_domain memory{ memory_domain::host_visible };
-  bool shader_device_address{};
-  VkDeviceSize alignment{};
+  VkDeviceSize size_{};
+  VkBufferUsageFlags usage_{};
+  memory_domain memory_{ memory_domain::host_visible };
+  bool shader_device_address_{};
+  VkDeviceSize alignment_{};
 };
 
 struct image_create_info
 {
   // The allocator checks basic values. Other image-type, extent, sample-count,
   // and creation-flag combinations are passed through to Vulkan/VMA.
-  VkExtent3D extent{};
-  VkFormat format{ VK_FORMAT_UNDEFINED };
-  VkImageUsageFlags usage{};
-  VkImageType type{ VK_IMAGE_TYPE_2D };
-  std::uint32_t mip_levels{ 1 };
-  std::uint32_t array_layers{ 1 };
-  VkSampleCountFlagBits samples{ VK_SAMPLE_COUNT_1_BIT };
-  VkImageTiling tiling{ VK_IMAGE_TILING_OPTIMAL };
-  VkImageCreateFlags flags{};
+  VkExtent3D extent_{};
+  VkFormat format_{ VK_FORMAT_UNDEFINED };
+  VkImageUsageFlags usage_{};
+  VkImageType type_{ VK_IMAGE_TYPE_2D };
+  std::uint32_t mip_levels_{ 1 };
+  std::uint32_t array_layers_{ 1 };
+  VkSampleCountFlagBits samples_{ VK_SAMPLE_COUNT_1_BIT };
+  VkImageTiling tiling_{ VK_IMAGE_TILING_OPTIMAL };
+  VkImageCreateFlags flags_{};
   //! Concurrent sharing requires at least two family indices; the sender owns this copy.
-  VkSharingMode sharing_mode{ VK_SHARING_MODE_EXCLUSIVE };
-  std::vector<std::uint32_t> queue_families;
+  VkSharingMode sharing_mode_{ VK_SHARING_MODE_EXCLUSIVE };
+  std::vector<std::uint32_t> queue_families_;
 };
 
 // Customizations are found through ADL and keep the backend's allocation token typed.
@@ -75,9 +75,8 @@ struct allocate_image_t
   { return tag_invoke(*this, allocator, std::move(info)); }
 };
 
-// NOLINTNEXTLINE(readability-identifier-naming)
 inline constexpr allocate_buffer_t allocate_buffer{};
-// NOLINTNEXTLINE(readability-identifier-naming)
+
 inline constexpr allocate_image_t allocate_image{};
 
 template<class B>

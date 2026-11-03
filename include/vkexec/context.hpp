@@ -92,9 +92,9 @@ namespace detail {
 struct scheduler_options
 {
   //! When true, enables Vulkan validation layers if available.
-  bool validation_layers{ false };
+  bool validation_layers_{ false };
   //! Extra instance/device extensions and features requested by the caller.
-  vulkan_requirements requirements{};
+  vulkan_requirements requirements_{};
 };
 
 /**
@@ -112,36 +112,36 @@ struct scheduler_options
  */
 struct context_adopt_info
 {
-  VkInstance instance{ VK_NULL_HANDLE };
-  VkPhysicalDevice physical_device{ VK_NULL_HANDLE };
-  VkDevice device{ VK_NULL_HANDLE };
+  VkInstance instance_{ VK_NULL_HANDLE };
+  VkPhysicalDevice physical_device_{ VK_NULL_HANDLE };
+  VkDevice device_{ VK_NULL_HANDLE };
   //! Enabled logical-device features, not physical-device support. For promoted
   //! features on older API versions, the embedder must enable the KHR feature,
   //! extension, and applicable instance dependencies.
-  device_capabilities capabilities{};
+  device_capabilities capabilities_{};
 
-  VkQueue compute_queue{ VK_NULL_HANDLE };
-  std::uint32_t compute_queue_family{ 0 };
+  VkQueue compute_queue_{ VK_NULL_HANDLE };
+  std::uint32_t compute_queue_family_{ 0 };
 
-  VkQueue graphics_queue{ VK_NULL_HANDLE };
-  std::uint32_t graphics_queue_family{ 0 };
+  VkQueue graphics_queue_{ VK_NULL_HANDLE };
+  std::uint32_t graphics_queue_family_{ 0 };
 
-  VkQueue present_queue{ VK_NULL_HANDLE };
-  std::uint32_t present_queue_family{ 0 };
+  VkQueue present_queue_{ VK_NULL_HANDLE };
+  std::uint32_t present_queue_family_{ 0 };
 };
 
 namespace detail {
 
   struct make_context_factory
   {
-    scheduler_options opts;
+    scheduler_options opts_;
 
     [[nodiscard]] auto operator()() const -> result<std::unique_ptr<context>>;
   };
 
   struct adopt_context_factory
   {
-    context_adopt_info info;
+    context_adopt_info info_;
 
     [[nodiscard]] auto operator()() const -> result<std::unique_ptr<context>>;
   };
@@ -162,10 +162,9 @@ namespace factory {
   struct make_context_t
   {
     [[nodiscard]] auto operator()(scheduler_options const &opts = {}) const
-    { return make_sender(detail::make_context_factory{ .opts = opts }); }
+    { return make_sender(detail::make_context_factory{ .opts_ = opts }); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr make_context_t make_context{};
 
   /**
@@ -177,10 +176,9 @@ namespace factory {
   struct adopt_context_t
   {
     [[nodiscard]] auto operator()(context_adopt_info const &info) const
-    { return make_sender(detail::adopt_context_factory{ .info = info }); }
+    { return make_sender(detail::adopt_context_factory{ .info_ = info }); }
   };
 
-  // NOLINTNEXTLINE(readability-identifier-naming)
   inline constexpr adopt_context_t adopt_context{};
 
 }// namespace factory
@@ -318,7 +316,7 @@ public:
    * Submits work described by `info` (command buffers plus optional wait/signal
    * binary or timeline semaphores).
    *
-   * Caller-owned `info.fence` requires caller synchronization for concurrent
+   * Caller-owned `info.fence_` requires caller synchronization for concurrent
    * host operations on that fence.
    *
    * @param info Queue submit description.

@@ -9,31 +9,31 @@ namespace vkexec::detail {
 //! Newly appended resources are discarded by restoring `buffer_count` / `image_count`.
 struct resource_state_tracker_batch_transaction
 {
-  std::size_t buffer_count{};
-  std::size_t image_count{};
-  std::size_t dependency_count{};
-  std::size_t image_use_count{};
+  std::size_t buffer_count_{};
+  std::size_t image_count_{};
+  std::size_t dependency_count_{};
+  std::size_t image_use_count_{};
   struct buffer_checkpoint
   {
-    std::size_t index{};
-    tracked_buffer_resource prior{};
+    std::size_t index_{};
+    tracked_buffer_resource prior_{};
   };
   struct image_checkpoint
   {
-    std::size_t index{};
-    tracked_image_resource prior{};
+    std::size_t index_{};
+    tracked_image_resource prior_{};
   };
   struct step_checkpoint
   {
-    std::size_t step{};
-    std::size_t buffers_before{};
-    std::size_t buffers_after{};
-    std::size_t images_before{};
-    std::size_t images_after{};
+    std::size_t step_{};
+    std::size_t buffers_before_{};
+    std::size_t buffers_after_{};
+    std::size_t images_before_{};
+    std::size_t images_after_{};
   };
-  std::vector<buffer_checkpoint> buffers;
-  std::vector<image_checkpoint> images;
-  std::vector<step_checkpoint> steps;
+  std::vector<buffer_checkpoint> buffers_;
+  std::vector<image_checkpoint> images_;
+  std::vector<step_checkpoint> steps_;
 };
 
 }// namespace vkexec::detail

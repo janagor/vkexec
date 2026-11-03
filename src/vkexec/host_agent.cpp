@@ -23,9 +23,9 @@ namespace {
   // Restores the previous TLS agent when leaving a task (supports nested enqueue).
   struct current_agent_guard
   {
-    host_agent *previous;
+    host_agent *previous_;
 
-    explicit current_agent_guard(host_agent *agent) noexcept : previous(tls_current_agent)
+    explicit current_agent_guard(host_agent *agent) noexcept : previous_(tls_current_agent)
     { tls_current_agent = agent; }
 
     current_agent_guard(current_agent_guard const &) = delete;
@@ -33,7 +33,7 @@ namespace {
     current_agent_guard(current_agent_guard &&) = delete;
     auto operator=(current_agent_guard &&) -> current_agent_guard & = delete;
 
-    ~current_agent_guard() noexcept { tls_current_agent = previous; }
+    ~current_agent_guard() noexcept { tls_current_agent = previous_; }
   };
 
 }// namespace

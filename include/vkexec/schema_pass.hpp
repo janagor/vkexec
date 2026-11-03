@@ -21,10 +21,10 @@ namespace detail {
 
   template<class Params> struct schema_pass_data
   {
-    handles::compute_pipeline const *pipe{ nullptr };
-    resource_table table;
-    VKEXEC_NO_UNIQUE_ADDRESS Params params;
-    std::uint32_t work_count{ 0 };
+    handles::compute_pipeline const *pipe_{ nullptr };
+    resource_table table_;
+    VKEXEC_NO_UNIQUE_ADDRESS Params params_;
+    std::uint32_t work_count_{ 0 };
   };
 
 }// namespace detail
@@ -47,7 +47,6 @@ struct schema_bind_t
   { return bind_resources(pipe, make_resource_table(schema, std::forward<Resources>(resources)...), params); }
 };
 
-// NOLINTNEXTLINE(readability-identifier-naming)
 inline constexpr schema_bind_t schema_bind{};
 
 struct schema_pass_t
@@ -62,10 +61,10 @@ struct schema_pass_t
   {
     return detail::make_expr_closure(*this,
       detail::schema_pass_data<Params>{
-        .pipe = &pipe,
-        .table = make_resource_table(schema, std::forward<Resources>(resources)...),
-        .params = params,
-        .work_count = work_count,
+        .pipe_ = &pipe,
+        .table_ = make_resource_table(schema, std::forward<Resources>(resources)...),
+        .params_ = params,
+        .work_count_ = work_count,
       });
   }
 
@@ -78,7 +77,6 @@ struct schema_pass_t
   { return std::forward<Sender>(sender) | (*this)(std::forward<Args>(args)...); }
 };
 
-// NOLINTNEXTLINE(readability-identifier-naming)
 inline constexpr schema_pass_t schema_pass{};
 
 namespace detail {
@@ -87,13 +85,13 @@ namespace detail {
   [[nodiscard]] auto lower_vkexec_expression(schema_pass_t /*tag*/,
     schema_pass_data<Params> const &data,
     Child child,
-    Env const & /*env*/) -> decltype(std::move(child) | bind_resources(*data.pipe, data.table, data.params)
-                                     | compute_pass(bind_compute(*data.pipe, VK_NULL_HANDLE, data.table),
-                                       groups_for(*data.pipe, data.work_count)))
+    Env const & /*env*/) -> decltype(std::move(child) | bind_resources(*data.pipe_, data.table_, data.params_)
+                                     | compute_pass(bind_compute(*data.pipe_, VK_NULL_HANDLE, data.table_),
+                                       groups_for(*data.pipe_, data.work_count_)))
   {
-    auto bind = bind_resources(*data.pipe, data.table, data.params);
+    auto bind = bind_resources(*data.pipe_, data.table_, data.params_);
     auto compute =
-      compute_pass(bind_compute(*data.pipe, VK_NULL_HANDLE, data.table), groups_for(*data.pipe, data.work_count));
+      compute_pass(bind_compute(*data.pipe_, VK_NULL_HANDLE, data.table_), groups_for(*data.pipe_, data.work_count_));
     return std::move(child) | std::move(bind) | std::move(compute);
   }
 

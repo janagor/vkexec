@@ -19,14 +19,14 @@ namespace vkexec {
  */
 template<class... Values> struct sync_wait_outcome
 {
-  std::optional<std::tuple<Values...>> values{};
-  std::optional<vkexec::error> error;
-  bool stopped{ false };
+  std::optional<std::tuple<Values...>> values_{};
+  std::optional<vkexec::error> error_;
+  bool stopped_{ false };
 
   //! True when the sender completed with `set_value`.
-  [[nodiscard]] auto has_value() const noexcept -> bool { return values.has_value(); }
+  [[nodiscard]] auto has_value() const noexcept -> bool { return values_.has_value(); }
   //! True when the sender completed with `set_error`.
-  [[nodiscard]] auto failed() const noexcept -> bool { return error.has_value(); }
+  [[nodiscard]] auto failed() const noexcept -> bool { return error_.has_value(); }
 
   /**
    * Returns the stored error.
@@ -35,8 +35,8 @@ template<class... Values> struct sync_wait_outcome
    */
   [[nodiscard]] auto take_error() const -> vkexec::error
   {
-    if (!error.has_value()) { std::terminate(); }
-    return *error;
+    if (!error_.has_value()) { std::terminate(); }
+    return *error_;
   }
 };
 

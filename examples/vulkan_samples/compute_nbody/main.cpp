@@ -30,21 +30,21 @@
 #include <utility>
 
 namespace {
-constexpr std::uint32_t k_particle_count = 1024;
-constexpr std::uint32_t k_local_size_x = 64;
-constexpr std::uint32_t k_window_width = 800;
-constexpr std::uint32_t k_window_height = 600;
-constexpr float k_two_pi = 6.28318530718F;
-constexpr float k_max_delta_seconds = 0.033F;
-constexpr float k_fixed_delta_seconds = 1.0F / 60.0F;
-constexpr float k_clear_red = 0.01F;
-constexpr float k_clear_green = 0.01F;
-constexpr float k_clear_blue = 0.03F;
-constexpr unsigned k_rng_seed = 42;
+constexpr std::uint32_t particle_count = 1024;
+constexpr std::uint32_t local_size_x = 64;
+constexpr std::uint32_t window_width = 800;
+constexpr std::uint32_t window_height = 600;
+constexpr float two_pi = 6.28318530718F;
+constexpr float max_delta_seconds = 0.033F;
+constexpr float fixed_delta_seconds = 1.0F / 60.0F;
+constexpr float clear_red = 0.01F;
+constexpr float clear_green = 0.01F;
+constexpr float clear_blue = 0.03F;
+constexpr unsigned rng_seed = 42;
 
 struct integrate_params
 {
-  float delta_time;
+  float delta_time_;
 };
 
 // NOLINTNEXTLINE(bugprone-exception-escape)
@@ -55,28 +55,28 @@ auto run(int argc, char const *const *argv) -> int
   auto requirements = vkexec::examples::vulkan_sample_requirements();
   vkexec::feat::configure<vkexec::feat::shader_demote_to_helper_invocation>(requirements);
   auto win = vkexec::examples::glfw_presenter::create({
-    .width = k_window_width,
-    .height = k_window_height,
-    .title = "vkexec Vulkan Samples: Compute N-Body",
-    .validation_layers = true,
-    .requirements = std::move(requirements),
+    .width_ = window_width,
+    .height_ = window_height,
+    .title_ = "vkexec Vulkan Samples: Compute N-Body",
+    .validation_layers_ = true,
+    .requirements_ = std::move(requirements),
   });
   auto &ctx = win.ctx();
   auto allocator = vkexec::examples::make_vma_allocator(ctx);
-  auto pos_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
-  auto pos_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
-  auto vel_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
-  auto vel_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
-  auto acc_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
-  auto acc_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, k_particle_count, 0.0F));
+  auto pos_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto pos_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto vel_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto vel_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto acc_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto acc_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
 
   // NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
-  std::mt19937 rng{ k_rng_seed };
+  std::mt19937 rng{ rng_seed };
   std::uniform_real_distribution<float> uniform(0.0F, 1.0F);
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-  for (std::uint32_t index = 0; index < k_particle_count; ++index) {
+  for (std::uint32_t index = 0; index < particle_count; ++index) {
     float const radius = 0.12F + (0.65F * std::sqrt(uniform(rng)));
-    float const angle = k_two_pi * uniform(rng);
+    float const angle = two_pi * uniform(rng);
     float const position_x = radius * std::cos(angle);
     float const position_y = radius * std::sin(angle);
     float const speed = 0.035F / std::sqrt(radius);
@@ -92,26 +92,26 @@ auto run(int argc, char const *const *argv) -> int
   auto calculate = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(ctx,
     vkexec::examples::load_spirv(shader_dir / "particle_calculate.comp.spv"),
     vkexec::layout_desc{
-      .binding_kinds = {},
-      .binding_slots = {},
-      .bindings = { readonly, readonly, writeonly, writeonly },
-      .push_constant_size = 0,
-      .specialization = {},
-      .local_size = { k_local_size_x, 1, 1 },
+      .binding_kinds_ = {},
+      .binding_slots_ = {},
+      .bindings_ = { readonly, readonly, writeonly, writeonly },
+      .push_constant_size_ = 0,
+      .specialization_ = {},
+      .local_size_ = { local_size_x, 1, 1 },
     }));
   auto integrate = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(ctx,
     vkexec::examples::load_spirv(shader_dir / "particle_integrate.comp.spv"),
     vkexec::layout_desc{
-      .binding_kinds = {},
-      .binding_slots = {},
-      .bindings = { readwrite, readwrite, readwrite, readwrite, readonly, readonly },
-      .push_constant_size = sizeof(integrate_params),
-      .specialization = {},
-      .local_size = { k_local_size_x, 1, 1 },
+      .binding_kinds_ = {},
+      .binding_slots_ = {},
+      .bindings_ = { readwrite, readwrite, readwrite, readwrite, readonly, readonly },
+      .push_constant_size_ = sizeof(integrate_params),
+      .specialization_ = {},
+      .local_size_ = { local_size_x, 1, 1 },
     }));
 
   auto const bind = [](auto const &buffer, std::uint32_t slot) -> vkexec::storage_binding {
-    return { .buffer = buffer.vk_buffer(), .byte_size = buffer.size() * sizeof(float), .binding = slot };
+    return { .buffer_ = buffer.vk_buffer(), .byte_size_ = buffer.size() * sizeof(float), .binding_ = slot };
   };
   std::array<vkexec::storage_binding, 4> const calculate_buffers{
     bind(pos_x, 0),
@@ -132,10 +132,10 @@ auto run(int argc, char const *const *argv) -> int
   auto integrate_bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(integrate, integrate_buffers));
 
   vkexec::graphics_pipeline_config graphics_config{};
-  graphics_config.topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-  graphics_config.clear_r = k_clear_red;
-  graphics_config.clear_g = k_clear_green;
-  graphics_config.clear_b = k_clear_blue;
+  graphics_config.topology_ = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+  graphics_config.clear_r_ = clear_red;
+  graphics_config.clear_g_ = clear_green;
+  graphics_config.clear_b_ = clear_blue;
   auto graphics = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(ctx,
     win.render_pass(),
     graphics_config,
@@ -149,16 +149,16 @@ auto run(int argc, char const *const *argv) -> int
     win.poll_events();
     auto const now = std::chrono::steady_clock::now();
     float const delta_time = frames.automated()
-                               ? k_fixed_delta_seconds
-                               : std::min(std::chrono::duration<float>(now - last).count(), k_max_delta_seconds);
+                               ? fixed_delta_seconds
+                               : std::min(std::chrono::duration<float>(now - last).count(), max_delta_seconds);
     last = now;
 
     vkexec::examples::sync_wait_graph(
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::compute_pass(calculate_bound, k_particle_count)
+      stdexec::schedule(ctx.get_scheduler()) | vkexec::compute_pass(calculate_bound, particle_count)
       | vkexec::barrier::compute_to_compute()
-      | vkexec::compute_pass(integrate_bound, integrate_params{ delta_time }, k_particle_count));
+      | vkexec::compute_pass(integrate_bound, integrate_params{ delta_time }, particle_count));
     vkexec::examples::sync_wait_graph(
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::draw(win.target(), graphics, k_particle_count));
+      stdexec::schedule(ctx.get_scheduler()) | vkexec::draw(win.target(), graphics, particle_count));
     win.wait_idle();
     frames.complete_synchronous();
   }

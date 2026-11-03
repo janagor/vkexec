@@ -28,32 +28,32 @@
 
 namespace {
 
-constexpr std::size_t k_heap_slots = 1;
-constexpr VkDeviceSize k_storage_bytes = 256;
-constexpr std::uint32_t k_work_count = 64;
+constexpr std::size_t heap_slots = 1;
+constexpr VkDeviceSize storage_bytes = 256;
+constexpr std::uint32_t work_count = 64;
 
-constexpr std::string_view k_heap_glsl = R"(#version 460
+constexpr std::string_view heap_glsl = R"(#version 460
 layout(local_size_x = 64) in;
 void main() {}
 )";
 
 struct heap_push
 {
-  std::uint32_t count;
+  std::uint32_t count_;
 };
 
 auto make_requirements() -> vkexec::vulkan_requirements
 {
   vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major = 1;
-  requirements.api_version_minor = 4;
+  requirements.api_version_major_ = 1;
+  requirements.api_version_minor_ = 4;
   vkexec::ext::configure<vkexec::ext::descriptor_heap>(requirements);
   return requirements;
 }
 
 auto run() -> int
 {
-  auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context({ .requirements = make_requirements() }));
+  auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context({ .requirements_ = make_requirements() }));
   auto allocator = vkexec::examples::make_vma_allocator(*ctx);
 
   if (!vkexec::ext::available<vkexec::ext::descriptor_heap>(*ctx)) {
@@ -67,18 +67,18 @@ auto run() -> int
 
   auto storage = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
     vkexec::vma::gpu_buffer_create_info{
-      .size = k_storage_bytes,
-      .memory = vkexec::vma::buffer_memory::device_local,
-      .shader_device_address = true,
+      .size_ = storage_bytes,
+      .memory_ = vkexec::vma::buffer_memory::device_local,
+      .shader_device_address_ = true,
     }));
   auto heap = vkexec::examples::sync_wait_value(vkexec::factory::make_descriptor_heap_buffer(
-    allocator, vkexec::descriptor_heap_byte_size(layout, k_heap_slots), layout.resource_heap_alignment));
+    allocator, vkexec::descriptor_heap_byte_size(layout, heap_slots), layout.resource_heap_alignment_));
 
   auto const storage_addr = storage.device_address();
   if (!storage_addr) { vkexec::examples::fail_check("storage buffer device address unavailable"); }
   auto mapped = heap.mapped();
   if (auto const written = vkexec::write_storage_buffer_descriptor(
-        *ctx, *storage_addr, storage.size(), mapped.subspan(0, layout.buffer_descriptor_size));
+        *ctx, *storage_addr, storage.size(), mapped.subspan(0, layout.buffer_descriptor_size_));
     !written) {
     vkexec::examples::abort_with_error(written.error());
   }
@@ -86,19 +86,19 @@ auto run() -> int
 
   auto pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(vkexec::descriptor_heap,
     *ctx,
-    k_heap_glsl,
-    vkexec::heap_layout_desc{ .specialization = {}, .local_size = vkexec::k_default_local_size },
+    heap_glsl,
+    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size },
     "descriptor_heap.comp"));
 
-  heap_push const params{ .count = k_work_count };
+  heap_push const params{ .count_ = work_count };
   auto outcome = vkexec::try_sync_wait(stdexec::schedule(ctx->get_scheduler())
                                        | vkexec::compute_pass(vkexec::descriptor_heap,
                                          pipe,
                                          std::vector<vkexec::image_use>{},
                                          std::vector<vkexec::buffer_use>{},
                                          params,
-                                         k_work_count));
-  if (outcome.failed() || outcome.stopped || !outcome.values.has_value()) {
+                                         work_count));
+  if (outcome.failed() || outcome.stopped_ || !outcome.values_.has_value()) {
     vkexec::examples::fail_check("bindless compute dispatch failed");
   }
 

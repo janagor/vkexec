@@ -24,19 +24,19 @@
 namespace resource_allocator_test {
 // NOLINTBEGIN(misc-use-internal-linkage)
 
-constexpr int k_wrong_value = 42;
-constexpr float k_buffer_fill = 1.5F;
-constexpr float k_tensor_fill = 2.0F;
+constexpr int wrong_value = 42;
+constexpr float buffer_fill = 1.5F;
+constexpr float tensor_fill = 2.0F;
 
 // docs: custom allocator resource types begin
 struct test_buffer
 {
-  std::vector<std::byte> bytes;
+  std::vector<std::byte> bytes_;
 
   [[nodiscard]] static auto handle() noexcept -> VkBuffer { return VK_NULL_HANDLE; }
-  [[nodiscard]] auto size() const noexcept -> VkDeviceSize { return bytes.size(); }
-  [[nodiscard]] auto mapped() noexcept -> std::span<std::byte> { return bytes; }
-  [[nodiscard]] auto mapped() const noexcept -> std::span<std::byte const> { return bytes; }
+  [[nodiscard]] auto size() const noexcept -> VkDeviceSize { return bytes_.size(); }
+  [[nodiscard]] auto mapped() noexcept -> std::span<std::byte> { return bytes_; }
+  [[nodiscard]] auto mapped() const noexcept -> std::span<std::byte const> { return bytes_; }
   [[nodiscard]] static auto flush() -> vkexec::status { return {}; }
   [[nodiscard]] static auto invalidate() -> vkexec::status { return {}; }
   [[nodiscard]] static auto device_address() -> vkexec::result<VkDeviceAddress> { return VkDeviceAddress{}; }
@@ -52,8 +52,8 @@ struct test_allocator
 {
   using buffer_type = test_buffer;
   using image_type = test_image;
-  int buffer_allocations{};
-  vkexec::buffer_create_info last_buffer_info{};
+  int buffer_allocations_{};
+  vkexec::buffer_create_info last_buffer_info_{};
 };
 // docs: custom allocator resource types end
 
@@ -81,7 +81,7 @@ struct infallible_allocator
 
 [[nodiscard]] auto
   tag_invoke(vkexec::allocate_buffer_t /*tag*/, infallible_allocator & /*allocator*/, vkexec::buffer_create_info info)
-{ return stdexec::just(test_buffer{ std::vector<std::byte>(info.size) }); }
+{ return stdexec::just(test_buffer{ std::vector<std::byte>(info.size_) }); }
 
 struct wrong_buffer_allocator
 {
@@ -91,7 +91,7 @@ struct wrong_buffer_allocator
 [[nodiscard]] auto tag_invoke(vkexec::allocate_buffer_t /*tag*/,
   wrong_buffer_allocator & /*allocator*/,
   vkexec::buffer_create_info /*info*/)
-{ return stdexec::just(k_wrong_value); }
+{ return stdexec::just(wrong_value); }
 
 struct wrong_image_allocator
 {
@@ -101,16 +101,16 @@ struct wrong_image_allocator
 [[nodiscard]] auto tag_invoke(vkexec::allocate_image_t /*tag*/,
   wrong_image_allocator & /*allocator*/,
   vkexec::image_create_info const & /*info*/)
-{ return stdexec::just(k_wrong_value); }
+{ return stdexec::just(wrong_value); }
 
 // docs: custom allocator customizations begin
 [[nodiscard]] auto
   tag_invoke(vkexec::allocate_buffer_t /*tag*/, test_allocator &allocator, vkexec::buffer_create_info info)
 {
   return vkexec::make_sender([&allocator, info]() -> vkexec::result<test_buffer> {
-    ++allocator.buffer_allocations;
-    allocator.last_buffer_info = info;
-    return test_buffer{ std::vector<std::byte>(static_cast<std::size_t>(info.size)) };
+    ++allocator.buffer_allocations_;
+    allocator.last_buffer_info_ = info;
+    return test_buffer{ std::vector<std::byte>(static_cast<std::size_t>(info.size_)) };
   });
 }
 
@@ -130,12 +130,12 @@ static_assert(!vkexec::image_allocator<wrong_image_allocator>);
 static_assert(!vkexec::buffer_allocator<foreign_error_allocator>);
 static_assert(vkexec::buffer_allocator<infallible_allocator>);
 static_assert(
-  stdexec::sender<decltype(vkexec::factory::make_buffer(std::declval<test_allocator &>(), 4, k_buffer_fill))>);
+  stdexec::sender<decltype(vkexec::factory::make_buffer(std::declval<test_allocator &>(), 4, buffer_fill))>);
 static_assert(
-  stdexec::sender<decltype(vkexec::factory::make_tensor(std::declval<test_allocator &>(), 4, k_tensor_fill))>);
+  stdexec::sender<decltype(vkexec::factory::make_tensor(std::declval<test_allocator &>(), 4, tensor_fill))>);
 
-using buffer_sender = decltype(vkexec::factory::make_buffer(std::declval<test_allocator &>(), 4, k_buffer_fill));
-using tensor_sender = decltype(vkexec::factory::make_tensor(std::declval<test_allocator &>(), 4, k_tensor_fill));
+using buffer_sender = decltype(vkexec::factory::make_buffer(std::declval<test_allocator &>(), 4, buffer_fill));
+using tensor_sender = decltype(vkexec::factory::make_tensor(std::declval<test_allocator &>(), 4, tensor_fill));
 
 // NOLINTBEGIN(misc-include-cleaner)
 static_assert(
@@ -150,27 +150,27 @@ static_assert(
 TEST_CASE("generic resources use a non-VMA allocator without a context", "[vkexec][resource_allocator]")
 {
   resource_allocator_test::test_allocator allocator;
-  auto pending = vkexec::factory::make_buffer(allocator, 4, resource_allocator_test::k_buffer_fill);
-  REQUIRE(allocator.buffer_allocations == 0);
+  auto pending = vkexec::factory::make_buffer(allocator, 4, resource_allocator_test::buffer_fill);
+  REQUIRE(allocator.buffer_allocations_ == 0);
   auto values = vkexec::try_sync_wait_value(pending);
   REQUIRE(values.has_value());
-  REQUIRE(allocator.buffer_allocations == 1);
-  REQUIRE(allocator.last_buffer_info.alignment == alignof(float));
+  REQUIRE(allocator.buffer_allocations_ == 1);
+  REQUIRE(allocator.last_buffer_info_.alignment_ == alignof(float));
   REQUIRE(values->size() == 4);
-  REQUIRE(*values->data() == resource_allocator_test::k_buffer_fill);
+  REQUIRE(*values->data() == resource_allocator_test::buffer_fill);
 
   auto tensor =
-    vkexec::try_sync_wait_value(vkexec::factory::make_tensor(allocator, 4, resource_allocator_test::k_tensor_fill));
+    vkexec::try_sync_wait_value(vkexec::factory::make_tensor(allocator, 4, resource_allocator_test::tensor_fill));
   REQUIRE(tensor.has_value());
-  REQUIRE(allocator.buffer_allocations == 3);
+  REQUIRE(allocator.buffer_allocations_ == 3);
   REQUIRE(tensor->size() == 4);
-  REQUIRE(*tensor->data() == resource_allocator_test::k_tensor_fill);
+  REQUIRE(*tensor->data() == resource_allocator_test::tensor_fill);
 
   auto invalid = vkexec::factory::make_tensor(allocator, std::numeric_limits<std::size_t>::max(), 1.0F);
-  REQUIRE(allocator.buffer_allocations == 3);
+  REQUIRE(allocator.buffer_allocations_ == 3);
   auto rejected = vkexec::try_sync_wait_value(invalid);
   REQUIRE_FALSE(rejected.has_value());
-  REQUIRE(allocator.buffer_allocations == 3);
+  REQUIRE(allocator.buffer_allocations_ == 3);
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)

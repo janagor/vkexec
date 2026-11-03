@@ -63,9 +63,9 @@ namespace {
     VkPipelineLayout layout,
     heap_graphics_layout_desc const &desc) -> result<VkPipeline>
   {
-    static constexpr std::size_t k_graphics_stage_count = 2;
+    static constexpr std::size_t graphics_stage_count = 2;
     // NOLINTNEXTLINE(bugprone-invalid-enum-default-initialization)
-    std::array<VkPipelineShaderStageCreateInfo, k_graphics_stage_count> stages{};
+    std::array<VkPipelineShaderStageCreateInfo, graphics_stage_count> stages{};
     stages.at(0).sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages.at(0).stage = VK_SHADER_STAGE_VERTEX_BIT;
     stages.at(0).module = vert_module;
@@ -80,7 +80,7 @@ namespace {
 
     VkPipelineInputAssemblyStateCreateInfo input_assembly{};
     input_assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    input_assembly.topology = desc.topology;
+    input_assembly.topology = desc.topology_;
 
     VkPipelineViewportStateCreateInfo viewport_state{};
     viewport_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
@@ -101,14 +101,14 @@ namespace {
 
     VkPipelineDepthStencilStateCreateInfo depth_stencil{};
     depth_stencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depth_stencil.depthTestEnable = desc.depth_test ? VK_TRUE : VK_FALSE;
-    depth_stencil.depthWriteEnable = (desc.depth_test && desc.depth_write) ? VK_TRUE : VK_FALSE;
-    depth_stencil.depthCompareOp = desc.depth_test ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_ALWAYS;
+    depth_stencil.depthTestEnable = desc.depth_test_ ? VK_TRUE : VK_FALSE;
+    depth_stencil.depthWriteEnable = (desc.depth_test_ && desc.depth_write_) ? VK_TRUE : VK_FALSE;
+    depth_stencil.depthCompareOp = desc.depth_test_ ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_ALWAYS;
     depth_stencil.depthBoundsTestEnable = VK_FALSE;
     depth_stencil.stencilTestEnable = VK_FALSE;
 
-    std::vector<VkPipelineColorBlendAttachmentState> blend_attachments(desc.color_formats.size());
-    for (VkPipelineColorBlendAttachmentState &attachment : blend_attachments) { apply_blend(desc.blend, attachment); }
+    std::vector<VkPipelineColorBlendAttachmentState> blend_attachments(desc.color_formats_.size());
+    for (VkPipelineColorBlendAttachmentState &attachment : blend_attachments) { apply_blend(desc.blend_, attachment); }
 
     VkPipelineColorBlendStateCreateInfo blend{};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
@@ -123,9 +123,9 @@ namespace {
 
     VkPipelineRenderingCreateInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    rendering.colorAttachmentCount = static_cast<std::uint32_t>(desc.color_formats.size());
-    rendering.pColorAttachmentFormats = desc.color_formats.data();
-    rendering.depthAttachmentFormat = desc.depth_format;
+    rendering.colorAttachmentCount = static_cast<std::uint32_t>(desc.color_formats_.size());
+    rendering.pColorAttachmentFormats = desc.color_formats_.data();
+    rendering.depthAttachmentFormat = desc.depth_format_;
     rendering.stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
 
     VkPipelineCreateFlags2CreateInfo flags2{};
@@ -165,9 +165,9 @@ auto destroy([[maybe_unused]] descriptor_heap_t strategy,
   handles::graphics_pipeline &resources) noexcept -> void
 {
   VkDevice device = ctx.device();
-  if (resources.pipeline != VK_NULL_HANDLE) { vkDestroyPipeline(device, resources.pipeline, nullptr); }
+  if (resources.pipeline_ != VK_NULL_HANDLE) { vkDestroyPipeline(device, resources.pipeline_, nullptr); }
   detail::heap_descriptor_backend::destroy_binding_objects(device, resources);
-  if (resources.shader != VK_NULL_HANDLE) { vkDestroyShaderModule(device, resources.shader, nullptr); }
+  if (resources.shader_ != VK_NULL_HANDLE) { vkDestroyShaderModule(device, resources.shader_, nullptr); }
   resources = {};
 }
 
@@ -180,17 +180,17 @@ auto create([[maybe_unused]] descriptor_heap_t strategy,
   if (vertex_spirv.empty() || fragment_spirv.empty()) {
     return fail(errc::invalid_argument, "create requires non-empty SPIR-V");
   }
-  if (desc.color_formats.empty()) { return fail(errc::invalid_argument, "create requires at least one color format"); }
+  if (desc.color_formats_.empty()) { return fail(errc::invalid_argument, "create requires at least one color format"); }
 
   handles::graphics_pipeline resources{};
-  resources.opaque_descriptors = true;
+  resources.opaque_descriptors_ = true;
   VkDevice device = ctx.device();
-  detail::descriptor_layout_info const layout_info{ .bindings = {},
-    .push_stages = 0,
-    .push_bytes = 0,
-    .sets_per_pool = detail::k_descriptor_sets_per_pool,
-    .create_set_layout = false,
-    .create_pool = false };
+  detail::descriptor_layout_info const layout_info{ .bindings_ = {},
+    .push_stages_ = 0,
+    .push_bytes_ = 0,
+    .sets_per_pool_ = detail::descriptor_sets_per_pool,
+    .create_set_layout_ = false,
+    .create_pool_ = false };
   if (auto created = detail::heap_descriptor_backend::create_set_and_pipeline_layout(device, resources, layout_info);
     !created) {
     return fail(created);
@@ -213,11 +213,11 @@ auto create([[maybe_unused]] descriptor_heap_t strategy,
   VkShaderModule frag_module = expected_take(frag_result);
 
   auto pipeline_result =
-    create_heap_graphics_vk_pipeline(device, vert_module, frag_module, resources.pipeline_layout, desc);
+    create_heap_graphics_vk_pipeline(device, vert_module, frag_module, resources.pipeline_layout_, desc);
   vkDestroyShaderModule(device, frag_module, nullptr);
   vkDestroyShaderModule(device, vert_module, nullptr);
   if (!pipeline_result) { return fail(pipeline_result); }
-  resources.pipeline = expected_take(pipeline_result);
+  resources.pipeline_ = expected_take(pipeline_result);
   return resources;
 }
 
@@ -231,8 +231,9 @@ auto owned::descriptor_graphics_pipeline::reset() noexcept -> void
 auto detail::make_descriptor_graphics_pipeline_spirv_factory::operator()() const
   -> result<::vkexec::owned::descriptor_graphics_pipeline>
 {
-  VKEXEC_TRY_ASSIGN(owned, create(descriptor_heap, *ctx, vertex_spirv, fragment_spirv, desc));
-  return ::vkexec::owned::descriptor_graphics_pipeline::make(*ctx, std::make_unique<handles::graphics_pipeline>(owned));
+  VKEXEC_TRY_ASSIGN(owned, create(descriptor_heap, *ctx_, vertex_spirv_, fragment_spirv_, desc_));
+  return ::vkexec::owned::descriptor_graphics_pipeline::make(
+    *ctx_, std::make_unique<handles::graphics_pipeline>(owned));
 }
 
 }// namespace vkexec

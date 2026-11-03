@@ -45,20 +45,20 @@ public:
   template<class Receiver> struct child_receiver
   {
     using receiver_concept = stdexec::receiver_t;
-    Receiver receiver;
+    Receiver receiver_;
 
     template<class Value> auto set_value(Value &&value) && noexcept -> void
-    { stdexec::set_value(std::move(receiver), std::forward<Value>(value)); }
+    { stdexec::set_value(std::move(receiver_), std::forward<Value>(value)); }
 
-    auto set_error(error err) && noexcept -> void { stdexec::set_error(std::move(receiver), std::move(err)); }
+    auto set_error(error err) && noexcept -> void { stdexec::set_error(std::move(receiver_), std::move(err)); }
 
     auto set_error(std::exception_ptr const & /*exception*/) && noexcept -> void
-    { stdexec::set_error(std::move(receiver), unexpected_exception_error()); }
+    { stdexec::set_error(std::move(receiver_), unexpected_exception_error()); }
 
-    auto set_stopped() && noexcept -> void { stdexec::set_stopped(std::move(receiver)); }
+    auto set_stopped() && noexcept -> void { stdexec::set_stopped(std::move(receiver_)); }
 
     [[nodiscard]] auto get_env() const noexcept -> decltype(stdexec::get_env(std::declval<Receiver const &>()))
-    { return stdexec::get_env(std::as_const(receiver)); }
+    { return stdexec::get_env(std::as_const(receiver_)); }
   };
 
   template<class Receiver, class Source> struct op_state
@@ -67,16 +67,16 @@ public:
     using child_operation_type =
       decltype(stdexec::connect(std::declval<Source>(), std::declval<child_receiver_type>()));
 
-    child_operation_type child;
+    child_operation_type child_;
 
     // Forwarding preserves lvalue connections; an unconditional move would break them.
     // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
     explicit op_state(Source &&source, Receiver receiver) noexcept(
       noexcept(stdexec::connect(std::forward<Source>(source), child_receiver_type{ std::move(receiver) })))
-      : child(stdexec::connect(std::forward<Source>(source), child_receiver_type{ std::move(receiver) }))
+      : child_(stdexec::connect(std::forward<Source>(source), child_receiver_type{ std::move(receiver) }))
     {}
 
-    auto start() noexcept -> void { stdexec::start(child); }
+    auto start() noexcept -> void { stdexec::start(child_); }
   };
 
   template<class Receiver>

@@ -11,49 +11,49 @@ struct draw_bind_sender
   using completion_signatures =
     stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(error), stdexec::set_stopped_t()>;
 
-  detail::context_handle state;
-  owned::presenter *win{ nullptr };
-  handles::graphics_pipeline const *resources{ nullptr };
-  VkDescriptorSet set{ VK_NULL_HANDLE };
-  std::uint32_t vertex_count{ 0 };
+  detail::context_handle state_;
+  owned::presenter *win_{ nullptr };
+  handles::graphics_pipeline const *resources_{ nullptr };
+  VkDescriptorSet set_{ VK_NULL_HANDLE };
+  std::uint32_t vertex_count_{ 0 };
 
-  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return scheduler_env{ .state = state }; }
+  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return scheduler_env{ .state_ = state_ }; }
 
   template<class Receiver> struct op_state
   {
-    detail::context_handle state;
-    owned::presenter *win{ nullptr };
-    handles::graphics_pipeline const *resources{ nullptr };
-    VkDescriptorSet set{ VK_NULL_HANDLE };
-    std::uint32_t vertex_count{ 0 };
-    Receiver receiver;
+    detail::context_handle state_;
+    owned::presenter *win_{ nullptr };
+    handles::graphics_pipeline const *resources_{ nullptr };
+    VkDescriptorSet set_{ VK_NULL_HANDLE };
+    std::uint32_t vertex_count_{ 0 };
+    Receiver receiver_;
 
     auto start() noexcept -> void
     {
-      detail::start_draw_sync(state, receiver, [this]() -> void {
-        auto frame_result = detail::try_begin_frame(*win);
+      detail::start_draw_sync(state_, receiver_, [this]() -> void {
+        auto frame_result = detail::try_begin_frame(*win_);
         if (!frame_result) {
-          stdexec::set_error(std::move(receiver), std::move(frame_result.error()));
+          stdexec::set_error(std::move(receiver_), std::move(frame_result.error()));
           return;
         }
         if (!frame_result->has_value()) {
-          stdexec::set_value(std::move(receiver));
+          stdexec::set_value(std::move(receiver_));
           return;
         }
 
         frame const &drawn = **frame_result;
-        record_draw_pass(drawn.command_buffer,
-          win->render_pass(),
-          drawn.framebuffer,
-          drawn.extent,
-          resources->cfg,
-          bind_graphics(*resources, set),
-          vertex_count);
-        if (auto fence_result = detail::try_end_frame(*win, drawn); !fence_result) {
-          stdexec::set_error(std::move(receiver), std::move(fence_result.error()));
+        record_draw_pass(drawn.command_buffer_,
+          win_->render_pass(),
+          drawn.framebuffer_,
+          drawn.extent_,
+          resources_->cfg_,
+          bind_graphics(*resources_, set_),
+          vertex_count_);
+        if (auto fence_result = detail::try_end_frame(*win_, drawn); !fence_result) {
+          stdexec::set_error(std::move(receiver_), std::move(fence_result.error()));
           return;
         }
-        stdexec::set_value(std::move(receiver));
+        stdexec::set_value(std::move(receiver_));
       });
     }
   };
@@ -63,12 +63,12 @@ struct draw_bind_sender
     -> op_state<Receiver>
   {
     return op_state<Receiver>{
-      .state = state,
-      .win = win,
-      .resources = resources,
-      .set = set,
-      .vertex_count = vertex_count,
-      .receiver = std::move(receiver),
+      .state_ = state_,
+      .win_ = win_,
+      .resources_ = resources_,
+      .set_ = set_,
+      .vertex_count_ = vertex_count_,
+      .receiver_ = std::move(receiver),
     };
   }
 };
@@ -79,43 +79,44 @@ struct draw_bind_async_sender
   using completion_signatures =
     stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(error), stdexec::set_stopped_t()>;
 
-  detail::context_handle state;
-  owned::presenter *win{ nullptr };
-  handles::graphics_pipeline const *resources{ nullptr };
-  VkDescriptorSet set{ VK_NULL_HANDLE };
-  std::uint32_t vertex_count{ 0 };
+  detail::context_handle state_;
+  owned::presenter *win_{ nullptr };
+  handles::graphics_pipeline const *resources_{ nullptr };
+  VkDescriptorSet set_{ VK_NULL_HANDLE };
+  std::uint32_t vertex_count_{ 0 };
 
-  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return scheduler_env{ .state = state }; }
+  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return scheduler_env{ .state_ = state_ }; }
 
   explicit draw_bind_async_sender(draw_bind_sender snd)
-    : state(std::move(snd.state)), win(snd.win), resources(snd.resources), set(snd.set), vertex_count(snd.vertex_count)
+    : state_(std::move(snd.state_)), win_(snd.win_), resources_(snd.resources_), set_(snd.set_),
+      vertex_count_(snd.vertex_count_)
   {}
 
   template<class Receiver> struct op_state
   {
-    detail::context_handle state;
-    owned::presenter *win{};
-    handles::graphics_pipeline const *resources{};
-    VkDescriptorSet set{};
-    std::uint32_t vertex_count{};
-    Receiver receiver;
+    detail::context_handle state_;
+    owned::presenter *win_{};
+    handles::graphics_pipeline const *resources_{};
+    VkDescriptorSet set_{};
+    std::uint32_t vertex_count_{};
+    Receiver receiver_;
 
     auto start() noexcept -> void
     {
       detail::start_draw_async(
-        state,
-        win,
+        state_,
+        win_,
         [this](frame &drawn) -> result<VkFence> {
-          record_draw_pass(drawn.command_buffer,
-            win->render_pass(),
-            drawn.framebuffer,
-            drawn.extent,
-            resources->cfg,
-            bind_graphics(*resources, set),
-            vertex_count);
-          return detail::try_end_frame(*win, drawn);
+          record_draw_pass(drawn.command_buffer_,
+            win_->render_pass(),
+            drawn.framebuffer_,
+            drawn.extent_,
+            resources_->cfg_,
+            bind_graphics(*resources_, set_),
+            vertex_count_);
+          return detail::try_end_frame(*win_, drawn);
         },
-        receiver);
+        receiver_);
     }
   };
 
@@ -124,12 +125,12 @@ struct draw_bind_async_sender
     -> op_state<Receiver>
   {
     return op_state<Receiver>{
-      .state = state,
-      .win = win,
-      .resources = resources,
-      .set = set,
-      .vertex_count = vertex_count,
-      .receiver = std::move(receiver),
+      .state_ = state_,
+      .win_ = win_,
+      .resources_ = resources_,
+      .set_ = set_,
+      .vertex_count_ = vertex_count_,
+      .receiver_ = std::move(receiver),
     };
   }
 
@@ -138,12 +139,12 @@ struct draw_bind_async_sender
     -> op_state<Receiver>
   {
     return op_state<Receiver>{
-      .state = state,
-      .win = win,
-      .resources = resources,
-      .set = set,
-      .vertex_count = vertex_count,
-      .receiver = std::move(receiver),
+      .state_ = state_,
+      .win_ = win_,
+      .resources_ = resources_,
+      .set_ = set_,
+      .vertex_count_ = vertex_count_,
+      .receiver_ = std::move(receiver),
     };
   }
 };
@@ -154,49 +155,49 @@ struct draw_mesh_bind_sender
   using completion_signatures =
     stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(error), stdexec::set_stopped_t()>;
 
-  detail::context_handle state;
-  owned::presenter *win{ nullptr };
-  handles::graphics_pipeline const *resources{ nullptr };
-  VkDescriptorSet set{ VK_NULL_HANDLE };
-  mesh_draw drawn{};
+  detail::context_handle state_;
+  owned::presenter *win_{ nullptr };
+  handles::graphics_pipeline const *resources_{ nullptr };
+  VkDescriptorSet set_{ VK_NULL_HANDLE };
+  mesh_draw drawn_{};
 
-  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return scheduler_env{ .state = state }; }
+  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return scheduler_env{ .state_ = state_ }; }
 
   template<class Receiver> struct op_state
   {
-    detail::context_handle state;
-    owned::presenter *win{ nullptr };
-    handles::graphics_pipeline const *resources{ nullptr };
-    VkDescriptorSet set{ VK_NULL_HANDLE };
-    mesh_draw drawn{};
-    Receiver receiver;
+    detail::context_handle state_;
+    owned::presenter *win_{ nullptr };
+    handles::graphics_pipeline const *resources_{ nullptr };
+    VkDescriptorSet set_{ VK_NULL_HANDLE };
+    mesh_draw drawn_{};
+    Receiver receiver_;
 
     auto start() noexcept -> void
     {
-      detail::start_draw_sync(state, receiver, [this]() -> void {
-        auto frame_result = detail::try_begin_frame(*win);
+      detail::start_draw_sync(state_, receiver_, [this]() -> void {
+        auto frame_result = detail::try_begin_frame(*win_);
         if (!frame_result) {
-          stdexec::set_error(std::move(receiver), std::move(frame_result.error()));
+          stdexec::set_error(std::move(receiver_), std::move(frame_result.error()));
           return;
         }
         if (!frame_result->has_value()) {
-          stdexec::set_value(std::move(receiver));
+          stdexec::set_value(std::move(receiver_));
           return;
         }
 
         frame const &drawn_frame = **frame_result;
-        record_draw_pass(drawn_frame.command_buffer,
-          win->render_pass(),
-          drawn_frame.framebuffer,
-          drawn_frame.extent,
-          resources->cfg,
-          bind_graphics(*resources, set),
-          drawn);
-        if (auto fence_result = detail::try_end_frame(*win, drawn_frame); !fence_result) {
-          stdexec::set_error(std::move(receiver), std::move(fence_result.error()));
+        record_draw_pass(drawn_frame.command_buffer_,
+          win_->render_pass(),
+          drawn_frame.framebuffer_,
+          drawn_frame.extent_,
+          resources_->cfg_,
+          bind_graphics(*resources_, set_),
+          drawn_);
+        if (auto fence_result = detail::try_end_frame(*win_, drawn_frame); !fence_result) {
+          stdexec::set_error(std::move(receiver_), std::move(fence_result.error()));
           return;
         }
-        stdexec::set_value(std::move(receiver));
+        stdexec::set_value(std::move(receiver_));
       });
     }
   };
@@ -206,12 +207,12 @@ struct draw_mesh_bind_sender
     -> op_state<Receiver>
   {
     return op_state<Receiver>{
-      .state = state,
-      .win = win,
-      .resources = resources,
-      .set = set,
-      .drawn = drawn,
-      .receiver = std::move(receiver),
+      .state_ = state_,
+      .win_ = win_,
+      .resources_ = resources_,
+      .set_ = set_,
+      .drawn_ = drawn_,
+      .receiver_ = std::move(receiver),
     };
   }
 };
@@ -222,43 +223,43 @@ struct draw_mesh_bind_async_sender
   using completion_signatures =
     stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(error), stdexec::set_stopped_t()>;
 
-  detail::context_handle state;
-  owned::presenter *win{ nullptr };
-  handles::graphics_pipeline const *resources{ nullptr };
-  VkDescriptorSet set{ VK_NULL_HANDLE };
-  mesh_draw drawn{};
+  detail::context_handle state_;
+  owned::presenter *win_{ nullptr };
+  handles::graphics_pipeline const *resources_{ nullptr };
+  VkDescriptorSet set_{ VK_NULL_HANDLE };
+  mesh_draw drawn_{};
 
-  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return scheduler_env{ .state = state }; }
+  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return scheduler_env{ .state_ = state_ }; }
 
   explicit draw_mesh_bind_async_sender(draw_mesh_bind_sender snd)
-    : state(std::move(snd.state)), win(snd.win), resources(snd.resources), set(snd.set), drawn(snd.drawn)
+    : state_(std::move(snd.state_)), win_(snd.win_), resources_(snd.resources_), set_(snd.set_), drawn_(snd.drawn_)
   {}
 
   template<class Receiver> struct op_state
   {
-    detail::context_handle state;
-    owned::presenter *win{};
-    handles::graphics_pipeline const *resources{};
-    VkDescriptorSet set{};
-    mesh_draw drawn{};
-    Receiver receiver;
+    detail::context_handle state_;
+    owned::presenter *win_{};
+    handles::graphics_pipeline const *resources_{};
+    VkDescriptorSet set_{};
+    mesh_draw drawn_{};
+    Receiver receiver_;
 
     auto start() noexcept -> void
     {
       detail::start_draw_async(
-        state,
-        win,
+        state_,
+        win_,
         [this](frame &drawn_frame) -> result<VkFence> {
-          record_draw_pass(drawn_frame.command_buffer,
-            win->render_pass(),
-            drawn_frame.framebuffer,
-            drawn_frame.extent,
-            resources->cfg,
-            bind_graphics(*resources, set),
-            drawn);
-          return detail::try_end_frame(*win, drawn_frame);
+          record_draw_pass(drawn_frame.command_buffer_,
+            win_->render_pass(),
+            drawn_frame.framebuffer_,
+            drawn_frame.extent_,
+            resources_->cfg_,
+            bind_graphics(*resources_, set_),
+            drawn_);
+          return detail::try_end_frame(*win_, drawn_frame);
         },
-        receiver);
+        receiver_);
     }
   };
 
@@ -267,12 +268,12 @@ struct draw_mesh_bind_async_sender
     -> op_state<Receiver>
   {
     return op_state<Receiver>{
-      .state = state,
-      .win = win,
-      .resources = resources,
-      .set = set,
-      .drawn = drawn,
-      .receiver = std::move(receiver),
+      .state_ = state_,
+      .win_ = win_,
+      .resources_ = resources_,
+      .set_ = set_,
+      .drawn_ = drawn_,
+      .receiver_ = std::move(receiver),
     };
   }
 
@@ -281,12 +282,12 @@ struct draw_mesh_bind_async_sender
     -> op_state<Receiver>
   {
     return op_state<Receiver>{
-      .state = state,
-      .win = win,
-      .resources = resources,
-      .set = set,
-      .drawn = drawn,
-      .receiver = std::move(receiver),
+      .state_ = state_,
+      .win_ = win_,
+      .resources_ = resources_,
+      .set_ = set_,
+      .drawn_ = drawn_,
+      .receiver_ = std::move(receiver),
     };
   }
 };
@@ -294,22 +295,22 @@ struct draw_mesh_bind_async_sender
 inline auto operator|(schedule_sender snd, draw_bind_closure closure) -> draw_bind_sender
 {
   return draw_bind_sender{
-    .state = std::move(snd.state),
-    .win = closure.win,
-    .resources = closure.resources,
-    .set = closure.set,
-    .vertex_count = closure.vertex_count,
+    .state_ = std::move(snd.state_),
+    .win_ = closure.win_,
+    .resources_ = closure.resources_,
+    .set_ = closure.set_,
+    .vertex_count_ = closure.vertex_count_,
   };
 }
 
 inline auto operator|(schedule_sender snd, draw_mesh_bind_closure closure) -> draw_mesh_bind_sender
 {
   return draw_mesh_bind_sender{
-    .state = std::move(snd.state),
-    .win = closure.win,
-    .resources = closure.resources,
-    .set = closure.set,
-    .drawn = closure.drawn,
+    .state_ = std::move(snd.state_),
+    .win_ = closure.win_,
+    .resources_ = closure.resources_,
+    .set_ = closure.set_,
+    .drawn_ = closure.drawn_,
   };
 }
 

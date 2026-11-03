@@ -45,19 +45,19 @@ enum class errc {
 /**
  * Rich error value completed through senders and returned from `result` APIs.
  *
- * Prefer `message()` for display: it returns `detail` when set, otherwise the
- * category message for `code`.
+ * Prefer `message()` for display: it returns `detail_` when set, otherwise the
+ * category message for `code_`.
  */
 struct error
 {
-  std::error_code code;
-  std::string detail;
+  std::error_code code_;
+  std::string detail_;
 
-  //! Returns `detail` if non-empty; otherwise `code.message()`.
+  //! Returns `detail_` if non-empty; otherwise `code_.message()`.
   [[nodiscard]] auto message() const -> std::string
   {
-    if (!detail.empty()) { return detail; }
-    return code.message();
+    if (!detail_.empty()) { return detail_; }
+    return code_.message();
   }
 };
 
@@ -66,7 +66,7 @@ static_assert(std::is_nothrow_move_assignable_v<error>);
 
 //! Returns the non-throwing error used when a sender catches an exception.
 [[nodiscard]] inline auto unexpected_exception_error() noexcept -> error
-{ return error{ .code = make_error_code(errc::unexpected_exception), .detail = {} }; }
+{ return error{ .code_ = make_error_code(errc::unexpected_exception), .detail_ = {} }; }
 
 /**
  * Constructs an `error` with a vkexec `errc` and optional detail string.
@@ -76,7 +76,7 @@ static_assert(std::is_nothrow_move_assignable_v<error>);
  */
 [[nodiscard]] auto make_error(errc code, std::string detail = {}) -> error;
 
-//! Formats `err` for logging (typically `code` plus detail).
+//! Formats `err` for logging (typically `code_` plus detail).
 [[nodiscard]] auto to_string(error const &err) -> std::string;
 
 }// namespace vkexec

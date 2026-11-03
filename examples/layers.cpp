@@ -12,15 +12,15 @@
 #include "vkexec/context.hpp"
 
 namespace {
-constexpr std::uint32_t k_window_width = 800;
-constexpr std::uint32_t k_window_height = 600;
-constexpr std::uint32_t k_fullscreen_vertices = 3;
-constexpr std::uint32_t k_foreground_vertices = 3;
-constexpr float k_clear_r = 0.05F;
-constexpr float k_clear_g = 0.05F;
-constexpr float k_clear_b = 0.08F;
+constexpr std::uint32_t window_width = 800;
+constexpr std::uint32_t window_height = 600;
+constexpr std::uint32_t fullscreen_vertices = 3;
+constexpr std::uint32_t foreground_vertices = 3;
+constexpr float clear_r = 0.05F;
+constexpr float clear_g = 0.05F;
+constexpr float clear_b = 0.08F;
 
-constexpr std::string_view k_background_vert = R"(
+constexpr std::string_view background_vert = R"(
 #version 450
 layout(location = 0) out vec3 vColor;
 void main() {
@@ -31,7 +31,7 @@ void main() {
 }
 )";
 
-constexpr std::string_view k_gradient_frag = R"(
+constexpr std::string_view gradient_frag = R"(
 #version 450
 layout(location = 0) in vec3 vColor;
 layout(location = 0) out vec4 outColor;
@@ -40,7 +40,7 @@ void main() {
 }
 )";
 
-constexpr std::string_view k_foreground_vert = R"(
+constexpr std::string_view foreground_vert = R"(
 #version 450
 layout(location = 0) out vec3 vColor;
 void main() {
@@ -51,7 +51,7 @@ void main() {
 }
 )";
 
-constexpr std::string_view k_tinted_frag = R"(
+constexpr std::string_view tinted_frag = R"(
 #version 450
 layout(location = 0) in vec3 vColor;
 layout(location = 0) out vec4 outColor;
@@ -65,21 +65,21 @@ void main() {
 static auto run() -> int
 {
   auto win = vkexec::examples::glfw_presenter::create(
-    { .width = k_window_width, .height = k_window_height, .title = "vkexec layers", .validation_layers = true });
+    { .width_ = window_width, .height_ = window_height, .title_ = "vkexec layers", .validation_layers_ = true });
 
   vkexec::graphics_pipeline_config background_cfg{};
-  background_cfg.clear_r = k_clear_r;
-  background_cfg.clear_g = k_clear_g;
-  background_cfg.clear_b = k_clear_b;
+  background_cfg.clear_r_ = clear_r;
+  background_cfg.clear_g_ = clear_g;
+  background_cfg.clear_b_ = clear_b;
 
   auto background = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(
-    win.ctx(), win.render_pass(), background_cfg, k_background_vert, k_gradient_frag));
+    win.ctx(), win.render_pass(), background_cfg, background_vert, gradient_frag));
 
   vkexec::graphics_pipeline_config foreground_cfg{};
-  foreground_cfg.alpha_blend = true;
+  foreground_cfg.alpha_blend_ = true;
 
   auto foreground = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(
-    win.ctx(), win.render_pass(), foreground_cfg, k_foreground_vert, k_tinted_frag));
+    win.ctx(), win.render_pass(), foreground_cfg, foreground_vert, tinted_frag));
 
   std::cout << "vkexec layers (two graphics pipelines) - close the window to exit\n";
 
@@ -88,8 +88,8 @@ static auto run() -> int
     vkexec::examples::sync_wait_graph(stdexec::schedule(win.ctx().get_scheduler())
                                       | vkexec::draw_layers(win.target(),
                                         {
-                                          { .pipeline = &background, .vertex_count = k_fullscreen_vertices },
-                                          { .pipeline = &foreground, .vertex_count = k_foreground_vertices },
+                                          { .pipeline_ = &background, .vertex_count_ = fullscreen_vertices },
+                                          { .pipeline_ = &foreground, .vertex_count_ = foreground_vertices },
                                         }));
   }
 

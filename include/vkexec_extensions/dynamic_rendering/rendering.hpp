@@ -17,21 +17,21 @@ namespace vkexec {
 //! Color attachment description for `rendering_info`.
 struct color_attachment
 {
-  VkImageView view{ VK_NULL_HANDLE };
-  VkImageLayout layout{ VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
-  VkAttachmentLoadOp load_op{ VK_ATTACHMENT_LOAD_OP_CLEAR };
-  VkAttachmentStoreOp store_op{ VK_ATTACHMENT_STORE_OP_STORE };
-  VkClearValue clear{};
+  VkImageView view_{ VK_NULL_HANDLE };
+  VkImageLayout layout_{ VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+  VkAttachmentLoadOp load_op_{ VK_ATTACHMENT_LOAD_OP_CLEAR };
+  VkAttachmentStoreOp store_op_{ VK_ATTACHMENT_STORE_OP_STORE };
+  VkClearValue clear_{};
 };
 
 //! Optional depth attachment description for `rendering_info`.
 struct depth_attachment
 {
-  VkImageView view{ VK_NULL_HANDLE };
-  VkImageLayout layout{ VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL };
-  VkAttachmentLoadOp load_op{ VK_ATTACHMENT_LOAD_OP_CLEAR };
-  VkAttachmentStoreOp store_op{ VK_ATTACHMENT_STORE_OP_DONT_CARE };
-  VkClearValue clear{};
+  VkImageView view_{ VK_NULL_HANDLE };
+  VkImageLayout layout_{ VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL };
+  VkAttachmentLoadOp load_op_{ VK_ATTACHMENT_LOAD_OP_CLEAR };
+  VkAttachmentStoreOp store_op_{ VK_ATTACHMENT_STORE_OP_DONT_CARE };
+  VkClearValue clear_{};
 };
 
 /**
@@ -43,12 +43,12 @@ struct depth_attachment
  */
 struct rendering_info
 {
-  VkRenderingFlags flags{ 0 };
-  VkExtent2D extent{};
-  VkOffset2D offset{};
-  std::span<color_attachment const> color;
-  depth_attachment const *depth{ nullptr };
-  std::uint32_t layer_count{ 1 };
+  VkRenderingFlags flags_{ 0 };
+  VkExtent2D extent_{};
+  VkOffset2D offset_{};
+  std::span<color_attachment const> color_;
+  depth_attachment const *depth_{ nullptr };
+  std::uint32_t layer_count_{ 1 };
 };
 
 /**

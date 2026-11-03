@@ -15,8 +15,8 @@
 
 namespace {
 
-constexpr VkDeviceSize k_bytes = 256;
-constexpr std::byte k_marker{ static_cast<unsigned char>(0xAB) };
+constexpr VkDeviceSize bytes = 256;
+constexpr std::byte marker{ static_cast<unsigned char>(0xAB) };
 
 }// namespace
 
@@ -25,15 +25,15 @@ TEST_CASE("gpu_buffer host_visible is mapped", "[vkexec][gpu_buffer][gpu]")
   auto ctx = vkexec::test::require_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
   auto buffer = vkexec::test::sync_wait_value(
-    vkexec::vma::factory::make_gpu_buffer(allocator, k_bytes, vkexec::vma::buffer_memory::host_visible));
+    vkexec::vma::factory::make_gpu_buffer(allocator, bytes, vkexec::vma::buffer_memory::host_visible));
   REQUIRE(buffer.handle() != VK_NULL_HANDLE);
-  REQUIRE(buffer.size() == k_bytes);
+  REQUIRE(buffer.size() == bytes);
   auto const mapped = buffer.mapped();
-  REQUIRE(mapped.size() == static_cast<std::size_t>(k_bytes));
+  REQUIRE(mapped.size() == static_cast<std::size_t>(bytes));
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-  mapped[0] = k_marker;
+  mapped[0] = marker;
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-  REQUIRE(mapped[0] == k_marker);
+  REQUIRE(mapped[0] == marker);
 }
 
 TEST_CASE("gpu_buffer device_local allocates without host mapping", "[vkexec][gpu_buffer][gpu]")
@@ -41,9 +41,9 @@ TEST_CASE("gpu_buffer device_local allocates without host mapping", "[vkexec][gp
   auto ctx = vkexec::test::require_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
   auto buffer = vkexec::test::sync_wait_value(
-    vkexec::vma::factory::make_gpu_buffer(allocator, k_bytes, vkexec::vma::buffer_memory::device_local));
+    vkexec::vma::factory::make_gpu_buffer(allocator, bytes, vkexec::vma::buffer_memory::device_local));
   REQUIRE(buffer.handle() != VK_NULL_HANDLE);
-  REQUIRE(buffer.size() == k_bytes);
+  REQUIRE(buffer.size() == bytes);
   REQUIRE(buffer.mapped().empty());
 }
 
@@ -52,9 +52,9 @@ TEST_CASE("gpu_buffer staging is host-mapped", "[vkexec][gpu_buffer][gpu]")
   auto ctx = vkexec::test::require_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
   auto buffer = vkexec::test::sync_wait_value(
-    vkexec::vma::factory::make_gpu_buffer(allocator, k_bytes, vkexec::vma::buffer_memory::staging));
+    vkexec::vma::factory::make_gpu_buffer(allocator, bytes, vkexec::vma::buffer_memory::staging));
   REQUIRE(buffer.handle() != VK_NULL_HANDLE);
-  REQUIRE(buffer.mapped().size() == static_cast<std::size_t>(k_bytes));
+  REQUIRE(buffer.mapped().size() == static_cast<std::size_t>(bytes));
 }
 
 TEST_CASE("upload_to_device copies staging bytes into device-local buffer", "[vkexec][gpu_buffer][gpu]")
@@ -62,12 +62,12 @@ TEST_CASE("upload_to_device copies staging bytes into device-local buffer", "[vk
   auto ctx = vkexec::test::require_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
   auto staging = vkexec::test::sync_wait_value(
-    vkexec::vma::factory::make_gpu_buffer(allocator, k_bytes, vkexec::vma::buffer_memory::staging));
+    vkexec::vma::factory::make_gpu_buffer(allocator, bytes, vkexec::vma::buffer_memory::staging));
   auto device = vkexec::test::sync_wait_value(
-    vkexec::vma::factory::make_gpu_buffer(allocator, k_bytes, vkexec::vma::buffer_memory::device_local));
+    vkexec::vma::factory::make_gpu_buffer(allocator, bytes, vkexec::vma::buffer_memory::device_local));
 
-  std::array<std::byte, k_bytes> payload{};
-  payload.fill(k_marker);
+  std::array<std::byte, bytes> payload{};
+  payload.fill(marker);
   REQUIRE(vkexec::vma::upload_to_device(*ctx, staging, device, payload));
 }
 

@@ -57,7 +57,7 @@ namespace detail {
  */
 struct scheduler_env
 {
-  detail::context_handle state;
+  detail::context_handle state_;
 
   [[nodiscard]] auto query(stdexec::get_completion_scheduler_t<stdexec::set_value_t> /*tag*/) const noexcept
     -> scheduler;
@@ -88,47 +88,48 @@ struct schedule_sender
   using completion_signatures =
     stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(error), stdexec::set_stopped_t()>;
 
-  detail::context_handle state;
+  detail::context_handle state_;
 
-  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return scheduler_env{ .state = state }; }
+  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return scheduler_env{ .state_ = state_ }; }
 
   template<class Receiver> struct op_state
   {
-    detail::context_handle state;
-    Receiver receiver;
+    detail::context_handle state_;
+    Receiver receiver_;
 
     auto start() noexcept -> void
     {
-      if (detail::receiver_stop_requested(receiver)) {
-        stdexec::set_stopped(std::move(receiver));
+      if (detail::receiver_stop_requested(receiver_)) {
+        stdexec::set_stopped(std::move(receiver_));
         return;
       }
 
-      if (!state) {
-        stdexec::set_error(std::move(receiver), error{ .code = make_error_code(errc::invalid_argument), .detail = {} });
+      if (!state_) {
+        stdexec::set_error(
+          std::move(receiver_), error{ .code_ = make_error_code(errc::invalid_argument), .detail_ = {} });
         return;
       }
 
 #if VKEXEC_HAS_EXCEPTIONS
       std::optional<status> enqueued;
       try {
-        enqueued.emplace(detail::enqueue_host(state, [this]() noexcept -> void {
-          if (detail::receiver_stop_requested(receiver)) {
-            stdexec::set_stopped(std::move(receiver));
+        enqueued.emplace(detail::enqueue_host(state_, [this]() noexcept -> void {
+          if (detail::receiver_stop_requested(receiver_)) {
+            stdexec::set_stopped(std::move(receiver_));
           } else {
-            stdexec::set_value(std::move(receiver));
+            stdexec::set_value(std::move(receiver_));
           }
         }));
       } catch (...) {
-        stdexec::set_error(std::move(receiver), unexpected_exception_error());
+        stdexec::set_error(std::move(receiver_), unexpected_exception_error());
         return;
       }
 #else
-      auto enqueued = detail::enqueue_host(state, [this]() noexcept -> void {
-        if (detail::receiver_stop_requested(receiver)) {
-          stdexec::set_stopped(std::move(receiver));
+      auto enqueued = detail::enqueue_host(state_, [this]() noexcept -> void {
+        if (detail::receiver_stop_requested(receiver_)) {
+          stdexec::set_stopped(std::move(receiver_));
         } else {
-          stdexec::set_value(std::move(receiver));
+          stdexec::set_value(std::move(receiver_));
         }
       });
 #endif
@@ -138,7 +139,7 @@ struct schedule_sender
 #else
       auto &enqueue_status = enqueued;
 #endif
-      if (!enqueue_status) { stdexec::set_error(std::move(receiver), std::move(enqueue_status.error())); }
+      if (!enqueue_status) { stdexec::set_error(std::move(receiver_), std::move(enqueue_status.error())); }
     }
   };
 
@@ -146,13 +147,13 @@ struct schedule_sender
   // cppcheck-suppress functionStatic
   [[nodiscard]] auto connect(Receiver receiver) & noexcept(std::is_nothrow_move_constructible_v<Receiver>)
     -> op_state<Receiver>
-  { return op_state<Receiver>{ state, std::move(receiver) }; }
+  { return op_state<Receiver>{ state_, std::move(receiver) }; }
 
   template<class Receiver>
   // cppcheck-suppress functionStatic
   [[nodiscard]] auto connect(Receiver receiver) && noexcept(std::is_nothrow_move_constructible_v<Receiver>)
     -> op_state<Receiver>
-  { return op_state<Receiver>{ std::move(state), std::move(receiver) }; }
+  { return op_state<Receiver>{ std::move(state_), std::move(receiver) }; }
 };
 
 /**
@@ -172,7 +173,7 @@ public:
   {}
 
   //! Returns a sender that completes on this scheduler's host agent.
-  [[nodiscard]] auto schedule() const noexcept -> schedule_sender { return schedule_sender{ .state = state_ }; }
+  [[nodiscard]] auto schedule() const noexcept -> schedule_sender { return schedule_sender{ .state_ = state_ }; }
 
   // cppcheck-suppress functionStatic
   // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
@@ -204,7 +205,7 @@ namespace detail {
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 inline auto scheduler_env::query(stdexec::get_completion_scheduler_t<stdexec::set_value_t> /*tag*/) const noexcept
   -> scheduler
-{ return detail::scheduler_access::make(state); }
+{ return detail::scheduler_access::make(state_); }
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 inline auto context::get_scheduler() noexcept -> scheduler { return detail::scheduler_access::make(impl_); }
