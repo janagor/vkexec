@@ -31,7 +31,6 @@
 #include <vkexec_graphics/draw_layers.hpp>
 #include <vkexec_graphics/graphics.hpp>
 #include <vkexec_graphics/presenter.hpp>
-#include <vkexec_graphics/submit.hpp>
 #include <vkexec_graphics/triangle_shaders.hpp>
 
 #include <vulkan/vulkan_core.h>
@@ -318,7 +317,7 @@ auto present_frames(vkexec::owned::presenter &win, vkexec::owned::graphics_pipel
 {
   for (std::uint32_t frame = 0; frame < present_frame_count; ++frame) {
     vkexec::examples::sync_wait_graph(
-      stdexec::schedule(win.ctx().get_scheduler()) | vkexec::draw(win, pipeline, triangle_vertices) | vkexec::submit);
+      stdexec::schedule(win.ctx().get_scheduler()) | vkexec::draw(win, pipeline, triangle_vertices));
   }
 }
 

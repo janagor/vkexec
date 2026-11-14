@@ -5,6 +5,12 @@ add_library(
   swapchain.cpp
   graphics.cpp)
 
+if(PROJECT_IS_TOP_LEVEL
+   AND BUILD_TESTING
+   AND vkexec_ENABLE_FAULT_TESTING)
+  target_compile_definitions(vkexec_graphics PRIVATE VKEXEC_TEST_VULKAN_DISPATCH=1)
+endif()
+
 add_library(vkexec::vkexec_graphics ALIAS vkexec_graphics)
 set_target_properties(vkexec_graphics PROPERTIES EXPORT_NAME vkexec_graphics)
 

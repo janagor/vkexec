@@ -17,7 +17,6 @@
 #include <vkexec_graphics/graphics_pipeline_resources.hpp>
 #include <vkexec_graphics/present.hpp>
 #include <vkexec_graphics/presenter.hpp>
-#include <vkexec_graphics/submit.hpp>
 #include <vkexec_graphics/triangle_shaders.hpp>
 #include <vkexec_vma/graphics.hpp>
 
@@ -68,16 +67,13 @@ struct headless_fixture
 
   headless_fixture() : win_(make_headless_presenter()), pipeline_(make_triangle_pipeline(win_)) {}
 
-  [[nodiscard]] auto draw_submit_sender() -> auto
-  {
-    return stdexec::schedule(win_.ctx().get_scheduler()) | vkexec::draw(win_, pipeline_, triangle_vertices)
-           | vkexec::submit;
-  }
+  [[nodiscard]] auto draw_sender() -> auto
+  { return stdexec::schedule(win_.ctx().get_scheduler()) | vkexec::draw(win_, pipeline_, triangle_vertices); }
 };
 
 }// namespace
 
-TEST_CASE("draw | submit completes with set_stopped when stop is already requested", "[vkexec][draw][gpu]")
+TEST_CASE("draw completes with set_stopped when stop is already requested", "[vkexec][draw][gpu]")
 {
   // NOLINTNEXTLINE(misc-const-correctness) — draw() needs a mutable presenter reference
   headless_fixture fixture;
@@ -85,12 +81,12 @@ TEST_CASE("draw | submit completes with set_stopped when stop is already request
   source.request_stop();
 
   auto env_sender =
-    stdexec::write_env(fixture.draw_submit_sender(), stdexec::prop{ stdexec::get_stop_token, source.get_token() });
+    stdexec::write_env(fixture.draw_sender(), stdexec::prop{ stdexec::get_stop_token, source.get_token() });
   auto const waited = vkexec::test::sync_wait_sender(std::move(env_sender));
   REQUIRE(vkexec::test::sync_wait_stopped(waited));
 }
 
-TEST_CASE("blocking draw observes pre-requested stop", "[vkexec][draw][gpu]")
+TEST_CASE("draw observes pre-requested stop", "[vkexec][draw][gpu]")
 {
   headless_fixture fixture;
   stdexec::inplace_stop_source source;
@@ -108,14 +104,14 @@ TEST_CASE("blocking draw observes pre-requested stop", "[vkexec][draw][gpu]")
   REQUIRE(vkexec::test::sync_wait_completed(retried));
 }
 
-TEST_CASE("draw | submit reclaims frame slot when stop races with GPU completion", "[vkexec][draw][gpu]")
+TEST_CASE("draw reclaims frame slot when stop races with GPU completion", "[vkexec][draw][gpu]")
 {
   // NOLINTNEXTLINE(misc-const-correctness) — draw() needs a mutable presenter reference
   headless_fixture fixture;
   stdexec::inplace_stop_source source;
 
   auto env_sender =
-    stdexec::write_env(fixture.draw_submit_sender(), stdexec::prop{ stdexec::get_stop_token, source.get_token() });
+    stdexec::write_env(fixture.draw_sender(), stdexec::prop{ stdexec::get_stop_token, source.get_token() });
 
   // Concurrent stop: ensure the presenter can still acquire frames after a raced cancel.
   std::thread stopper{ [&source]() -> void { source.request_stop(); } };
@@ -124,17 +120,17 @@ TEST_CASE("draw | submit reclaims frame slot when stop races with GPU completion
   stopper.join();
 
   for (int frame = 0; frame < post_stop_frames; ++frame) {
-    auto const retry = vkexec::test::sync_wait_sender(fixture.draw_submit_sender());
+    auto const retry = vkexec::test::sync_wait_sender(fixture.draw_sender());
     REQUIRE(vkexec::test::sync_wait_completed(retry));
   }
 }
 
-TEST_CASE("draw | submit presents multiple headless frames without leaking frame slots", "[vkexec][draw][gpu]")
+TEST_CASE("draw presents multiple headless frames without leaking frame slots", "[vkexec][draw][gpu]")
 {
   headless_fixture fixture;
 
   for (int frame = 0; frame < frame_slots + post_stop_frames; ++frame) {
-    auto const waited = vkexec::test::sync_wait_sender(fixture.draw_submit_sender());
+    auto const waited = vkexec::test::sync_wait_sender(fixture.draw_sender());
     REQUIRE(vkexec::test::sync_wait_completed(waited));
   }
 
@@ -172,9 +168,8 @@ TEST_CASE("borrowable graphics resources draw without owning pipeline", "[vkexec
   REQUIRE(resources_result.has_value());
   auto resources = vkexec::expected_take(resources_result);
 
-  auto const waited =
-    vkexec::test::sync_wait_sender(stdexec::schedule(win.ctx().get_scheduler())
-                                   | vkexec::draw(win, resources, VK_NULL_HANDLE, triangle_vertices) | vkexec::submit);
+  auto const waited = vkexec::test::sync_wait_sender(
+    stdexec::schedule(win.ctx().get_scheduler()) | vkexec::draw(win, resources, VK_NULL_HANDLE, triangle_vertices));
   REQUIRE(vkexec::test::sync_wait_completed(waited));
 
   win.wait_idle();

@@ -1,3 +1,4 @@
+#include "vkexec/detail/test_vulkan_dispatch.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -44,6 +45,11 @@ auto owned::presenter::recreate_swapchain(std::uint32_t width, std::uint32_t hei
     return fail(idle, "vkDeviceWaitIdle failed before swapchain recreation");
   }
 
+  if (draw_sync_invalidated_) {
+    VKEXEC_TRY(replace_abandoned_frame_sync());
+    draw_sync_invalidated_ = false;
+  }
+
   for (VkFramebuffer framebuffer : framebuffers_) {
     if (framebuffer != VK_NULL_HANDLE) { vkDestroyFramebuffer(ctx_->device(), framebuffer, nullptr); }
   }
@@ -69,6 +75,24 @@ auto owned::presenter::acquire_frame() -> result<std::optional<acquired_frame>>
   if (VkResult const wait_result = vkWaitForFences(ctx_->device(), 1, &sync.in_flight_, VK_TRUE, UINT64_MAX);
     wait_result != VK_SUCCESS) {
     return fail(wait_result, "vkWaitForFences failed");
+  }
+
+  if (auto previous = sync.draw_completion_.lock(); previous && !previous->released_.load(std::memory_order_acquire)) {
+    // GPU retirement does not mean the completion worker has observed it yet.
+    // Keep that generation signaled and alive for its registration. This slot
+    // gets a fresh fence, with no wait for worker progress or terminal callbacks.
+    VkFenceCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    info.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+    VkFence replacement{ VK_NULL_HANDLE };
+    if (VkResult const created = vkCreateFence(ctx_->device(), &info, nullptr, &replacement); created != VK_SUCCESS) {
+      return fail(created, "vkCreateFence failed before frame-slot reuse");
+    }
+    // The slot fence just retired, so all image references to it are satisfied.
+    std::ranges::replace(images_in_flight_, sync.in_flight_, VkFence{ VK_NULL_HANDLE });
+    previous->owns_fence_ = true;
+    sync.in_flight_ = replacement;
+    sync.draw_completion_.reset();
   }
 
   auto acquired = active_swapchain.acquire_next_image(sync.image_available_);
@@ -151,7 +175,8 @@ auto owned::presenter::finish_frame_recording(frame const &drawn) -> status
 {
   VKEXEC_TRY(validate_current_frame(drawn));
   if (!recording_open_) { return fail(errc::invalid_argument, "frame command buffer is not recording"); }
-  if (VkResult const result = vkEndCommandBuffer(drawn.command_buffer_); result != VK_SUCCESS) {
+  if (VkResult const result = detail::dispatch_end_command_buffer(ctx_->device(), drawn.command_buffer_);
+    result != VK_SUCCESS) {
     return fail(result, "vkEndCommandBuffer failed");
   }
   recording_open_ = false;
@@ -230,6 +255,33 @@ auto owned::presenter::present_submitted(acquired_frame const &drawn, present_op
   return submitted;
 }
 
+auto owned::presenter::track_draw_completion(
+  std::shared_ptr<detail::draw_fence_registration> const &registration) noexcept -> void
+{
+  // Only draw_backend calls this, immediately after a successful begin_frame.
+  auto &sync = frames_[frame_index_];
+  registration->fence_ = sync.in_flight_;
+  sync.draw_completion_ = registration;
+}
+
+auto owned::presenter::prepare_draw_abort(frame const &drawn) -> status
+{
+  VKEXEC_TRY(validate_current_frame(drawn));
+  // The failed draw was never submitted, so resetting an open/invalid recording
+  // is safe. Reuse its acquired image and semaphores in a valid clear submission.
+  return record_abandoned_frame();
+}
+
+auto owned::presenter::invalidate_draw_frame(frame const &drawn) noexcept -> void
+{
+  if (!frame_open_ || drawn.image_index_ != current_image_index_) { return; }
+  frame_open_ = false;
+  recording_open_ = false;
+  acquired_wait_consumed_ = false;
+  resize_required_ = true;
+  draw_sync_invalidated_ = true;
+}
+
 auto owned::presenter::abandon_frame(acquired_frame const &drawn, presentation_abort_state state) -> status
 {
   VKEXEC_TRY(validate_current_frame(drawn));
@@ -265,17 +317,19 @@ auto owned::presenter::abandon_frame(acquired_frame const &drawn, presentation_a
   return {};
 }
 
-auto owned::presenter::consume_acquired_image_wait() -> status
+auto owned::presenter::record_abandoned_frame() -> status
 {
   VkCommandBuffer cmd = command_buffers_.at(frame_index_);
   if (VkResult const reset = vkResetCommandBuffer(cmd, 0); reset != VK_SUCCESS) {
     return fail(reset, "vkResetCommandBuffer failed while abandoning frame");
   }
+  recording_open_ = false;
   VkCommandBufferBeginInfo begin_info{};
   begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
   if (VkResult const begun = vkBeginCommandBuffer(cmd, &begin_info); begun != VK_SUCCESS) {
     return fail(begun, "vkBeginCommandBuffer failed while abandoning frame");
   }
+  recording_open_ = true;
   std::array<VkClearValue, framebuffer_attachment_count> const clears{
     VkClearValue{ .color = VkClearColorValue{ .float32 = { 0.0F, 0.0F, 0.0F, 1.0F } } },
     VkClearValue{ .depthStencil = VkClearDepthStencilValue{ .depth = 1.0F, .stencil = 0 } },
@@ -289,9 +343,17 @@ auto owned::presenter::consume_acquired_image_wait() -> status
   render_begin.pClearValues = clears.data();
   vkCmdBeginRenderPass(cmd, &render_begin, VK_SUBPASS_CONTENTS_INLINE);
   vkCmdEndRenderPass(cmd);
-  if (VkResult const ended = vkEndCommandBuffer(cmd); ended != VK_SUCCESS) {
+  if (VkResult const ended = detail::dispatch_end_command_buffer(ctx_->device(), cmd); ended != VK_SUCCESS) {
     return fail(ended, "vkEndCommandBuffer failed while abandoning frame");
   }
+  recording_open_ = false;
+  return {};
+}
+
+auto owned::presenter::consume_acquired_image_wait() -> status
+{
+  VKEXEC_TRY(record_abandoned_frame());
+  VkCommandBuffer cmd = command_buffers_.at(frame_index_);
   VkFenceCreateInfo consume_info{};
   consume_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
   VkFence consumed{ VK_NULL_HANDLE };
@@ -350,6 +412,7 @@ auto owned::presenter::replace_abandoned_frame_sync() -> status
   vkDestroyFence(ctx_->device(), sync.in_flight_, nullptr);
   sync.image_available_ = image_available;
   sync.in_flight_ = in_flight;
+  sync.draw_completion_.reset();
   render_finished_.at(current_image_index_) = render_finished;
   return {};
 }

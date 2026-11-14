@@ -88,13 +88,14 @@ owned::presenter::presenter(presenter &&other) noexcept
     images_in_flight_(std::move(other.images_in_flight_)), frame_index_(other.frame_index_),
     current_image_index_(other.current_image_index_), resize_required_(other.resize_required_),
     suspended_(other.suspended_), frame_open_(other.frame_open_), recording_open_(other.recording_open_),
-    acquired_wait_consumed_(other.acquired_wait_consumed_)
+    acquired_wait_consumed_(other.acquired_wait_consumed_), draw_sync_invalidated_(other.draw_sync_invalidated_)
 {
   other.surface_ = VK_NULL_HANDLE;
   other.render_pass_ = VK_NULL_HANDLE;
   other.frame_open_ = false;
   other.recording_open_ = false;
   other.acquired_wait_consumed_ = false;
+  other.draw_sync_invalidated_ = false;
 }
 
 auto owned::presenter::operator=(presenter &&other) noexcept -> presenter &

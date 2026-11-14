@@ -14,11 +14,10 @@
 #include <vkexec/resource_table.hpp>
 #include <vkexec/resource_use.hpp>
 #include <vkexec/scheduler.hpp>
-#include <vkexec_graphics/draw_basic.hpp>
+#include <vkexec_graphics/draw.hpp>
 #include <vkexec_graphics/draw_layers.hpp>
 #include <vkexec_graphics/graphics_pipeline_resources.hpp>
 #include <vkexec_graphics/pass.hpp>
-#include <vkexec_graphics/submit.hpp>
 #include <vkexec_graphics/swapchain.hpp>
 
 #include <vulkan/vulkan_core.h>
@@ -402,26 +401,22 @@ TEST_CASE("make_clear_values uses default clear color from config", "[vkexec][gr
 }
 // NOLINTEND(cppcoreguidelines-pro-type-union-access)
 
-TEST_CASE("draw | submit yields stop-aware async sender", "[vkexec][graphics][scheduler]")
+TEST_CASE("draw senders advertise only the completion domain", "[vkexec][graphics][scheduler]")
 {
-  vkexec::scheduler const sched{ nullptr };
-  vkexec::draw_sender const sync{
-    .state_ = {},
-    .win_ = nullptr,
-    .pipeline_ = nullptr,
-    .vertex_count_ = 0,
+  auto check = []<class Sender>() -> void {
+    using env = decltype(stdexec::get_env(std::declval<Sender const &>()));
+    STATIC_REQUIRE(std::same_as<env, vkexec::detail::domain_env>);
+    STATIC_REQUIRE_FALSE(std::invocable<decltype(stdexec::get_completion_scheduler<stdexec::set_value_t>), env>);
+    STATIC_REQUIRE(std::same_as<decltype(stdexec::get_domain(env{})), vkexec::domain>);
+    STATIC_REQUIRE(std::same_as<typename Sender::completion_signatures,
+      stdexec::
+        completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(vkexec::error), stdexec::set_stopped_t()>>);
   };
-  auto const async_sender = sync | vkexec::submit;
-
-  STATIC_REQUIRE(std::same_as<std::remove_cvref_t<decltype(async_sender)>, vkexec::draw_async_sender>);
-
-  auto const completion = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(async_sender));
-  REQUIRE(completion == sched);
-
-  using signatures = vkexec::draw_async_sender::completion_signatures;
-  STATIC_REQUIRE(std::same_as<signatures,
-    stdexec::
-      completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(vkexec::error), stdexec::set_stopped_t()>>);
+  check.template operator()<vkexec::draw_sender>();
+  check.template operator()<vkexec::draw_mesh_sender>();
+  check.template operator()<vkexec::draw_layers_sender>();
+  check.template operator()<vkexec::draw_bind_sender>();
+  check.template operator()<vkexec::draw_mesh_bind_sender>();
 }
 
 TEST_CASE("draw senders retain runtime after context destruction", "[vkexec][graphics][scheduler][gpu]")
@@ -429,12 +424,10 @@ TEST_CASE("draw senders retain runtime after context destruction", "[vkexec][gra
   auto ctx = vkexec::test::require_context();
   std::weak_ptr<vkexec::detail::context_state> const runtime = vkexec::detail::context_access::state(*ctx);
   auto sender = stdexec::schedule(ctx->get_scheduler()) | vkexec::draw_closure{};
-  auto async_sender = std::move(sender) | vkexec::submit;
   ctx.reset();
 
   REQUIRE(!runtime.expired());
-  auto const completion = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(async_sender));
-  REQUIRE(vkexec::detail::scheduler_access::state(completion).get() == runtime.lock().get());
+  REQUIRE(sender.state_.get() == runtime.lock().get());
 }
 
 TEST_CASE("graphics attachment final layout leaves other mips unchanged", "[vkexec][graphics][pass]")

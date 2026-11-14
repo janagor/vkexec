@@ -13,6 +13,7 @@
 #include <vkexec/sender.hpp>
 #include <vkexec_graphics/swapchain.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -29,6 +30,31 @@ constexpr std::uint32_t default_presenter_height = 600;
 
 //! Creates a Vulkan surface for an already-created instance.
 using surface_factory = std::function<result<VkSurfaceKHR>(VkInstance)>;
+
+namespace detail {
+  struct draw_backend;
+
+  // One registration pins one fence generation. The slot owns the fence until
+  // reuse; a delayed registration then takes ownership of the retired old fence.
+  struct draw_fence_registration
+  {
+    context_handle state_;
+    VkFence fence_{ VK_NULL_HANDLE };
+    std::atomic<bool> released_{ false };
+    // Written only by the serialized presenter owner while holding a shared_ptr.
+    // Read only on final shared destruction, after that owner's reference is gone.
+    bool owns_fence_{ false };
+
+    explicit draw_fence_registration(context_handle state) noexcept : state_(std::move(state)) {}
+    ~draw_fence_registration()
+    {
+      if (owns_fence_) {
+        auto facade = context_access::facade(state_);
+        vkDestroyFence(facade.device(), fence_, nullptr);
+      }
+    }
+  };
+}// namespace detail
 
 namespace graphics {
   //! Move-only depth attachment whose cleanup is supplied by its allocator.
@@ -288,11 +314,18 @@ namespace owned {
     [[nodiscard]] auto present_submitted(frame const &drawn, present_options options = {}) -> result<VkFence>;
     //! Presents after the graph has submitted its final swapchain-writing batch.
     [[nodiscard]] auto present_submitted(acquired_frame const &drawn, present_options options = {}) -> result<VkFence>;
+    //! Discards unsubmitted recording and records a clear frame for asynchronous abort submission.
+    [[nodiscard]] auto prepare_draw_abort(frame const &drawn) -> status;
+    //! Called only without a submission, or after its fence retires. Requires resize before reuse.
+    //! Retains affected swapchain/sync objects until the existing recreation idle boundary.
+    auto invalidate_draw_frame(frame const &drawn) noexcept -> void;
+
     //! Recovers an acquired graph frame after cancellation or failed submission.
     [[nodiscard]] auto abandon_frame(acquired_frame const &drawn,
       presentation_abort_state state = presentation_abort_state::acquired_only) -> status;
 
   private:
+    friend struct detail::draw_backend;
     friend struct detail::make_presenter_factory;
     friend struct detail::make_headless_presenter_factory;
 
@@ -300,10 +333,12 @@ namespace owned {
     {
       VkSemaphore image_available_{ VK_NULL_HANDLE };
       VkFence in_flight_{ VK_NULL_HANDLE };
+      std::weak_ptr<detail::draw_fence_registration> draw_completion_{};
     };
 
     presenter() = default;
 
+    auto track_draw_completion(std::shared_ptr<detail::draw_fence_registration> const &registration) noexcept -> void;
     auto init(config cfg) -> status;
     auto create_swapchain() -> status;
     auto create_render_pass() -> status;
@@ -318,6 +353,7 @@ namespace owned {
     auto recreate_swapchain(std::uint32_t width, std::uint32_t height) -> status;
     [[nodiscard]] auto validate_current_frame(frame const &drawn) const -> status;
     [[nodiscard]] auto validate_current_frame(acquired_frame const &drawn) const -> status;
+    [[nodiscard]] auto record_abandoned_frame() -> status;
     [[nodiscard]] auto consume_acquired_image_wait() -> status;
     [[nodiscard]] auto replace_abandoned_frame_sync() -> status;
 
@@ -346,6 +382,7 @@ namespace owned {
     bool frame_open_{ false };
     bool recording_open_{ false };
     bool acquired_wait_consumed_{ false };
+    bool draw_sync_invalidated_{ false };
   };
 
 }// namespace owned
