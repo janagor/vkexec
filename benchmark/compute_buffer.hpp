@@ -26,8 +26,7 @@ struct compute_buffer
     if (buffer_ != VK_NULL_HANDLE) { vkDestroyBuffer(device_, buffer_, nullptr); }
     if (memory_ != VK_NULL_HANDLE) { vkFreeMemory(device_, memory_, nullptr); }
   }
-  [[nodiscard]] static auto make(context &ctx, VkDeviceSize requested_size)
-    -> result<std::unique_ptr<compute_buffer>>
+  [[nodiscard]] static auto make(context &ctx, VkDeviceSize requested_size) -> result<std::unique_ptr<compute_buffer>>
   {
     constexpr auto required_memory = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     auto resource = std::make_unique<compute_buffer>();
