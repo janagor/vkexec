@@ -71,22 +71,19 @@ static auto run() -> int
     .buffer_ = data.vk_buffer(), .byte_size_ = data.size() * sizeof(float) } };
   auto bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(pipe, buffers));
 
-  auto make_phase = [&](std::size_t phase) -> auto {
-    sort_params const params{ .offset_ = static_cast<int>(phase % 2), .n_ = static_cast<int>(element_count) };
-    return vkexec::compute_pass(bound, params, static_cast<std::uint32_t>(element_count / 2));
-  };
-
-  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
-  graph_builder.reserve((2 * element_count) - 1);
-  graph_builder.append(make_phase(0));
-
-  for (std::size_t phase = 1; phase < element_count; ++phase) {
-    graph_builder.append(vkexec::barrier::compute_to_compute());
-    graph_builder.append(make_phase(phase));
-  }
-
-  auto graph = std::move(graph_builder).build();
-  vkexec::examples::sync_wait_graph(std::move(graph));
+  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([&](VkCommandBuffer cmd) -> vkexec::status {
+    for (std::size_t phase = 0; phase < element_count; ++phase) {
+      if (phase != 0) { VKEXEC_TRY(vkexec::barrier::compute_to_compute(*ctx, cmd)); }
+      sort_params const params{ .offset_ = static_cast<int>(phase % 2), .n_ = static_cast<int>(element_count) };
+      vkexec::record_pass(cmd,
+        bound.bind(),
+        &params,
+        sizeof(params),
+        bound.pipe_->groups_for(static_cast<std::uint32_t>(element_count / 2)));
+    }
+    return {};
+  });
+  vkexec::examples::sync_wait_graph(std::move(work));
 
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   for (std::size_t index = 0; index < element_count; ++index) {

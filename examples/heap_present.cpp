@@ -8,7 +8,6 @@
 #include <vkexec/pass.hpp>
 #include <vkexec/pipeline.hpp>
 #include <vkexec/queue_submit.hpp>
-#include <vkexec/resource_use.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/sync_wait.hpp>
 #include <vkexec_extensions/descriptor_heap/buffer.hpp>
@@ -300,13 +299,8 @@ auto run_heap_compute(vkexec::context &ctx) -> bool
     vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size }));
 
   heap_push const params{ .count_ = work_count };
-  auto outcome = vkexec::try_sync_wait(stdexec::schedule(ctx.get_scheduler())
-                                       | vkexec::compute_pass(vkexec::descriptor_heap,
-                                         pipe,
-                                         std::vector<vkexec::image_use>{},
-                                         std::vector<vkexec::buffer_use>{},
-                                         params,
-                                         work_count));
+  auto outcome = vkexec::try_sync_wait(
+    stdexec::schedule(ctx.get_scheduler()) | vkexec::compute_pass(vkexec::descriptor_heap, pipe, params, work_count));
   return !outcome.failed() && outcome.values_.has_value() && !outcome.stopped_;
 }
 

@@ -2,7 +2,6 @@
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/pipeline.hpp>
-#include <vkexec/resource_use.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/sync_wait.hpp>
 #include <vkexec/vulkan_requirements.hpp>
@@ -87,13 +86,8 @@ auto run() -> int
     vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size }));
 
   heap_push const params{ .count_ = work_count };
-  auto outcome = vkexec::try_sync_wait(stdexec::schedule(ctx->get_scheduler())
-                                       | vkexec::compute_pass(vkexec::descriptor_heap,
-                                         pipe,
-                                         std::vector<vkexec::image_use>{},
-                                         std::vector<vkexec::buffer_use>{},
-                                         params,
-                                         work_count));
+  auto outcome = vkexec::try_sync_wait(
+    stdexec::schedule(ctx->get_scheduler()) | vkexec::compute_pass(vkexec::descriptor_heap, pipe, params, work_count));
   if (outcome.failed() || outcome.stopped_ || !outcome.values_.has_value()) {
     vkexec::examples::fail_check("bindless compute dispatch failed");
   }
