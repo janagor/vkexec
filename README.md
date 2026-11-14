@@ -21,13 +21,15 @@ The pipeline and bindings come from the [compiled compute example](examples/comp
 
 ## Execution model
 
-- Construction describes GPU work.
+- Construction and connection are lazy with respect to Vulkan execution.
+- A typed pass sequence records in order into one command buffer on one queue and submits once.
+- Developers supply barriers, image layout transitions, and cross-submission synchronization explicitly.
 - `start()` initiates submitted work asynchronously.
 - `sync_wait()` is an explicit blocking boundary.
 
 ## What vkexec provides
 
-- stdexec scheduler, semantic sender adaptors, and typed pass graphs.
+- stdexec scheduler, semantic sender adaptors, and typed pass sequences.
 - Compute passes, resource binding, and GPU barriers.
 - Allocator-neutral resource interfaces with optional VMA-backed ownership.
 - Graphics and presentation helpers plus optional Vulkan extensions.
@@ -86,5 +88,5 @@ Compiled programs live in [`examples/`](examples/). The [examples guide](docs/ex
 
 [Apache License 2.0](LICENSE).
 
-Caller-owned command buffers can record static or dynamic graphs with
+Caller-owned command buffers can record typed sequences with
 [`vkexec::record_into()`](docs/record_into.md), retaining temporary resources until explicit completion.

@@ -21,7 +21,7 @@ algorithm(args...) -> expr_closure<Tag, Data>
   -> domain::transform_sender()
   -> normalize_vkexec_expression()
   -> lower_vkexec_pass_step()
-  -> typed Step -> pass_graph_sender<Steps...>
+  -> typed Step -> pass_sequence_sender<Steps...>
 ```
 
-`lower_vkexec_expression` expands a composite operation into other semantic expressions. Each expansion must make structural progress. Normalization completes before primitive steps are collected, so a composite does not accidentally create a submission boundary. `lower_vkexec_pass_step` turns a primitive operation into one recordable step. A `schedule_sender` predecessor materializes directly into a pass graph without an extra `let_value`; other scheduler-completing predecessors use `let_value` to preserve their completion dependency.
+`lower_vkexec_expression` expands a composite operation into other semantic expressions. Each expansion must make structural progress. Normalization completes before primitive steps are collected, so a composite does not accidentally create a submission boundary. `lower_vkexec_pass_step` turns a primitive operation into one recordable step. A `schedule_sender` predecessor materializes directly into a pass sequence without an extra `let_value`; other scheduler-completing predecessors use `let_value` to preserve their completion dependency.

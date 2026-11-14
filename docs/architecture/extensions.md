@@ -25,7 +25,6 @@ Heap resource and sampler indices, descriptor sizes and strides, mapped bytes, a
 Core provides neither descriptor-set-to-heap emulation nor a global heap slot allocator. Schema and resource tables remain backend-neutral.
 
 
-
 ## Core requirements
 
 Context creation merges library baseline requirements with caller requirements. Callers cannot remove required floors. Adopted contexts report the capabilities enabled by their embedder.
@@ -41,7 +40,6 @@ Descriptor heap and dynamic rendering support live in their own extension module
 ## Backend-specific procedure loading
 
 Core execution loads the procedures needed by core capabilities. Where a capability was promoted from an extension, core may resolve either the core or compatible KHR entry point. Entry points that belong exclusively to an optional vkexec extension are resolved and stored by that extension module.
-
 
 
 ## Adding a new pass algorithm
@@ -60,6 +58,6 @@ Add backend-specific lowering or customization at the strategy boundary. Keep ba
 
 Put extension-specific public APIs, capability negotiation, procedure loading, and compiled implementation in the extension module. Share core concepts where they already express the same semantics.
 
-## When type erasure is appropriate
+## Runtime-variable recording
 
-Use `dynamic_graph_builder` and consume it with `build()` to obtain a `dynamic_graph_sender` when the graph's structure genuinely depends on runtime construction. A statically composed pipeline should keep `pass_graph_sender<Steps...>` and its concrete step types.
+Use `custom_pass(callback)` and normal C++ loops for variable command counts. Static composition retains `pass_sequence_sender<Steps...>` and concrete step types.

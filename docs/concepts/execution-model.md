@@ -10,11 +10,11 @@ CPU scheduler -> semantic sender pipeline -> Vulkan queue
 
 ## From description to submission
 
-Composing `stdexec::schedule(ctx->get_scheduler()) | vkexec::compute_pass(...)` retains the pass arguments and borrowed resource references. `connect()` produces operation state, but still does not submit. `start()` checks for an early stop, records a command buffer, submits it, and returns without waiting when submission succeeds. Multiple statically composed passes can be collected into one typed pass graph.
+Composing `stdexec::schedule(ctx->get_scheduler()) | vkexec::compute_pass(...)` retains the pass arguments and borrowed resource references. `connect()` produces operation state, but still does not submit. `start()` checks for an early stop, records a command buffer, submits it, and returns without waiting when submission succeeds. Multiple statically composed passes can be collected into one typed pass sequence.
 
 ## GPU completion and host continuation
 
-The completion agent observes the submission fence. Once GPU work finishes, value completion moves to the context host scheduler. Any `after_gpu` actions run there before the downstream receiver sees `set_value`. A pass-local GPU barrier orders memory accesses within a graph; it is separate from this host completion step.
+The completion agent observes the submission fence. Once GPU work finishes, value completion moves to the context host scheduler. Any `after_gpu` actions run there before the downstream receiver sees `set_value`. A pass-local GPU barrier orders memory accesses within a sequence; it is separate from this host completion step.
 
 Use `stdexec::sync_wait` when the current thread must see results before continuing. Use `vkexec::wait_outcome` for explicit typed error and stop inspection, including builds without exceptions, or connect the sender to a receiver for asynchronous completion. [The first program](../getting-started/first-program.md) demonstrates the blocking boundary. [Execution architecture](../architecture/execution.md) describes the implementation path.
 
