@@ -5,7 +5,7 @@
 TEST_CASE("draw completes with set_stopped when stop is already requested", "[vkexec][draw][gpu]")
 {
   // NOLINTNEXTLINE(misc-const-correctness) — draw() needs a mutable presenter reference
-  headless_fixture fixture;
+  presentation_fixture fixture;
   stdexec::inplace_stop_source source;
   source.request_stop();
 
@@ -17,7 +17,7 @@ TEST_CASE("draw completes with set_stopped when stop is already requested", "[vk
 
 TEST_CASE("draw observes pre-requested stop", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   stdexec::inplace_stop_source source;
   source.request_stop();
 
@@ -36,7 +36,7 @@ TEST_CASE("draw observes pre-requested stop", "[vkexec][draw][gpu]")
 TEST_CASE("draw reclaims frame slot when stop races with GPU completion", "[vkexec][draw][gpu]")
 {
   // NOLINTNEXTLINE(misc-const-correctness) — draw() needs a mutable presenter reference
-  headless_fixture fixture;
+  presentation_fixture fixture;
   stdexec::inplace_stop_source source;
 
   auto env_sender =
@@ -54,9 +54,9 @@ TEST_CASE("draw reclaims frame slot when stop races with GPU completion", "[vkex
   }
 }
 
-TEST_CASE("draw presents multiple headless frames without leaking frame slots", "[vkexec][draw][gpu]")
+TEST_CASE("draw presents multiple frames without leaking frame slots", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
 
   for (int frame = 0; frame < frame_slots + post_stop_frames; ++frame) {
     auto const waited = vkexec::test::sync_wait_sender(fixture.draw_sender());
@@ -68,7 +68,7 @@ TEST_CASE("draw presents multiple headless frames without leaking frame slots", 
 
 TEST_CASE("default draw composes with then let_value and sync_wait", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   int continuations{};
   auto work = fixture.draw_sender() | stdexec::then([&]() noexcept -> void { ++continuations; })
               | stdexec::let_value([&]() noexcept {
@@ -83,7 +83,7 @@ TEST_CASE("default draw composes with then let_value and sync_wait", "[vkexec][d
 
 TEST_CASE("generic draw predecessor composes with then let_value and standard sync_wait", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   int continuations{};
   auto work = stdexec::just() | stdexec::continues_on(fixture.win_.ctx().get_scheduler())
               | vkexec::draw(fixture.win_, fixture.pipeline_, triangle_vertices)
@@ -99,7 +99,7 @@ TEST_CASE("generic draw predecessor composes with then let_value and standard sy
 
 TEST_CASE("default draw succeeds without drawing while presenter is suspended", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   REQUIRE(fixture.win_.resize(0, 0));
   auto const completed = stdexec::sync_wait(fixture.draw_sender());
   REQUIRE(completed.has_value());
@@ -108,7 +108,7 @@ TEST_CASE("default draw succeeds without drawing while presenter is suspended", 
 
 TEST_CASE("presenter suspends at zero extent and resumes after resize", "[vkexec][draw][gpu]")
 {
-  auto win = make_headless_presenter();
+  auto win = make_window_presenter();
 
   REQUIRE(win.resize(0, 0));
   REQUIRE(win.needs_resize());
@@ -128,7 +128,7 @@ TEST_CASE("presenter suspends at zero extent and resumes after resize", "[vkexec
 
 TEST_CASE("borrowable graphics resources draw without owning pipeline", "[vkexec][draw][gpu][execution]")
 {
-  auto win = make_headless_presenter();
+  auto win = make_window_presenter();
   auto resources_result = vkexec::create(win.ctx(),
     win.render_pass(),
     vkexec::graphics_pipeline_config{},
@@ -147,7 +147,7 @@ TEST_CASE("borrowable graphics resources draw without owning pipeline", "[vkexec
 
 TEST_CASE("graphics pass helpers leave command-buffer recording open", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   auto begun = fixture.win_.begin_frame();
   REQUIRE(begun.has_value());
   REQUIRE(begun->has_value());
@@ -181,7 +181,7 @@ TEST_CASE("graphics pass helpers leave command-buffer recording open", "[vkexec]
 
 TEST_CASE("presenter finishes once before external submission", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   auto begun = fixture.win_.begin_frame();
   REQUIRE(begun.has_value());
   REQUIRE(begun->has_value());
@@ -210,7 +210,7 @@ TEST_CASE("presenter finishes once before external submission", "[vkexec][draw][
 
 TEST_CASE("presenter end_frame accepts an explicitly finished frame", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   auto begun = fixture.win_.begin_frame();
   REQUIRE(begun.has_value());
   REQUIRE(begun->has_value());
@@ -225,7 +225,7 @@ TEST_CASE("presenter end_frame accepts an explicitly finished frame", "[vkexec][
 
 TEST_CASE("presenter rejects presenting a recording frame", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   auto begun = fixture.win_.begin_frame();
   REQUIRE(begun.has_value());
   REQUIRE(begun->has_value());
@@ -240,7 +240,7 @@ TEST_CASE("presenter rejects presenting a recording frame", "[vkexec][draw][gpu]
 
 TEST_CASE("cancelled presentation graph releases its acquired frame", "[vkexec][draw][gpu]")
 {
-  auto win = make_headless_presenter();
+  auto win = make_window_presenter();
   stdexec::inplace_stop_source source;
   source.request_stop();
   for (int index{}; index < repeated_aborts; ++index) {
@@ -265,7 +265,7 @@ TEST_CASE("cancelled presentation graph releases its acquired frame", "[vkexec][
 
 TEST_CASE("invalid presentation graph releases its acquired frame", "[vkexec][draw][gpu]")
 {
-  auto win = make_headless_presenter();
+  auto win = make_window_presenter();
   auto acquired = win.acquire_frame();
   REQUIRE(acquired.has_value());
   REQUIRE(acquired->has_value());
@@ -286,7 +286,7 @@ TEST_CASE("invalid presentation graph releases its acquired frame", "[vkexec][dr
 
 TEST_CASE("recording failure releases an acquired presentation frame", "[vkexec][draw][gpu]")
 {
-  auto win = make_headless_presenter();
+  auto win = make_window_presenter();
   auto acquired = win.acquire_frame();
   REQUIRE(acquired.has_value());
   REQUIRE(acquired->has_value());
@@ -317,7 +317,7 @@ TEST_CASE("recording failure releases an acquired presentation frame", "[vkexec]
 
 TEST_CASE("abandoning a frame restores a reset presentation fence", "[vkexec][draw][gpu]")
 {
-  auto win = make_headless_presenter();
+  auto win = make_window_presenter();
   auto acquired = win.acquire_frame();
   REQUIRE(acquired.has_value());
   REQUIRE(acquired->has_value());
@@ -337,7 +337,7 @@ TEST_CASE("abandoning a frame restores a reset presentation fence", "[vkexec][dr
 
 TEST_CASE("presentation graph submits and presents an acquired frame", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   auto acquired = fixture.win_.acquire_frame();
   REQUIRE(acquired.has_value());
   REQUIRE(acquired->has_value());
@@ -374,7 +374,7 @@ TEST_CASE("presentation graph submits and presents an acquired frame", "[vkexec]
 
 TEST_CASE("typed branches join before the final presentation pass", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   auto acquired = fixture.win_.acquire_frame();
   REQUIRE(acquired.has_value());
   REQUIRE(acquired->has_value());
@@ -413,7 +413,7 @@ TEST_CASE("typed branches join before the final presentation pass", "[vkexec][dr
 
 TEST_CASE("draw_layers presents with presenter-owned recording", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   auto const waited = vkexec::test::sync_wait_sender(
     stdexec::schedule(fixture.win_.ctx().get_scheduler())
     | vkexec::draw_layers(fixture.win_, { { .pipeline_ = &fixture.pipeline_, .vertex_count_ = triangle_vertices } }));
@@ -424,9 +424,9 @@ TEST_CASE("draw_layers presents with presenter-owned recording", "[vkexec][draw]
 // NOLINTEND(readability-function-cognitive-complexity)
 
 #if VKEXEC_HAS_EXCEPTIONS
-TEST_CASE("recording exception recovers the same headless presenter", "[vkexec][draw][gpu][failure]")
+TEST_CASE("recording exception recovers the same presenter", "[vkexec][draw][gpu][failure]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   std::promise<bool> done;
   auto future = done.get_future();
   draw_error_receiver receiver{ &done };
@@ -452,10 +452,9 @@ TEST_CASE("recording exception recovers the same headless presenter", "[vkexec][
 #endif
 
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
-TEST_CASE("failed draw restores or invalidates its headless presenter before completion",
-  "[vkexec][draw][gpu][failure]")
+TEST_CASE("failed draw restores or invalidates its presenter before completion", "[vkexec][draw][gpu][failure]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   bool recreation_required{};
   fail_draw_finish = false;
   fail_draw_submit = false;
@@ -496,7 +495,7 @@ TEST_CASE("failed draw restores or invalidates its headless presenter before com
 
 TEST_CASE("draw terminal callback releases the final runtime owners safely", "[vkexec][draw][gpu][lifetime]")
 {
-  auto fixture = std::make_unique<headless_fixture>();
+  auto fixture = std::make_unique<presentation_fixture>();
   auto const host_thread = fixture->win_.ctx().host_agent_thread_id();
   auto retired = vkexec::detail::retirement_future(vkexec::detail::context_access::state(fixture->win_.ctx()));
   std::weak_ptr<vkexec::detail::context_state> runtime = vkexec::detail::context_access::state(fixture->win_.ctx());
@@ -536,7 +535,7 @@ TEST_CASE("draw terminal callback releases the final runtime owners safely", "[v
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
 TEST_CASE("generic draw submits once and delays continuations until GPU retirement", "[vkexec][draw][gpu]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   draw_slot_delay delay;
   draw_slot_delay_scope delay_scope{ delay };
   auto const *submit2_name =
@@ -594,7 +593,7 @@ TEST_CASE("generic draw submits once and delays continuations until GPU retireme
 
 TEST_CASE("draw slot reuse preserves fences while completion is delayed", "[vkexec][draw][gpu][failure]")
 {
-  headless_fixture fixture;
+  presentation_fixture fixture;
   draw_slot_delay delay;
   draw_slot_delay_scope delay_scope{ delay };
   auto const *submit2_name =

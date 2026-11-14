@@ -71,7 +71,8 @@ target_link_libraries(
           vkexec::vkexec
           vkexec::ext_descriptor_heap
           vkexec::ext_dynamic_rendering
-          vkexec::vkexec_graphics)
+          vkexec::vkexec_graphics
+          vkexec_examples_glfw)
 
 target_link_libraries(
   particles
@@ -119,7 +120,6 @@ foreach(
   set_target_properties(${example} PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   target_link_libraries(${example} PRIVATE vkexec::vma vkexec_exception_options)
 endforeach()
-
 
 vkexec_configure_linker(compute)
 vkexec_configure_linker(compute_execution)

@@ -12,7 +12,6 @@
 
 #include <vulkan/vulkan_core.h>
 
-#include <algorithm>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -90,13 +89,6 @@ TEST_CASE("make_vk_error attaches optional context detail", "[vkexec][error][vul
 
 TEST_CASE("vulkan library floors document instance and device requests", "[vkexec][vulkan]")
 {
-  auto const headless_instance = vkexec::vulkan_library::required_headless_surface_instance_extensions();
-  REQUIRE(headless_instance.size() == 2);
-  REQUIRE(std::ranges::any_of(
-    headless_instance, [](char const *name) -> bool { return std::strcmp(name, VK_KHR_SURFACE_EXTENSION_NAME) == 0; }));
-  REQUIRE(std::ranges::any_of(headless_instance,
-    [](char const *name) -> bool { return std::strcmp(name, VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME) == 0; }));
-
   auto const present_device = vkexec::vulkan_library::required_presentation_device_extensions();
   REQUIRE(present_device.size() == 1);
   REQUIRE(std::strcmp(present_device.front(), VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0);

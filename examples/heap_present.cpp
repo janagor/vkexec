@@ -1,3 +1,4 @@
+#include "glfw_presenter.hpp"
 #include "sync_wait_helpers.hpp"
 #include <vkexec/barrier.hpp>
 #include <vkexec/compute_pipeline.hpp>
@@ -309,9 +310,11 @@ auto run_heap_compute(vkexec::context &ctx) -> bool
   return !outcome.failed() && outcome.values_.has_value() && !outcome.stopped_;
 }
 
-auto present_frames(vkexec::owned::presenter &win, vkexec::owned::graphics_pipeline &pipeline) -> void
+auto present_frames(vkexec::examples::glfw_presenter &window, vkexec::owned::graphics_pipeline &pipeline) -> void
 {
-  for (std::uint32_t frame = 0; frame < present_frame_count; ++frame) {
+  auto &win = window.target();
+  for (std::uint32_t frame = 0; frame < present_frame_count && !window.should_close(); ++frame) {
+    window.poll_events();
     vkexec::examples::sync_wait_graph(
       stdexec::schedule(win.ctx().get_scheduler()) | vkexec::draw(win, pipeline, triangle_vertices));
   }
@@ -322,16 +325,14 @@ auto present_frames(vkexec::owned::presenter &win, vkexec::owned::graphics_pipel
 // NOLINTNEXTLINE(bugprone-exception-escape)
 static auto run() -> int
 {
-  auto win =
-    vkexec::examples::sync_wait_value(vkexec::factory::make_headless_presenter(vkexec::owned::presenter::config{
-      .width_ = width,
-      .height_ = height,
-      .validation_layers_ = false,
-      .surface_instance_extensions_ = {},
-      .create_surface_ = {},
-      .create_depth_attachment_ = vkexec::vma::make_depth_attachment_factory(),
-      .requirements_ = make_requirements(),
-    }));
+  auto window = vkexec::examples::glfw_presenter::create({
+    .width_ = width,
+    .height_ = height,
+    .title_ = "vkexec heap present",
+    .validation_layers_ = false,
+    .requirements_ = make_requirements(),
+  });
+  auto &win = window.target();
 
   std::cout << "heap_present: window ready\n";
   if (auto rendered = run_dynamic_rendering(win.ctx()); !rendered) {
@@ -352,9 +353,9 @@ static auto run() -> int
   auto pipeline = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(
     win.ctx(), win.render_pass(), vkexec::shaders::triangle_vert, vkexec::shaders::triangle_frag));
 
-  present_frames(win, pipeline);
+  present_frames(window, pipeline);
   win.wait_idle();
-  std::cout << "heap_present: completed (" << present_frame_count << " headless frames)\n";
+  std::cout << "heap_present: completed (" << present_frame_count << " frames)\n";
   return 0;
 }
 

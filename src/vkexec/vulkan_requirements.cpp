@@ -9,15 +9,6 @@ namespace vkexec::vulkan_library {
 
 auto required_instance_extensions() noexcept -> std::span<char const *const> { return {}; }
 
-auto required_headless_surface_instance_extensions() noexcept -> std::span<char const *const>
-{
-  static constexpr std::array exts{
-    VK_KHR_SURFACE_EXTENSION_NAME,
-    VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME,
-  };
-  return exts;
-}
-
 auto required_device_extensions() noexcept -> std::span<char const *const> { return {}; }
 
 auto required_presentation_device_extensions() noexcept -> std::span<char const *const>

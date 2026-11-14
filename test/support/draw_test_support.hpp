@@ -5,6 +5,9 @@
 
 #include "test_helpers.hpp"
 
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <vkexec/error.hpp>
@@ -60,14 +63,41 @@ constexpr int post_stop_frames = 4;
 constexpr int repeated_aborts = 8;
 constexpr std::uint32_t single_subresource = 1;
 
-[[nodiscard]] auto make_headless_presenter() -> vkexec::owned::presenter
+[[nodiscard]] auto make_window_presenter() -> vkexec::owned::presenter
 {
-  auto outcome = vkexec::try_sync_wait_value(vkexec::factory::make_headless_presenter({
+  struct window_system
+  {
+    bool initialized_{ glfwInit() == GLFW_TRUE };
+    ~window_system()
+    {
+      if (initialized_) { glfwTerminate(); }
+    }
+  };
+  static window_system runtime;
+  if (!runtime.initialized_) { SKIP("GLFW display unavailable"); }
+  glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+  glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+  // Keep the native window on the starter thread even when a receiver releases
+  // its presenter on the fence worker. Static destruction precedes glfwTerminate.
+  static auto native_window = std::shared_ptr<GLFWwindow>(
+    glfwCreateWindow(presenter_width, presenter_height, "vkexec presentation tests", nullptr, nullptr),
+    glfwDestroyWindow);
+  auto window = native_window;
+  if (!window) { SKIP("GLFW window unavailable"); }
+  std::uint32_t extension_count = 0;
+  auto extensions = glfwGetRequiredInstanceExtensions(&extension_count);
+  if (extensions == nullptr || extension_count == 0) { SKIP("GLFW Vulkan surface unavailable"); }
+  auto outcome = vkexec::try_sync_wait_value(vkexec::factory::make_presenter({
     .width_ = presenter_width,
     .height_ = presenter_height,
     .validation_layers_ = false,
-    .surface_instance_extensions_ = {},
-    .create_surface_ = {},
+    .surface_instance_extensions_ = { extensions, extensions + extension_count },
+    .create_surface_ = [window](VkInstance instance) -> vkexec::result<VkSurfaceKHR> {
+      VkSurfaceKHR surface = VK_NULL_HANDLE;
+      auto result = glfwCreateWindowSurface(instance, window.get(), nullptr, &surface);
+      if (result != VK_SUCCESS) { return vkexec::fail(result, "glfwCreateWindowSurface failed"); }
+      return surface;
+    },
     .create_depth_attachment_ = vkexec::vma::make_depth_attachment_factory(),
     .requirements_ = {},
   }));
@@ -81,12 +111,12 @@ constexpr std::uint32_t single_subresource = 1;
     win.ctx(), win.render_pass(), vkexec::shaders::triangle_vert, vkexec::shaders::triangle_frag));
 }
 
-struct headless_fixture
+struct presentation_fixture
 {
   vkexec::owned::presenter win_;
   vkexec::owned::graphics_pipeline pipeline_;
 
-  headless_fixture() : win_(make_headless_presenter()), pipeline_(make_triangle_pipeline(win_)) {}
+  presentation_fixture() : win_(make_window_presenter()), pipeline_(make_triangle_pipeline(win_)) {}
 
   [[nodiscard]] auto draw_sender() -> auto
   { return stdexec::schedule(win_.ctx().get_scheduler()) | vkexec::draw(win_, pipeline_, triangle_vertices); }

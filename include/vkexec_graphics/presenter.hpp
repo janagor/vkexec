@@ -182,13 +182,6 @@ namespace detail {
     [[nodiscard]] auto operator()() -> result<owned::presenter>;
   };
 
-  struct make_headless_presenter_factory
-  {
-    presenter_config cfg_;
-
-    [[nodiscard]] auto operator()() -> result<owned::presenter>;
-  };
-
 }// namespace detail
 
 namespace factory {
@@ -207,24 +200,6 @@ namespace factory {
 
   inline constexpr make_presenter_t make_presenter{};
 
-  /**
-   * Creates a swapchain without GLFW or a display (`VK_EXT_headless_surface`).
-   *
-   * Intended for CI and tests.
-   */
-  struct make_headless_presenter_t
-  {
-    [[nodiscard]] auto operator()(presenter_config cfg) const
-    {
-      return ::vkexec::detail::defer_result(
-        ::vkexec::detail::make_headless_presenter_factory{ .cfg_ = std::move(cfg) });
-    }
-    //! Headless presenter with default config.
-    [[nodiscard]] auto operator()() const { return (*this)(presenter_config{}); }
-  };
-
-  inline constexpr make_headless_presenter_t make_headless_presenter{};
-
 }// namespace factory
 
 /**
@@ -233,7 +208,7 @@ namespace factory {
  * Drawing (pipelines, meshes, etc.) belongs in the application, not here.
  * Use `begin_frame` / `end_frame`, or the `draw(...)` stdexec adaptors.
  *
- * @see graphics_pipeline, draw, swapchain, factory::make_presenter, factory::make_headless_presenter
+ * @see graphics_pipeline, draw, swapchain, factory::make_presenter
  */
 namespace owned {
 
@@ -275,8 +250,7 @@ namespace owned {
     [[nodiscard]] auto swapchain_format() const noexcept -> VkFormat
     { return swapchain_ ? swapchain_->format() : VK_FORMAT_UNDEFINED; }
 
-    //! Borrowed swapchain pointer (valid after `factory::make_presenter` / `factory::make_headless_presenter`
-    //! completes).
+    //! Borrowed swapchain pointer (valid after `factory::make_presenter` completes).
     [[nodiscard]] auto borrowed_swapchain() const noexcept -> swapchain const *
     { return swapchain_ ? std::addressof(*swapchain_) : nullptr; }
 
@@ -330,7 +304,6 @@ namespace owned {
   private:
     friend struct detail::draw_backend;
     friend struct detail::make_presenter_factory;
-    friend struct detail::make_headless_presenter_factory;
 
     struct frame_sync
     {

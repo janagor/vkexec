@@ -13,7 +13,6 @@
 #include <vkexec/result.hpp>
 #include <vkexec/sync_wait.hpp>
 #include <vkexec/sync_wait_outcome.hpp>
-#include <vkexec/vulkan_requirements.hpp>
 #include <vkexec_graphics/presenter.hpp>
 #include <vkexec_graphics/swapchain.hpp>
 #include <vulkan/vulkan_core.h>
@@ -50,30 +49,6 @@ namespace {
 
 auto detail::make_presenter_factory::operator()() -> result<::vkexec::owned::presenter>
 {
-  ::vkexec::owned::presenter created;
-  if (auto initialized = created.init(std::move(cfg_)); !initialized) { return fail(initialized); }
-  return created;
-}
-
-auto detail::make_headless_presenter_factory::operator()() -> result<::vkexec::owned::presenter>
-{
-  auto const surface_exts = vulkan_library::required_headless_surface_instance_extensions();
-  cfg_.surface_instance_extensions_.assign(surface_exts.begin(), surface_exts.end());
-  cfg_.create_surface_ = [](VkInstance instance) -> result<VkSurfaceKHR> {
-    auto const create_fn =
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-      reinterpret_cast<PFN_vkCreateHeadlessSurfaceEXT>(vkGetInstanceProcAddr(instance, "vkCreateHeadlessSurfaceEXT"));
-    if (create_fn == nullptr) { return fail(errc::unsupported, "vkCreateHeadlessSurfaceEXT not available"); }
-
-    VkHeadlessSurfaceCreateInfoEXT create_info{};
-    create_info.sType = VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT;
-    VkSurfaceKHR surface = VK_NULL_HANDLE;
-    if (VkResult const result = create_fn(instance, &create_info, nullptr, &surface); result != VK_SUCCESS) {
-      return fail(result, "vkCreateHeadlessSurfaceEXT failed");
-    }
-    return surface;
-  };
-
   ::vkexec::owned::presenter created;
   if (auto initialized = created.init(std::move(cfg_)); !initialized) { return fail(initialized); }
   return created;
