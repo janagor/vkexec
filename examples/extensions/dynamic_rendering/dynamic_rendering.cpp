@@ -4,7 +4,6 @@
 #include <vkexec/error.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/vulkan_requirements.hpp>
-#include <vkexec_extensions/dynamic_rendering/rendering.hpp>
 #include <vkexec_features/dynamic_rendering.hpp>
 #include <vkexec_features/feature.hpp>
 #include <vkexec_graphics/presenter.hpp>
@@ -14,11 +13,9 @@
 
 #include <vulkan/vulkan_core.h>
 
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
-#include <utility>
 
 namespace {
 
@@ -30,6 +27,8 @@ constexpr float phase_step = 0.05F;
 constexpr float phase_green = 2.094395102F;// 2*pi/3
 constexpr float phase_blue = 4.188790205F;// 4*pi/3
 
+// Vulkan 1.3 sample. Core vkCmdBeginRendering requires this API version.
+// Vulkan 1.2 uses vkCmdBeginRenderingKHR / vkCmdEndRenderingKHR.
 auto make_requirements() -> vkexec::vulkan_requirements
 {
   vkexec::vulkan_requirements requirements{};
@@ -65,25 +64,28 @@ auto record_swapchain_clear(vkexec::context &ctx,
       .dst_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
     }));
 
-  vkexec::color_attachment color{};
-  color.view_ = view;
-  color.clear_.color = {
+  VkRenderingAttachmentInfo color{};
+  color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+  color.imageView = view;
+  color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+  color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  color.clearValue.color = {
     { clear_base + (clear_amplitude * std::sin(phase)),
       clear_base + (clear_amplitude * std::sin(phase + phase_green)),
       clear_base + (clear_amplitude * std::sin(phase + phase_blue)),
       1.0F },
   };
-  std::array<vkexec::color_attachment, 1> const colors{ color };
 
-  if (auto began = vkexec::cmd_begin_rendering(cmd,
-        vkexec::rendering_info{
-          .extent_ = frame.extent_,
-          .color_ = colors,
-        });
-    !began) {
-    return vkexec::fail(std::move(began.error()));
-  }
-  if (auto ended = vkexec::cmd_end_rendering(cmd); !ended) { return vkexec::fail(std::move(ended.error())); }
+  VkRenderingInfo rendering{};
+  rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+  rendering.renderArea.extent = frame.extent_;
+  rendering.layerCount = 1;
+  rendering.colorAttachmentCount = 1;
+  rendering.pColorAttachments = &color;
+  // Core Vulkan 1.3 commands. `make_requirements` requests API 1.3.
+  vkCmdBeginRendering(cmd, &rendering);
+  vkCmdEndRendering(cmd);
 
   VKEXEC_TRY(vkexec::image_barrier(ctx,
     cmd,
@@ -105,6 +107,9 @@ auto run() -> int
     .height_ = window_height,
     .title_ = "vkexec dynamic_rendering",
     .requirements_ = make_requirements() });
+  if (win.ctx().api_version() < VK_API_VERSION_1_3) {
+    vkexec::examples::fail_check("dynamic_rendering sample records vkCmdBeginRendering and requires Vulkan 1.3");
+  }
 
   std::cout << "dynamic_rendering: close the window to exit\n";
 
