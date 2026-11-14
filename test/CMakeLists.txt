@@ -227,15 +227,6 @@ vkexec_add_test_executable(
   extensions/descriptor_heap/vulkan_requirements_tests.cpp)
 
 vkexec_add_test_executable(
-  vkexec_dynamic_rendering_tests
-  dynamic_rendering
-  LIBRARIES
-  vkexec::ext_dynamic_rendering
-  SOURCES
-  extensions/dynamic_rendering/rendering_tests.cpp)
-
-
-vkexec_add_test_executable(
   vkexec_concurrency_tests
   concurrency
   LIBRARIES
@@ -365,8 +356,6 @@ if(vkexec_BUILD_PROFILING)
 endif()
 vkexec_add_header_checks(vkexec_descriptor_heap_header_checks vkexec::ext_descriptor_heap
                          ${VKEXEC_DESCRIPTOR_HEAP_HEADERS})
-vkexec_add_header_checks(vkexec_dynamic_rendering_header_checks vkexec::ext_dynamic_rendering
-                         ${VKEXEC_DYNAMIC_RENDERING_HEADERS})
 if(vkexec_BUILD_VMA)
   vkexec_add_header_checks(vkexec_vma_header_checks vkexec::vma ${VKEXEC_VMA_HEADERS})
 endif()

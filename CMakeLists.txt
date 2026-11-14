@@ -81,12 +81,6 @@ list(
   VKEXEC_DESCRIPTOR_HEAP_HEADERS
   "${PROJECT_SOURCE_DIR}/include/vkexec_extensions/descriptor_heap.hpp"
   "${PROJECT_SOURCE_DIR}/include/vkexec_extensions/extension.hpp")
-file(
-  GLOB_RECURSE
-  VKEXEC_DYNAMIC_RENDERING_HEADERS
-  CONFIGURE_DEPENDS
-  "${PROJECT_SOURCE_DIR}/include/vkexec_extensions/dynamic_rendering/*.hpp")
-list(APPEND VKEXEC_DYNAMIC_RENDERING_HEADERS "${PROJECT_SOURCE_DIR}/include/vkexec_extensions/dynamic_rendering.hpp")
 
 target_sources(
   vkexec
@@ -152,16 +146,6 @@ target_sources(
          "${PROJECT_SOURCE_DIR}/include"
          FILES
          ${VKEXEC_DESCRIPTOR_HEAP_HEADERS})
-target_sources(
-  vkexec_ext_dynamic_rendering
-  PUBLIC FILE_SET
-         public_headers
-         TYPE
-         HEADERS
-         BASE_DIRS
-         "${PROJECT_SOURCE_DIR}/include"
-         FILES
-         ${VKEXEC_DYNAMIC_RENDERING_HEADERS})
 
 if(vkexec_BUILD_EXAMPLES AND vkexec_BUILD_VMA)
   add_subdirectory(examples)
@@ -230,7 +214,6 @@ if(PROJECT_IS_TOP_LEVEL)
         vkexec
         vkexec_features
         vkexec_ext_descriptor_heap
-        vkexec_ext_dynamic_rendering
         vkexec_graphics)
     if(vkexec_BUILD_PROFILING)
       list(APPEND VKEXEC_INSTALL_TARGETS vkexec_profiling)

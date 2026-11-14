@@ -13,8 +13,7 @@ set(vkexec_targets
     vkexec_features
     vkexec_graphics
     vkexec_vma
-    vkexec_ext_descriptor_heap
-    vkexec_ext_dynamic_rendering)
+    vkexec_ext_descriptor_heap)
 
 file(GLOB component_cmake "${VKEXEC_SOURCE_DIR}/src/*/CMakeLists.txt")
 foreach(cmake_file IN LISTS component_cmake)
