@@ -16,11 +16,7 @@ set(vkexec_compiled_targets vkexec vkexec_features vkexec_graphics)
 if(vkexec_BUILD_PROFILING)
   list(APPEND vkexec_compiled_targets vkexec_profiling)
 endif()
-list(
-  APPEND
-  vkexec_compiled_targets
-  vkexec_ext_descriptor_heap
-  vkexec_ext_dynamic_rendering)
+list(APPEND vkexec_compiled_targets vkexec_ext_descriptor_heap)
 if(vkexec_BUILD_VMA)
   list(APPEND vkexec_compiled_targets vkexec_vma)
 endif()

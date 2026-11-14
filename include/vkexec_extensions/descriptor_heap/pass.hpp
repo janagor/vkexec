@@ -41,7 +41,7 @@ namespace vkexec {
  * Records a bindless graphics draw: bind pipeline, set dynamic viewport/scissor, draw.
  *
  * Does not begin/end rendering and does not bind heaps (`cmd_bind_resource_heap` is
- * the caller's responsibility). Use inside `cmd_begin_rendering`…`cmd_end_rendering`.
+ * the caller's responsibility). Use inside `vkCmdBeginRendering`…`vkCmdEndRendering`.
  *
  * @param bind Null-layout graphics bind from `bind_compute` on a descriptor graphics bag.
  * @param extent Dynamic viewport and scissor extent.
@@ -72,9 +72,7 @@ auto record_draw_indirect(context const &ctx,
   compute_bind const &bind,
   std::span<std::byte const> push,
   dispatch groups) -> status
-{
-  return record_pass(ctx, cmd, bind, push, groups);
-}
+{ return record_pass(ctx, cmd, bind, push, groups); }
 
 //! Embedder alias for descriptor-heap indirect `record_pass`.
 [[nodiscard]] inline auto record_bindless_compute_pass(context const &ctx,
@@ -82,9 +80,7 @@ auto record_draw_indirect(context const &ctx,
   compute_bind const &bind,
   std::span<std::byte const> push,
   indirect_dispatch groups) -> status
-{
-  return record_pass(ctx, cmd, bind, push, groups);
-}
+{ return record_pass(ctx, cmd, bind, push, groups); }
 
 /**
  * Wraps a prebuilt compute pass recorded with push-data instead of push constants.

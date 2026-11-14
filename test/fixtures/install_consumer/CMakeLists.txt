@@ -32,8 +32,7 @@ set(vkexec_required_targets
     vkexec::vkexec
     vkexec::features
     vkexec::vkexec_graphics
-    vkexec::ext_descriptor_heap
-    vkexec::ext_dynamic_rendering)
+    vkexec::ext_descriptor_heap)
 if(VKEXEC_EXPECT_VMA)
   list(APPEND vkexec_required_targets vkexec::vma)
 elseif(TARGET vkexec::vma)
@@ -120,7 +119,6 @@ vkexec_add_install_consumer(core vkexec::vkexec)
 vkexec_add_install_consumer(features vkexec::features)
 vkexec_add_install_consumer(graphics vkexec::vkexec_graphics)
 vkexec_add_install_consumer(ext_descriptor_heap vkexec::ext_descriptor_heap)
-vkexec_add_install_consumer(ext_dynamic_rendering vkexec::ext_dynamic_rendering)
 if(VKEXEC_EXPECT_VMA)
   vkexec_add_install_consumer(vma vkexec::vma)
 endif()

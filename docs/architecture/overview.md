@@ -28,7 +28,6 @@ vkexec                       core execution and allocator-neutral abstractions
   +-- vkexec_features        promoted/core Vulkan capability helpers
   +-- vkexec_graphics        graphics and presentation
   +-- vkexec_ext_descriptor_heap
-  +-- vkexec_ext_dynamic_rendering
   `-- vkexec_vma             optional allocation implementation
 ```
 
