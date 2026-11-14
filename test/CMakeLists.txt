@@ -275,7 +275,7 @@ if(vkexec_BUILD_VMA)
     vkexec_dynamic_rendering_vma_tests
     dynamic_rendering_vma
     LIBRARIES
-    vkexec::ext_dynamic_rendering
+    vkexec::features
     vkexec::vma
     SOURCES
     integration/rendering_tests.cpp)

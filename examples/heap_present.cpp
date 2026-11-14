@@ -18,7 +18,6 @@
 #include <vkexec_extensions/descriptor_heap/heap_graphics_pipeline.hpp>
 #include <vkexec_extensions/descriptor_heap/pass.hpp>
 #include <vkexec_extensions/descriptor_heap/strategy.hpp>
-#include <vkexec_extensions/dynamic_rendering/rendering.hpp>
 #include <vkexec_extensions/extension.hpp>
 #include <vkexec_features/bundles/vulkan_13.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>
@@ -69,6 +68,7 @@ auto make_requirements() -> vkexec::vulkan_requirements
   vkexec::vulkan_requirements requirements{};
   requirements.api_version_major_ = 1;
   requirements.api_version_minor_ = 3;
+  // Core vkCmdBeginRendering. Vulkan 1.2 records vkCmdBeginRenderingKHR instead.
   vkexec::feat::configure_vulkan_13(requirements);
   vkexec::ext::configure<vkexec::ext::descriptor_heap>(requirements);
   return requirements;
@@ -107,23 +107,22 @@ auto run_dynamic_rendering(vkexec::context &ctx) -> vkexec::status
       .dst_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
     }));
 
-  vkexec::color_attachment color{};
-  color.view_ = view.handle();
-  color.clear_.color = { { clear_r, clear_g, clear_b, clear_a } };
-  std::array<vkexec::color_attachment, 1> const colors{ color };
-  if (auto began = vkexec::cmd_begin_rendering(cmd,
-        vkexec::rendering_info{
-          .extent_ = img.extent(),
-          .color_ = colors,
-        });
-    !began) {
-    ctx.free_command_buffer(cmd);
-    return vkexec::fail(std::move(began.error()));
-  }
-  if (auto ended = vkexec::cmd_end_rendering(cmd); !ended) {
-    ctx.free_command_buffer(cmd);
-    return vkexec::fail(std::move(ended.error()));
-  }
+  VkRenderingAttachmentInfo color{};
+  color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+  color.imageView = view.handle();
+  color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+  color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  color.clearValue.color = { { clear_r, clear_g, clear_b, clear_a } };
+
+  VkRenderingInfo rendering{};
+  rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+  rendering.renderArea.extent = img.extent();
+  rendering.layerCount = 1;
+  rendering.colorAttachmentCount = 1;
+  rendering.pColorAttachments = &color;
+  vkCmdBeginRendering(cmd, &rendering);
+  vkCmdEndRendering(cmd);
 
   if (vkEndCommandBuffer(cmd) != VK_SUCCESS) {
     ctx.free_command_buffer(cmd);
@@ -210,26 +209,25 @@ auto run_heap_graphics(vkexec::context &ctx) -> bool
     return false;
   }
 
-  vkexec::color_attachment color{};
-  color.view_ = view.handle();
-  color.clear_.color = { { clear_r, clear_g, clear_b, clear_a } };
-  std::array<vkexec::color_attachment, 1> const colors{ color };
-  if (auto began = vkexec::cmd_begin_rendering(cmd,
-        vkexec::rendering_info{
-          .extent_ = img.extent(),
-          .color_ = colors,
-        });
-    !began) {
-    ctx.free_command_buffer(cmd);
-    return false;
-  }
+  VkRenderingAttachmentInfo color{};
+  color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+  color.imageView = view.handle();
+  color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+  color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  color.clearValue.color = { { clear_r, clear_g, clear_b, clear_a } };
+
+  VkRenderingInfo rendering{};
+  rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+  rendering.renderArea.extent = img.extent();
+  rendering.layerCount = 1;
+  rendering.colorAttachmentCount = 1;
+  rendering.pColorAttachments = &color;
+  vkCmdBeginRendering(cmd, &rendering);
 
   vkexec::record_draw(ctx, cmd, pipe.bind(), img.extent(), triangle_vertices);
 
-  if (auto ended = vkexec::cmd_end_rendering(cmd); !ended) {
-    ctx.free_command_buffer(cmd);
-    return false;
-  }
+  vkCmdEndRendering(cmd);
 
   if (vkEndCommandBuffer(cmd) != VK_SUCCESS) {
     ctx.free_command_buffer(cmd);
