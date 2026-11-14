@@ -226,7 +226,8 @@ vkexec_add_test_executable(
   LIBRARIES
   vkexec::vkexec_graphics
   SOURCES
-  graphics/graphics_tests.cpp)
+  graphics/graphics_tests.cpp
+  graphics/draw_completion_tests.cpp)
 
 vkexec_add_test_executable(
   vkexec_descriptor_heap_tests
@@ -330,6 +331,10 @@ if(vkexec_BUILD_TOOLS)
       vkexec::vma
       SOURCES
       integration/draw_stop_tests.cpp)
+    if(vkexec_ENABLE_FAULT_TESTING)
+      target_compile_definitions(vkexec_tools_graphics_vma_tests PRIVATE VKEXEC_TEST_VULKAN_DISPATCH=1)
+      target_link_libraries(vkexec_tools_graphics_vma_tests PRIVATE vkexec_private_headers)
+    endif()
   endif()
 endif()
 

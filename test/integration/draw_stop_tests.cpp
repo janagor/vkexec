@@ -1,77 +1,6 @@
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
-#include "test_helpers.hpp"
-
-#include <catch2/catch_test_macros.hpp>
-
-#include <vkexec/error.hpp>
-#include <vkexec/pass.hpp>
-#include <vkexec/queue_submit.hpp>
-#include <vkexec/resource_use.hpp>
-#include <vkexec/result.hpp>
-#include <vkexec/sync_wait.hpp>
-#include <vkexec_graphics/draw.hpp>
-#include <vkexec_graphics/draw_basic.hpp>
-#include <vkexec_graphics/draw_layers.hpp>
-#include <vkexec_graphics/graphics.hpp>
-#include <vkexec_graphics/graphics_pipeline_resources.hpp>
-#include <vkexec_graphics/present.hpp>
-#include <vkexec_graphics/presenter.hpp>
-#include <vkexec_graphics/triangle_shaders.hpp>
-#include <vkexec_vma/graphics.hpp>
-
-#include <stdexec/execution.hpp>
-#include <stdexec/stop_token.hpp>
-#include <vulkan/vulkan_core.h>
-
-#include <array>
-#include <cstdint>
-#include <thread>
-#include <utility>
-
-namespace {
-
-constexpr std::uint32_t presenter_width = 64;
-constexpr std::uint32_t presenter_height = 64;
-constexpr std::uint32_t triangle_vertices = 3;
-constexpr int frame_slots = 2;
-constexpr int post_stop_frames = 4;
-constexpr int repeated_aborts = 8;
-constexpr std::uint32_t single_subresource = 1;
-
-[[nodiscard]] auto make_headless_presenter() -> vkexec::owned::presenter
-{
-  auto outcome = vkexec::try_sync_wait_value(vkexec::factory::make_headless_presenter({
-    .width_ = presenter_width,
-    .height_ = presenter_height,
-    .validation_layers_ = false,
-    .surface_instance_extensions_ = {},
-    .create_surface_ = {},
-    .create_depth_attachment_ = vkexec::vma::make_depth_attachment_factory(),
-    .requirements_ = {},
-  }));
-  if (!outcome) { vkexec::test::skip_if_no_vulkan(outcome.error()); }
-  return vkexec::expected_take(outcome);
-}
-
-[[nodiscard]] auto make_triangle_pipeline(vkexec::owned::presenter &win) -> vkexec::owned::graphics_pipeline
-{
-  return vkexec::test::sync_wait_value(vkexec::factory::make_graphics_pipeline(
-    win.ctx(), win.render_pass(), vkexec::shaders::triangle_vert, vkexec::shaders::triangle_frag));
-}
-
-struct headless_fixture
-{
-  vkexec::owned::presenter win_;
-  vkexec::owned::graphics_pipeline pipeline_;
-
-  headless_fixture() : win_(make_headless_presenter()), pipeline_(make_triangle_pipeline(win_)) {}
-
-  [[nodiscard]] auto draw_sender() -> auto
-  { return stdexec::schedule(win_.ctx().get_scheduler()) | vkexec::draw(win_, pipeline_, triangle_vertices); }
-};
-
-}// namespace
+#include "draw_test_support.hpp"
 
 TEST_CASE("draw completes with set_stopped when stop is already requested", "[vkexec][draw][gpu]")
 {
@@ -135,6 +64,30 @@ TEST_CASE("draw presents multiple headless frames without leaking frame slots", 
   }
 
   fixture.win_.wait_idle();
+}
+
+TEST_CASE("default draw composes with then let_value and sync_wait", "[vkexec][draw][gpu]")
+{
+  headless_fixture fixture;
+  int continuations{};
+  auto work = fixture.draw_sender() | stdexec::then([&]() noexcept -> void { ++continuations; })
+              | stdexec::let_value([&]() noexcept {
+                  ++continuations;
+                  return stdexec::just();
+                });
+  REQUIRE(continuations == 0);
+  auto const completed = stdexec::sync_wait(std::move(work));
+  REQUIRE(completed.has_value());
+  REQUIRE(continuations == 2);
+}
+
+TEST_CASE("default draw succeeds without drawing while presenter is suspended", "[vkexec][draw][gpu]")
+{
+  headless_fixture fixture;
+  REQUIRE(fixture.win_.resize(0, 0));
+  auto const completed = stdexec::sync_wait(fixture.draw_sender());
+  REQUIRE(completed.has_value());
+  REQUIRE(fixture.win_.needs_resize());
 }
 
 TEST_CASE("presenter suspends at zero extent and resumes after resize", "[vkexec][draw][gpu]")
@@ -453,3 +406,173 @@ TEST_CASE("draw_layers presents with presenter-owned recording", "[vkexec][draw]
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)
+
+#if VKEXEC_HAS_EXCEPTIONS
+TEST_CASE("recording exception recovers the same headless presenter", "[vkexec][draw][gpu][failure]")
+{
+  headless_fixture fixture;
+  std::promise<bool> done;
+  auto future = done.get_future();
+  draw_error_receiver receiver{ &done };
+  vkexec::detail::draw_backend backend{ fixture.win_.ctx(), fixture.win_ };
+  // Keep the receiver and presenter alive even if the deadline assertion fails.
+  draw_completion_guard drain{ future };
+  vkexec::detail::start_draw_async_impl(
+    true,
+    backend,
+    [&](vkexec::frame &drawn) -> void {
+      fixture.pipeline_.record_pass(
+        drawn.command_buffer_, fixture.win_.render_pass(), drawn.framebuffer_, drawn.extent_, triangle_vertices);
+      throw std::runtime_error("injected recording failure");
+    },
+    receiver);
+  // The cleanup frame uses asynchronous retirement before reporting the error.
+  REQUIRE(future.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+  REQUIRE(future.get());
+  REQUIRE_FALSE(fixture.win_.needs_resize());
+  auto retry = vkexec::test::sync_wait_sender(fixture.draw_sender());
+  REQUIRE(vkexec::test::sync_wait_completed(retry));
+}
+#endif
+
+#ifdef VKEXEC_TEST_VULKAN_DISPATCH
+TEST_CASE("failed draw restores or invalidates its headless presenter before completion",
+  "[vkexec][draw][gpu][failure]")
+{
+  headless_fixture fixture;
+  bool recreation_required{};
+  fail_draw_finish = false;
+  fail_draw_submit = false;
+  fail_draw_present = false;
+  SECTION("finish recording fails") { fail_draw_finish = true; }
+  SECTION("submission fails") { fail_draw_submit = true; }
+  SECTION("presentation fails") { fail_draw_present = recreation_required = true; }
+  SECTION("recovery submission also fails")
+  {
+    fail_draw_finish = true;
+    fail_draw_submit = true;
+    recreation_required = true;
+  }
+  vkexec::detail::test_vulkan_dispatch dispatch;
+  dispatch.queue_submit_ = draw_submit_fault;
+  auto const *submit2_name =
+    fixture.win_.ctx().capabilities().api_version_ >= VK_API_VERSION_1_3 ? "vkQueueSubmit2" : "vkQueueSubmit2KHR";
+  real_draw_submit2 =
+    reinterpret_cast<PFN_vkQueueSubmit2>(vkGetDeviceProcAddr(fixture.win_.ctx().device(), submit2_name));
+  dispatch.queue_submit2_ = real_draw_submit2 ? draw_submit2_fault : nullptr;
+  dispatch.end_command_buffer_ = draw_finish_fault;
+  dispatch.queue_present_ = draw_present_fault;
+  {
+    draw_dispatch_install installed{ dispatch, fixture.win_.ctx() };
+    auto failed = vkexec::test::sync_wait_sender(fixture.draw_sender());
+    REQUIRE(failed.failed());
+    REQUIRE(fixture.win_.needs_resize() == recreation_required);
+  }
+  if (recreation_required) {
+    // This also proves frame_open_ was released before error completion.
+    REQUIRE(fixture.win_.resize(presenter_width, presenter_height));
+    REQUIRE_FALSE(fixture.win_.needs_resize());
+  }
+  auto retry = vkexec::test::sync_wait_sender(fixture.draw_sender());
+  REQUIRE(vkexec::test::sync_wait_completed(retry));
+}
+#endif
+
+TEST_CASE("draw terminal callback releases the final runtime owners safely", "[vkexec][draw][gpu][lifetime]")
+{
+  auto fixture = std::make_unique<headless_fixture>();
+  auto const host_thread = fixture->win_.ctx().host_agent_thread_id();
+  auto retired = vkexec::detail::retirement_future(vkexec::detail::context_access::state(fixture->win_.ctx()));
+  std::weak_ptr<vkexec::detail::context_state> runtime = vkexec::detail::context_access::state(fixture->win_.ctx());
+  auto probe = std::make_shared<draw_owner_release_state>();
+  probe->starter_thread_ = std::this_thread::get_id();
+  auto future = probe->completed_.get_future();
+  using operation =
+    decltype(stdexec::connect(std::declval<vkexec::draw_sender>(), std::declval<draw_owner_release_receiver>()));
+  auto op = std::unique_ptr<operation>{ new operation(
+    stdexec::connect(fixture->draw_sender(), draw_owner_release_receiver{ probe })) };
+  probe->release_owners_ = [&]() noexcept -> void {
+    op.reset();
+    fixture.reset();
+  };
+  draw_completion_guard drain{ future };
+  stdexec::start(*op);
+  REQUIRE(probe->entered_.try_acquire_for(std::chrono::seconds(5)));
+  // start() has now returned. The only runtime owners are in op/fixture; the
+  // promise, weak_ptr, retirement future and probe do not retain the context.
+  probe->release_.release();
+  REQUIRE(future.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+  REQUIRE(future.get());
+  REQUIRE(!op);
+  REQUIRE(!fixture);
+  if (retired.wait_for(std::chrono::seconds(5)) != std::future_status::ready) {
+    fail_draw_test_timeout("runtime retirement");
+  }
+  // Expiration alone is insufficient: this future is satisfied after actual
+  // worker joins and device destruction by the separate retirement executor.
+  retired.get();
+  REQUIRE(runtime.expired());
+  // A usable fixture must exercise an actual submission, not inline no-frame success.
+  REQUIRE(probe->completion_thread_ != probe->starter_thread_);
+  REQUIRE(probe->completion_thread_ != host_thread);
+}
+
+#ifdef VKEXEC_TEST_VULKAN_DISPATCH
+TEST_CASE("draw slot reuse preserves fences while completion is delayed", "[vkexec][draw][gpu][failure]")
+{
+  headless_fixture fixture;
+  draw_slot_delay delay;
+  draw_slot_delay_scope delay_scope{ delay };
+  auto const *submit2_name =
+    fixture.win_.ctx().capabilities().api_version_ >= VK_API_VERSION_1_3 ? "vkQueueSubmit2" : "vkQueueSubmit2KHR";
+  delay.submit2_ = reinterpret_cast<PFN_vkQueueSubmit2>(vkGetDeviceProcAddr(fixture.win_.ctx().device(), submit2_name));
+  vkexec::detail::test_vulkan_dispatch dispatch;
+  dispatch.queue_submit_ = draw_slot_submit;
+  dispatch.queue_submit2_ = delay.submit2_ ? draw_slot_submit2 : nullptr;
+  dispatch.wait_for_fences_ = draw_slot_wait;
+  draw_dispatch_install installed{ dispatch, fixture.win_.ctx() };
+  std::array<std::shared_ptr<draw_slot_outcome>, 4> outcomes;
+  std::array<std::future<bool>, 4> completed;
+  for (std::size_t index{}; index < outcomes.size(); ++index) {
+    outcomes[index] = std::make_shared<draw_slot_outcome>();
+    completed[index] = outcomes[index]->completed_.get_future();
+  }
+  // D starts on the worker from A's completion, while B's registration is still
+  // pending. Reuse must not wait for the same worker to deliver B's completion.
+  auto d = stdexec::connect(fixture.draw_sender(), draw_slot_receiver{ outcomes[3] });
+  auto a =
+    stdexec::connect(fixture.draw_sender(), draw_slot_receiver{ outcomes[0], [&]() noexcept { stdexec::start(d); } });
+  auto b = stdexec::connect(fixture.draw_sender(), draw_slot_receiver{ outcomes[1] });
+  auto c = stdexec::connect(fixture.draw_sender(), draw_slot_receiver{ outcomes[2] });
+  draw_completion_guard guard_a{ completed[0] };
+  draw_completion_guard guard_b{ completed[1] };
+  draw_completion_guard guard_c{ completed[2] };
+  draw_completion_guard guard_d{ completed[3] };
+  stdexec::start(a);
+  REQUIRE(delay.entered_.try_acquire_for(std::chrono::seconds(5)));
+  auto const first_fence = delay.first_.load();
+  REQUIRE(first_fence != VK_NULL_HANDLE);
+  REQUIRE(vkGetFenceStatus(fixture.win_.ctx().device(), first_fence) == VK_SUCCESS);
+  REQUIRE(outcomes[0]->terminals_.load() == 0);
+  stdexec::start(b);
+  stdexec::start(c);
+  auto const three_submissions = delay.wait_for_submissions(3);
+  REQUIRE(three_submissions.has_value());
+  REQUIRE(three_submissions->count_ == 3);
+  REQUIRE(three_submissions->fences_[2] != first_fence);
+  // A still owns its signaled generation even after the first slot was reused.
+  REQUIRE(vkGetFenceStatus(fixture.win_.ctx().device(), first_fence) == VK_SUCCESS);
+  REQUIRE(outcomes[0]->terminals_.load() == 0);
+  delay.release_.release();
+  for (std::size_t index{}; index < completed.size(); ++index) {
+    REQUIRE(completed[index].wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+    REQUIRE(completed[index].get());
+    REQUIRE(outcomes[index]->terminals_.load() == 1);
+    REQUIRE(outcomes[index]->values_.load() == 1);
+  }
+  auto const four_submissions = delay.wait_for_submissions(4);
+  REQUIRE(four_submissions.has_value());
+  REQUIRE(four_submissions->count_ == 4);
+  REQUIRE(four_submissions->fences_[3] != four_submissions->fences_[1]);
+}
+#endif
