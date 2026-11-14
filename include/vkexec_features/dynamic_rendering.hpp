@@ -8,6 +8,11 @@ namespace vkexec::feat {
 /**
  * Feature tag for dynamic rendering (core 1.3 / `VK_KHR_dynamic_rendering`).
  *
+ * Enables the device feature. Vulkan 1.3 records `vkCmdBeginRendering` and
+ * `vkCmdEndRendering`. Vulkan 1.2 with `VK_KHR_dynamic_rendering` records
+ * `vkCmdBeginRenderingKHR` and `vkCmdEndRenderingKHR`, loaded with
+ * `vkGetDeviceProcAddr`. Pipelines use `VkPipelineRenderingCreateInfo`.
+ *
  * @see feature_traits, configure, available
  */
 struct dynamic_rendering

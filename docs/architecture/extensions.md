@@ -35,7 +35,7 @@ Context creation merges library baseline requirements with caller requirements. 
 
 ## Optional extensions
 
-Descriptor heap and dynamic rendering support live in their own extension modules. Core semantic types should not acquire extension-specific fields merely to serve one backend.
+Descriptor-heap support lives in its own extension module. Dynamic rendering is a device feature negotiated by `vkexec_features`. Callers record `vkCmdBeginRendering` on Vulkan 1.3 and `vkCmdBeginRenderingKHR` on the Vulkan 1.2 extension path. Core semantic types should not acquire extension-specific fields merely to serve one backend.
 
 ## Backend-specific procedure loading
 
