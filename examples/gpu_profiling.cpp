@@ -30,13 +30,7 @@ constexpr float initial_value = 1.0F;
 constexpr float first_add = 2.0F;
 constexpr float second_add = 3.0F;
 constexpr double nanoseconds_per_millisecond = 1'000'000.0;
-constexpr std::string_view shader = R"(
-#version 450
-layout(local_size_x = 64) in;
-layout(set = 0, binding = 0) buffer Values { float data[]; } values;
-layout(push_constant) uniform Push { float addend; } pc;
-void main() { values.data[gl_GlobalInvocationID.x] += pc.addend; }
-)";
+#include "shaders/gpu_profiling/shader.hpp"
 
 struct parameters
 {
@@ -58,8 +52,7 @@ auto run() -> int
       .push_constant_size_ = sizeof(parameters),
       .specialization_ = {},
       .local_size_ = { local_size, 1, 1 },
-    },
-    "profiling.comp"));
+    }));
   std::array<vkexec::storage_binding, 1> const buffers{ vkexec::storage_binding{
     .buffer_ = values.vk_buffer(), .byte_size_ = values.size() * sizeof(float) } };
   auto bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(pipeline, buffers));

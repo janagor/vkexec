@@ -17,7 +17,7 @@ add_executable(particles particles.cpp)
 add_executable(layers layers.cpp)
 add_executable(mesh mesh.cpp load_gltf_mesh.cpp)
 
-if(vkexec_BUILD_PROFILING AND vkexec_BUILD_TOOLS)
+if(vkexec_BUILD_PROFILING)
   add_executable(gpu_profiling gpu_profiling.cpp)
   target_link_libraries(
     gpu_profiling
@@ -26,7 +26,6 @@ if(vkexec_BUILD_PROFILING AND vkexec_BUILD_TOOLS)
             vkexec::vkexec
             vkexec::profiling
             vkexec::vma
-            vkexec::tools
             vkexec_exception_options)
   set_target_properties(gpu_profiling PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   vkexec_configure_linker(gpu_profiling)
@@ -121,24 +120,6 @@ foreach(
   target_link_libraries(${example} PRIVATE vkexec::vma vkexec_exception_options)
 endforeach()
 
-if(vkexec_BUILD_TOOLS)
-  foreach(
-    example
-    compute
-    compute_execution
-    tensor_sim
-    sort
-    passes
-    spirv
-    triangle
-    graphics_execution
-    heap_present
-    particles
-    layers
-    mesh)
-    target_link_libraries(${example} PRIVATE vkexec::tools)
-  endforeach()
-endif()
 
 vkexec_configure_linker(compute)
 vkexec_configure_linker(compute_execution)

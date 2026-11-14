@@ -1,0 +1,24 @@
+#version 450
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) buffer PosX { float data[]; } pos_x;
+layout(set = 0, binding = 1) buffer PosY { float data[]; } pos_y;
+layout(set = 0, binding = 2) buffer VelX { float data[]; } vel_x;
+layout(set = 0, binding = 3) buffer VelY { float data[]; } vel_y;
+layout(push_constant) uniform Push {
+  float delta_time;
+} pc;
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  float px = pos_x.data[i];
+  float py = pos_y.data[i];
+  float vx = vel_x.data[i];
+  float vy = vel_y.data[i];
+  px = px + vx * pc.delta_time;
+  py = py + vy * pc.delta_time;
+  if (px <= -1.0 || px >= 1.0) vx = -vx;
+  if (py <= -1.0 || py >= 1.0) vy = -vy;
+  pos_x.data[i] = px;
+  pos_y.data[i] = py;
+  vel_x.data[i] = vx;
+  vel_y.data[i] = vy;
+}

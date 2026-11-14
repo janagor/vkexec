@@ -42,18 +42,7 @@ constexpr std::int64_t single_pass = 1;
 constexpr std::int64_t few_passes = 4;
 constexpr std::int64_t many_passes = 16;
 constexpr std::int64_t dense_passes = 64;
-constexpr std::string_view shader = R"(
-#version 450
-layout(local_size_x = 256) in;
-layout(set = 0, binding = 0) readonly buffer Input { uint values[]; } source;
-layout(set = 0, binding = 1) writeonly buffer Output { uint values[]; } destination;
-const uint multiplier = 3;
-const uint increment = 1;
-void main() {
-  uint index = gl_GlobalInvocationID.x;
-  destination.values[index] = source.values[index] * multiplier + increment;
-}
-)";
+#include "shaders/compute_comparison/shader.hpp"
 
 enum class mode : std::uint8_t { raw_matched, raw_optimized, record_into, owned };
 using clock_type = std::chrono::steady_clock;
@@ -107,7 +96,7 @@ struct fixture
     vkexec::layout_desc layout{};
     layout.bindings_ = { vkexec::buffer_access::readonly, vkexec::buffer_access::writeonly };
     layout.local_size_ = { workgroup_size, unit_extent, unit_extent };
-    auto pipeline = vkexec::create(ctx_, shader, layout, "compute_comparison.comp");
+    auto pipeline = vkexec::create(ctx_, shader, layout);
     if (!pipeline) { return vkexec::fail(pipeline); }
     pipeline_ = std::move(*pipeline);
     for (std::uint32_t index{}; index < buffer_count; ++index) {

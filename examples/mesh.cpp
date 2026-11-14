@@ -28,25 +28,9 @@ constexpr std::uint32_t window_height = 600;
 
 constexpr char const *gltf_path = VKEXEC_MESH_GLTF_PATH;
 
-constexpr std::string_view mesh_vert = R"(
-#version 450
-layout(location = 0) in vec3 inPosition;
-layout(location = 1) in vec3 inColor;
-layout(location = 0) out vec3 vColor;
-void main() {
-  gl_Position = vec4(inPosition, 1.0);
-  vColor = inColor;
-}
-)";
+#include "shaders/mesh/mesh_vert.hpp"
 
-constexpr std::string_view mesh_frag = R"(
-#version 450
-layout(location = 0) in vec3 vColor;
-layout(location = 0) out vec4 outColor;
-void main() {
-  outColor = vec4(vColor, 1.0);
-}
-)";
+#include "shaders/mesh/mesh_frag.hpp"
 }// namespace
 
 // NOLINTNEXTLINE(bugprone-exception-escape)

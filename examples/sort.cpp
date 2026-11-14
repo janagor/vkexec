@@ -26,28 +26,7 @@ constexpr float value_max = 1000.0F;
 constexpr float epsilon = 1.0E-4F;
 constexpr std::uint32_t local_size_x = 64;
 
-constexpr std::string_view sort_glsl = R"(
-#version 450
-layout(local_size_x = 64) in;
-layout(set = 0, binding = 0) buffer Data { float data[]; } data_buf;
-layout(push_constant) uniform Push {
-  int offset;
-  int n;
-} pc;
-void main() {
-  uint idx = gl_GlobalInvocationID.x;
-  int left = int(2 * idx) + pc.offset;
-  int right = left + 1;
-  if (right < pc.n) {
-    float left_value = data_buf.data[left];
-    float right_value = data_buf.data[right];
-    if (left_value > right_value) {
-      data_buf.data[left] = right_value;
-      data_buf.data[right] = left_value;
-    }
-  }
-}
-)";
+#include "shaders/sort/sort_spirv.hpp"
 
 struct sort_params
 {
@@ -78,7 +57,7 @@ static auto run() -> int
 
   using enum vkexec::buffer_access;
   auto pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx,
-    sort_glsl,
+    sort_spirv,
     vkexec::layout_desc{
       .binding_kinds_ = {},
       .binding_slots_ = {},
@@ -86,8 +65,7 @@ static auto run() -> int
       .push_constant_size_ = sizeof(sort_params),
       .specialization_ = {},
       .local_size_ = { local_size_x, 1, 1 },
-    },
-    "sort.comp"));
+    }));
 
   std::array<vkexec::storage_binding, 1> const buffers{ vkexec::storage_binding{
     .buffer_ = data.vk_buffer(), .byte_size_ = data.size() * sizeof(float) } };

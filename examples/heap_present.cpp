@@ -57,10 +57,7 @@ constexpr float clear_g = 0.35F;
 constexpr float clear_b = 0.55F;
 constexpr float clear_a = 1.0F;
 constexpr VkFormat heap_graphics_format = VK_FORMAT_R8G8B8A8_UNORM;
-constexpr std::string_view heap_glsl = R"(#version 460
-layout(local_size_x = 64) in;
-void main() {}
-)";
+#include "shaders/heap_present/heap_spirv.hpp"
 
 struct heap_push
 {
@@ -298,9 +295,8 @@ auto run_heap_compute(vkexec::context &ctx) -> bool
 
   auto pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(vkexec::descriptor_heap,
     ctx,
-    heap_glsl,
-    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size },
-    "heap_present.comp"));
+    heap_spirv,
+    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size }));
 
   heap_push const params{ .count_ = work_count };
   auto outcome = vkexec::try_sync_wait(stdexec::schedule(ctx.get_scheduler())

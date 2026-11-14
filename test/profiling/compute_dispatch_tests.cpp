@@ -19,11 +19,7 @@
 
 namespace {
 
-constexpr std::string_view compute_glsl = R"(
-#version 450
-layout(local_size_x = 1) in;
-void main() {}
-)";
+#include "shaders/compute_dispatch_tests/compute_spirv.hpp"
 constexpr std::uint32_t local_size = 1;
 constexpr std::size_t push_constant_size = 0;
 
@@ -36,14 +32,13 @@ TEST_CASE("profiled compute dispatch reports a valid GPU sample", "[vkexec][prof
   REQUIRE(profiler);
   if (!profiler->supported(ctx->compute_queue_ref())) { SKIP("compute queue has no timestamp support"); }
   auto pipeline = vkexec::test::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx,
-    compute_glsl,
+    compute_spirv,
     vkexec::layout_desc{ .binding_kinds_ = {},
       .binding_slots_ = {},
       .bindings_ = {},
       .push_constant_size_ = push_constant_size,
       .specialization_ = {},
-      .local_size_ = { local_size, local_size, local_size } },
-    "profiled.comp"));
+      .local_size_ = { local_size, local_size, local_size } }));
   auto bind = vkexec::bind_compute(pipeline.resources()).with_resources({}, {});
   auto graph =
     stdexec::schedule(ctx->get_scheduler())

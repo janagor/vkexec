@@ -23,25 +23,7 @@ constexpr float damping = 0.99F;
 constexpr float epsilon = 1.0E-4F;
 constexpr std::uint32_t local_size_x = 64;
 
-constexpr std::string_view sim_glsl = R"(
-#version 450
-layout(local_size_x = 64) in;
-layout(set = 0, binding = 0) buffer Positions { float data[]; } positions;
-layout(set = 0, binding = 1) buffer Velocities { float data[]; } velocities;
-layout(push_constant) uniform Push {
-  float dt;
-  float damping;
-} pc;
-void main() {
-  uint i = gl_GlobalInvocationID.x;
-  float velocity = velocities.data[i];
-  float position = positions.data[i];
-  velocity = velocity * pc.damping;
-  position = position + velocity * pc.dt;
-  positions.data[i] = position;
-  velocities.data[i] = velocity;
-}
-)";
+#include "shaders/compute_execution/sim_spirv.hpp"
 
 struct sim_params
 {
@@ -62,7 +44,7 @@ static auto run() -> int
 
   using enum vkexec::buffer_access;
   auto resources_result = vkexec::create(*ctx,
-    sim_glsl,
+    sim_spirv,
     vkexec::layout_desc{
       .binding_kinds_ = {},
       .binding_slots_ = {},
@@ -70,8 +52,7 @@ static auto run() -> int
       .push_constant_size_ = sizeof(sim_params),
       .specialization_ = {},
       .local_size_ = { local_size_x, 1, 1 },
-    },
-    "sim_execution.comp");
+    });
   if (!resources_result) { vkexec::examples::abort_with_error(resources_result.error()); }
   auto resources = vkexec::expected_take(resources_result);
 

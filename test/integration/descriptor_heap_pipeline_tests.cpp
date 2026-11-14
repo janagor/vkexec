@@ -48,25 +48,11 @@ namespace {
 constexpr std::uint32_t work_count = 64;
 constexpr VkDeviceSize storage_bytes = 256;
 
-constexpr std::string_view heap_compute_glsl = R"(#version 460
-layout(local_size_x = 64) in;
-void main() {}
-)";
+#include "shaders/descriptor_heap_pipeline_tests/heap_compute_spirv.hpp"
 
-constexpr std::string_view heap_spec_glsl = R"(#version 460
-layout(local_size_x = 64) in;
-layout(constant_id = 0) const uint kCount = 1;
-void main() {
-  if (gl_GlobalInvocationID.x >= kCount) { return; }
-}
-)";
+#include "shaders/descriptor_heap_pipeline_tests/heap_spec_spirv.hpp"
 
-constexpr std::string_view heap_write_glsl = R"(#version 460
-#extension GL_EXT_descriptor_heap : require
-layout(local_size_x = 1) in;
-layout(descriptor_heap) buffer Storage { uint value[]; } buffers[];
-void main() { buffers[0].value[0] += 1u; }
-)";
+#include "shaders/descriptor_heap_pipeline_tests/heap_write_spirv.hpp"
 
 constexpr std::uint32_t initial_heap_value = 0;
 constexpr std::uint32_t expected_heap_value = 2;
@@ -105,9 +91,8 @@ TEST_CASE("compute_pipeline can create a descriptor-heap null layout", "[vkexec]
   auto allocator = vkexec::test::require_allocator(*ctx);
   auto pipe = vkexec::test::sync_wait_value(vkexec::factory::make_compute_pipeline(vkexec::descriptor_heap,
     *ctx,
-    heap_compute_glsl,
-    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size },
-    "heap.comp"));
+    heap_compute_spirv,
+    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size }));
   REQUIRE(pipe.resources().pipeline_ != VK_NULL_HANDLE);
   REQUIRE(pipe.resources().pipeline_layout_ == VK_NULL_HANDLE);
   REQUIRE(pipe.resources().set_layout_ == VK_NULL_HANDLE);
@@ -126,9 +111,8 @@ TEST_CASE("descriptor-heap compute_pipeline accepts specialization constants", "
   auto allocator = vkexec::test::require_allocator(*ctx);
   auto pipe = vkexec::test::sync_wait_value(vkexec::factory::make_compute_pipeline(vkexec::descriptor_heap,
     *ctx,
-    heap_spec_glsl,
-    vkexec::heap_layout_desc{ .specialization_ = { work_count }, .local_size_ = vkexec::default_local_size },
-    "heap_spec.comp"));
+    heap_spec_spirv,
+    vkexec::heap_layout_desc{ .specialization_ = { work_count }, .local_size_ = vkexec::default_local_size }));
   REQUIRE(pipe.resources().pipeline_ != VK_NULL_HANDLE);
 }
 
@@ -144,9 +128,8 @@ TEST_CASE("compute_pass records push data for descriptor-heap pipelines", "[vkex
   auto allocator = vkexec::test::require_allocator(*ctx);
   auto pipe = vkexec::test::sync_wait_value(vkexec::factory::make_compute_pipeline(vkexec::descriptor_heap,
     *ctx,
-    heap_compute_glsl,
-    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size },
-    "heap_pass.comp"));
+    heap_compute_spirv,
+    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size }));
 
   heap_push const params{ .count_ = work_count };
   auto waited = vkexec::test::sync_wait_sender(stdexec::schedule(ctx->get_scheduler())
@@ -172,9 +155,8 @@ TEST_CASE("dispatch_compute builds descriptor-heap algorithm passes", "[vkexec][
   vkexec::algorithm const algo =
     vkexec::test::sync_wait_value(vkexec::factory::make_compute_pipeline(vkexec::descriptor_heap,
       *ctx,
-      heap_compute_glsl,
-      vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size },
-      "heap_dispatch.comp"));
+      heap_compute_spirv,
+      vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size }));
 
   heap_push const params{ .count_ = work_count };
   auto waited = vkexec::test::sync_wait_sender(
@@ -223,9 +205,8 @@ TEST_CASE("descriptor-heap shader accesses explicitly declared storage", "[vkexe
   REQUIRE(heap.flush());
   auto pipe = vkexec::test::sync_wait_value(vkexec::factory::make_compute_pipeline(vkexec::descriptor_heap,
     *ctx,
-    heap_write_glsl,
-    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = { single_workgroup, 1, 1 } },
-    "heap_write.comp"));
+    heap_write_spirv,
+    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = { single_workgroup, 1, 1 } }));
   auto const heap_address = heap.device_address();
   REQUIRE(heap_address);
   if (layout.resource_heap_alignment_ != 0) { REQUIRE(*heap_address % layout.resource_heap_alignment_ == 0); }
@@ -299,9 +280,8 @@ TEST_CASE("tagged create draws without owning pipeline", "[vkexec][descriptor_he
     .sampler_infos_ = {} };
   auto resources_result = vkexec::create(vkexec::descriptor_heap,
     *ctx,
-    heap_compute_glsl,
-    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size },
-    "heap_execution.comp");
+    heap_compute_spirv,
+    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size });
   REQUIRE(resources_result.has_value());
   auto resources = vkexec::expected_take(resources_result);
   REQUIRE(resources.pipeline_ != VK_NULL_HANDLE);
@@ -341,9 +321,7 @@ TEST_CASE("create builds null-layout DR pipeline", "[vkexec][descriptor_heap][gp
       .depth_write_ = false,
       .color_formats_ = { VK_FORMAT_R8G8B8A8_UNORM },
       .depth_format_ = VK_FORMAT_UNDEFINED,
-    },
-    "heap_gfx.vert",
-    "heap_gfx.frag");
+    });
   REQUIRE(resources_result.has_value());
   auto resources = vkexec::expected_take(resources_result);
   REQUIRE(resources.pipeline_ != VK_NULL_HANDLE);
@@ -375,9 +353,7 @@ TEST_CASE("graphics_pipeline tag factory owns null-layout DR pipeline", "[vkexec
       .depth_test_ = false,
       .depth_write_ = false,
       .color_formats_ = { VK_FORMAT_R8G8B8A8_UNORM },
-    },
-    "heap_own.vert",
-    "heap_own.frag"));
+    }));
   REQUIRE(pipe.resources().pipeline_ != VK_NULL_HANDLE);
   REQUIRE(pipe.bind().pipeline_ == pipe.resources().pipeline_);
   REQUIRE(pipe.bind().layout_ == VK_NULL_HANDLE);

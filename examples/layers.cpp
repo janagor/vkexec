@@ -20,45 +20,13 @@ constexpr float clear_r = 0.05F;
 constexpr float clear_g = 0.05F;
 constexpr float clear_b = 0.08F;
 
-constexpr std::string_view background_vert = R"(
-#version 450
-layout(location = 0) out vec3 vColor;
-void main() {
-  vec2 pos[3] = vec2[](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
-  vec3 col[3] = vec3[](vec3(0.08, 0.10, 0.35), vec3(0.45, 0.12, 0.55), vec3(0.10, 0.40, 0.50));
-  gl_Position = vec4(pos[gl_VertexIndex], 0.0, 1.0);
-  vColor = col[gl_VertexIndex];
-}
-)";
+#include "shaders/layers/background_vert.hpp"
 
-constexpr std::string_view gradient_frag = R"(
-#version 450
-layout(location = 0) in vec3 vColor;
-layout(location = 0) out vec4 outColor;
-void main() {
-  outColor = vec4(vColor, 1.0);
-}
-)";
+#include "shaders/layers/gradient_frag.hpp"
 
-constexpr std::string_view foreground_vert = R"(
-#version 450
-layout(location = 0) out vec3 vColor;
-void main() {
-  vec2 pos[3] = vec2[](vec2(0.0, -0.35), vec2(0.35, 0.35), vec2(-0.35, 0.35));
-  vec3 col[3] = vec3[](vec3(1.0, 0.95, 0.2), vec3(1.0, 0.35, 0.55), vec3(0.35, 0.85, 1.0));
-  gl_Position = vec4(pos[gl_VertexIndex], 0.0, 1.0);
-  vColor = col[gl_VertexIndex];
-}
-)";
+#include "shaders/layers/foreground_vert.hpp"
 
-constexpr std::string_view tinted_frag = R"(
-#version 450
-layout(location = 0) in vec3 vColor;
-layout(location = 0) out vec4 outColor;
-void main() {
-  outColor = vec4(vColor, 0.85);
-}
-)";
+#include "shaders/layers/tinted_frag.hpp"
 }// namespace
 
 // NOLINTNEXTLINE(bugprone-exception-escape)

@@ -33,15 +33,7 @@ constexpr std::size_t count = 8;
 constexpr float fill = 1.5F;
 constexpr std::uint32_t local_size = 8;
 
-constexpr std::string_view scale_glsl = R"(
-#version 450
-layout(local_size_x = 8) in;
-layout(set = 0, binding = 0) buffer Values { float data[]; } values;
-layout(push_constant) uniform Push { float scale; } pc;
-void main() {
-  values.data[gl_GlobalInvocationID.x] *= pc.scale;
-}
-)";
+#include "shaders/tensor_pipeline_tests/scale_spirv.hpp"
 
 struct scale_params
 {
@@ -66,7 +58,7 @@ TEST_CASE("tensor_pass uploads, dispatches, and downloads tensors", "[vkexec][te
   auto values = vkexec::test::sync_wait_value(vkexec::factory::make_tensor(allocator, count, fill));
 
   auto resources_result = vkexec::create(*ctx,
-    scale_glsl,
+    scale_spirv,
     vkexec::layout_desc{
       .binding_kinds_ = {},
       .binding_slots_ = {},
@@ -74,8 +66,7 @@ TEST_CASE("tensor_pass uploads, dispatches, and downloads tensors", "[vkexec][te
       .push_constant_size_ = sizeof(scale_params),
       .specialization_ = {},
       .local_size_ = { local_size, 1, 1 },
-    },
-    "tensor_pass.comp");
+    });
   REQUIRE(resources_result);
   auto pipeline = vkexec::owned::compute_pipeline::make(
     *ctx, std::make_unique<vkexec::handles::compute_pipeline>(vkexec::expected_take(resources_result)));

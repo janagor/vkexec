@@ -41,42 +41,11 @@ namespace {
 
 constexpr std::uint32_t local_size = 64;
 
-constexpr std::string_view sim_glsl = R"(
-#version 450
-layout(local_size_x = 64) in;
-layout(set = 0, binding = 0) buffer Positions { float data[]; } positions;
-layout(set = 0, binding = 1) buffer Velocities { float data[]; } velocities;
-layout(push_constant) uniform Push { float dt; float damping; } pc;
-void main() {
-  uint i = gl_GlobalInvocationID.x;
-  float v = velocities.data[i] * pc.damping;
-  float p = positions.data[i] + v * pc.dt;
-  velocities.data[i] = v;
-  positions.data[i] = p;
-}
-)";
+#include "shaders/gpu_tests/sim_spirv.hpp"
 
-constexpr std::string_view add_glsl = R"(
-#version 450
-layout(local_size_x = 64) in;
-layout(set = 0, binding = 0) buffer Values { float data[]; } values;
-layout(push_constant) uniform Push { float value; } pc;
-void main() {
-  uint i = gl_GlobalInvocationID.x;
-  values.data[i] = values.data[i] + pc.value;
-}
-)";
+#include "shaders/gpu_tests/add_spirv.hpp"
 
-constexpr std::string_view scale_glsl = R"(
-#version 450
-layout(local_size_x = 64) in;
-layout(set = 0, binding = 0) buffer Values { float data[]; } values;
-layout(push_constant) uniform Push { float value; } pc;
-void main() {
-  uint i = gl_GlobalInvocationID.x;
-  values.data[i] = values.data[i] * pc.value;
-}
-)";
+#include "shaders/gpu_tests/scale_spirv.hpp"
 
 struct sim_params
 {
@@ -146,8 +115,7 @@ TEST_CASE("headless compute pipeline updates buffers", "[vkexec][gpu]")
   auto allocator = vkexec::test::require_allocator(*ctx);
   auto positions = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, count, 0.0F));
   auto velocities = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, count, initial_velocity));
-  auto pipe = vkexec::test::sync_wait_value(
-    vkexec::factory::make_compute_pipeline(*ctx, sim_glsl, make_sim_layout(), "sim.comp"));
+  auto pipe = vkexec::test::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx, sim_spirv, make_sim_layout()));
 
   auto set_result = pipe.allocate_set();
   REQUIRE(set_result.has_value());
@@ -191,10 +159,8 @@ TEST_CASE("classic compute borrowable path without owning pipeline", "[vkexec][g
   auto positions = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, count, 0.0F));
   auto velocities = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, count, initial_velocity));
 
-  auto resources_result = vkexec::create(*ctx,
-    sim_glsl,
-    vkexec::layout_desc_from_schema(sim_schema{}, sizeof(sim_params), { local_size, 1, 1 }),
-    "sim_execution.comp");
+  auto resources_result = vkexec::create(
+    *ctx, sim_spirv, vkexec::layout_desc_from_schema(sim_schema{}, sizeof(sim_params), { local_size, 1, 1 }));
   REQUIRE(resources_result.has_value());
   auto resources = vkexec::expected_take(resources_result);
 
@@ -217,10 +183,7 @@ TEST_CASE("classic compute borrowable path without owning pipeline", "[vkexec][g
 
 TEST_CASE("classic resource_table lowers image and sampler entries", "[vkexec][gpu][resource_table]")
 {
-  constexpr std::string_view empty_compute_glsl = R"(#version 450
-layout(local_size_x = 1) in;
-void main() {}
-)";
+#include "shaders/gpu_tests/empty_compute_spirv.hpp"
 
   auto ctx = vkexec::test::require_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
@@ -232,8 +195,7 @@ void main() {}
       .queue_families_ = {} }));
   auto view = vkexec::test::sync_wait_value(vkexec::vma::factory::make_image_view(*ctx, img));
   auto image_sampler = vkexec::test::sync_wait_value(vkexec::factory::make_sampler(*ctx));
-  auto resources_result =
-    vkexec::create(*ctx, empty_compute_glsl, vkexec::layout_desc_from_schema(image_schema{}), "table_images.comp");
+  auto resources_result = vkexec::create(*ctx, empty_compute_spirv, vkexec::layout_desc_from_schema(image_schema{}));
   REQUIRE(resources_result.has_value());
   auto resources = vkexec::expected_take(resources_result);
   auto const table = vkexec::make_resource_table(image_schema{},
@@ -260,10 +222,10 @@ TEST_CASE("chained compute passes reuse descriptor sets safely", "[vkexec][gpu]"
   auto ctx = vkexec::test::require_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
   auto values = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, count, initial));
-  auto add_pipe = vkexec::test::sync_wait_value(
-    vkexec::factory::make_compute_pipeline(*ctx, add_glsl, make_one_buffer_layout(), "add.comp"));
-  auto scale_pipe = vkexec::test::sync_wait_value(
-    vkexec::factory::make_compute_pipeline(*ctx, scale_glsl, make_one_buffer_layout(), "scale.comp"));
+  auto add_pipe =
+    vkexec::test::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx, add_spirv, make_one_buffer_layout()));
+  auto scale_pipe =
+    vkexec::test::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx, scale_spirv, make_one_buffer_layout()));
 
   auto set_result = add_pipe.allocate_set();
   REQUIRE(set_result.has_value());
@@ -306,10 +268,10 @@ TEST_CASE("chained compute_pass graph completes asynchronously", "[vkexec][gpu]"
   auto ctx = vkexec::test::require_context();
   auto allocator = vkexec::test::require_allocator(*ctx);
   auto values = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, count, initial));
-  auto add_pipe = vkexec::test::sync_wait_value(
-    vkexec::factory::make_compute_pipeline(*ctx, add_glsl, make_one_buffer_layout(), "add.comp"));
-  auto scale_pipe = vkexec::test::sync_wait_value(
-    vkexec::factory::make_compute_pipeline(*ctx, scale_glsl, make_one_buffer_layout(), "scale.comp"));
+  auto add_pipe =
+    vkexec::test::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx, add_spirv, make_one_buffer_layout()));
+  auto scale_pipe =
+    vkexec::test::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx, scale_spirv, make_one_buffer_layout()));
 
   auto set_result = add_pipe.allocate_set();
   REQUIRE(set_result.has_value());

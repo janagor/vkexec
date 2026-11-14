@@ -1,0 +1,20 @@
+#version 450
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) buffer Data { float data[]; } data_buf;
+layout(push_constant) uniform Push {
+  int offset;
+  int n;
+} pc;
+void main() {
+  uint idx = gl_GlobalInvocationID.x;
+  int left = int(2 * idx) + pc.offset;
+  int right = left + 1;
+  if (right < pc.n) {
+    float left_value = data_buf.data[left];
+    float right_value = data_buf.data[right];
+    if (left_value > right_value) {
+      data_buf.data[left] = right_value;
+      data_buf.data[right] = left_value;
+    }
+  }
+}

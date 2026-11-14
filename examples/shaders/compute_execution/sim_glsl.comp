@@ -1,0 +1,17 @@
+#version 450
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) buffer Positions { float data[]; } positions;
+layout(set = 0, binding = 1) buffer Velocities { float data[]; } velocities;
+layout(push_constant) uniform Push {
+  float dt;
+  float damping;
+} pc;
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  float velocity = velocities.data[i];
+  float position = positions.data[i];
+  velocity = velocity * pc.damping;
+  position = position + velocity * pc.dt;
+  positions.data[i] = position;
+  velocities.data[i] = velocity;
+}

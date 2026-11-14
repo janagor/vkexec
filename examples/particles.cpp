@@ -39,58 +39,11 @@ constexpr float clear_b = 0.05F;
 constexpr unsigned rng_seed = 42;
 constexpr std::uint32_t local_size_x = 64;
 
-constexpr std::string_view particle_update_glsl = R"(
-#version 450
-layout(local_size_x = 64) in;
-layout(set = 0, binding = 0) buffer PosX { float data[]; } pos_x;
-layout(set = 0, binding = 1) buffer PosY { float data[]; } pos_y;
-layout(set = 0, binding = 2) buffer VelX { float data[]; } vel_x;
-layout(set = 0, binding = 3) buffer VelY { float data[]; } vel_y;
-layout(push_constant) uniform Push {
-  float delta_time;
-} pc;
-void main() {
-  uint i = gl_GlobalInvocationID.x;
-  float px = pos_x.data[i];
-  float py = pos_y.data[i];
-  float vx = vel_x.data[i];
-  float vy = vel_y.data[i];
-  px = px + vx * pc.delta_time;
-  py = py + vy * pc.delta_time;
-  if (px <= -1.0 || px >= 1.0) vx = -vx;
-  if (py <= -1.0 || py >= 1.0) vy = -vy;
-  pos_x.data[i] = px;
-  pos_y.data[i] = py;
-  vel_x.data[i] = vx;
-  vel_y.data[i] = vy;
-}
-)";
+#include "shaders/particles/particle_update_spirv.hpp"
 
-constexpr std::string_view particle_vert = R"(
-#version 450
-layout(set = 0, binding = 0) readonly buffer PosX { float data[]; } pos_x;
-layout(set = 0, binding = 1) readonly buffer PosY { float data[]; } pos_y;
-layout(set = 0, binding = 2) readonly buffer ColR { float data[]; } col_r;
-layout(set = 0, binding = 3) readonly buffer ColG { float data[]; } col_g;
-layout(set = 0, binding = 4) readonly buffer ColB { float data[]; } col_b;
-layout(set = 0, binding = 5) readonly buffer ColA { float data[]; } col_a;
-layout(location = 0) out vec4 vColor;
-void main() {
-  uint i = gl_VertexIndex;
-  gl_Position = vec4(pos_x.data[i], pos_y.data[i], 0.0, 1.0);
-  gl_PointSize = 3.0;
-  vColor = vec4(col_r.data[i], col_g.data[i], col_b.data[i], col_a.data[i]);
-}
-)";
+#include "shaders/particles/particle_vert.hpp"
 
-constexpr std::string_view particle_frag = R"(
-#version 450
-layout(location = 0) in vec4 vColor;
-layout(location = 0) out vec4 outColor;
-void main() {
-  outColor = vColor;
-}
-)";
+#include "shaders/particles/particle_frag.hpp"
 
 struct particle_params
 {
@@ -148,7 +101,7 @@ static auto run() -> int
 
   using enum vkexec::buffer_access;
   auto compute_pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(ctx,
-    particle_update_glsl,
+    particle_update_spirv,
     vkexec::layout_desc{
       .binding_kinds_ = {},
       .binding_slots_ = {},
@@ -156,8 +109,7 @@ static auto run() -> int
       .push_constant_size_ = sizeof(particle_params),
       .specialization_ = {},
       .local_size_ = { local_size_x, 1, 1 },
-    },
-    "particle_update.comp"));
+    }));
 
   std::array<vkexec::storage_binding, 4> const compute_buffers{
     vkexec::storage_binding{ .buffer_ = pos_x.vk_buffer(), .byte_size_ = pos_x.size() * sizeof(float), .binding_ = 0 },

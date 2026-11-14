@@ -32,10 +32,7 @@ constexpr std::size_t heap_slots = 1;
 constexpr VkDeviceSize storage_bytes = 256;
 constexpr std::uint32_t work_count = 64;
 
-constexpr std::string_view heap_glsl = R"(#version 460
-layout(local_size_x = 64) in;
-void main() {}
-)";
+#include "shaders/descriptor_heap/heap_spirv.hpp"
 
 struct heap_push
 {
@@ -86,9 +83,8 @@ auto run() -> int
 
   auto pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(vkexec::descriptor_heap,
     *ctx,
-    heap_glsl,
-    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size },
-    "descriptor_heap.comp"));
+    heap_spirv,
+    vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size }));
 
   heap_push const params{ .count_ = work_count };
   auto outcome = vkexec::try_sync_wait(stdexec::schedule(ctx->get_scheduler())

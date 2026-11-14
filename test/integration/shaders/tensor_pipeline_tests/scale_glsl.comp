@@ -1,0 +1,7 @@
+#version 450
+layout(local_size_x = 8) in;
+layout(set = 0, binding = 0) buffer Values { float data[]; } values;
+layout(push_constant) uniform Push { float scale; } pc;
+void main() {
+  values.data[gl_GlobalInvocationID.x] *= pc.scale;
+}

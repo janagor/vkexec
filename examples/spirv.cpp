@@ -26,22 +26,7 @@ constexpr float epsilon = 1.0E-4F;
 constexpr std::uint32_t local_size_x = 64;
 constexpr std::uint64_t placeholder_bda = 0x1111222233334444ULL;
 
-constexpr std::string_view scale_glsl = R"(
-#version 450
-layout(local_size_x = 64) in;
-layout(set = 0, binding = 0) readonly buffer In { float data[]; } src;
-layout(set = 0, binding = 1) writeonly buffer Out { float data[]; } dst;
-layout(push_constant) uniform Push {
-  mat4 xform;
-  uvec2 addr;
-  uint count;
-} pc;
-void main() {
-  uint i = gl_GlobalInvocationID.x;
-  if (i >= pc.count) return;
-  dst.data[i] = src.data[i] * pc.xform[0][0];
-}
-)";
+#include "shaders/spirv/scale_spirv.hpp"
 
 /// Host POD matching the GLSL push block
 struct host_push
@@ -64,7 +49,7 @@ static auto run() -> int
 
   using enum vkexec::buffer_access;
   auto pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx,
-    scale_glsl,
+    scale_spirv,
     vkexec::layout_desc{
       .binding_kinds_ = {},
       .binding_slots_ = {},
@@ -72,8 +57,7 @@ static auto run() -> int
       .push_constant_size_ = sizeof(host_push),
       .specialization_ = {},
       .local_size_ = { local_size_x, 1, 1 },
-    },
-    "scale.comp"));
+    }));
 
   std::array<vkexec::storage_binding, 2> const buffers{
     vkexec::storage_binding{ .buffer_ = input.vk_buffer(), .byte_size_ = input.size() * sizeof(float), .binding_ = 0 },
