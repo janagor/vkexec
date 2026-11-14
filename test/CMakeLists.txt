@@ -208,16 +208,6 @@ if(vkexec_BUILD_PROFILING)
     profiling/manual_capture_tests.cpp
     profiling/profiled_pass_tests.cpp)
   target_sources(vkexec_profiling_tests PRIVATE profiling/chrome_trace_tests.cpp)
-  if(vkexec_BUILD_TOOLS)
-    vkexec_add_test_executable(
-      vkexec_profiling_tools_tests
-      profiling_tools
-      LIBRARIES
-      vkexec::profiling
-      vkexec::tools
-      SOURCES
-      profiling/compute_dispatch_tests.cpp)
-  endif()
 endif()
 
 vkexec_add_test_executable(
@@ -304,38 +294,40 @@ if(vkexec_BUILD_VMA)
     integration/rendering_tests.cpp)
 endif()
 
-if(vkexec_BUILD_TOOLS)
+if(vkexec_BUILD_VMA)
   vkexec_add_test_executable(
-    vkexec_tools_tests
-    tools
+    vkexec_pipeline_vma_tests
+    pipeline_vma
     LIBRARIES
-    vkexec::tools
+    vkexec::vkexec
+    vkexec::vkexec_graphics
+    vkexec::ext_descriptor_heap
+    vkexec::vma
     SOURCES
-    tools/spirv_compile_tests.cpp)
-  if(vkexec_BUILD_VMA)
-    vkexec_add_test_executable(
-      vkexec_tools_vma_tests
-      tools_vma
-      LIBRARIES
-      vkexec::tools
-      vkexec::vma
-      SOURCES
-      integration/descriptor_heap_pipeline_tests.cpp
-      integration/gpu_tests.cpp
-      integration/tensor_pipeline_tests.cpp)
-    vkexec_add_test_executable(
-      vkexec_tools_graphics_vma_tests
-      tools_graphics_vma
-      LIBRARIES
-      vkexec::tools
-      vkexec::vma
-      SOURCES
-      integration/draw_stop_tests.cpp)
-    if(vkexec_ENABLE_FAULT_TESTING)
-      target_compile_definitions(vkexec_tools_graphics_vma_tests PRIVATE VKEXEC_TEST_VULKAN_DISPATCH=1)
-      target_link_libraries(vkexec_tools_graphics_vma_tests PRIVATE vkexec_private_headers)
-    endif()
+    integration/descriptor_heap_pipeline_tests.cpp
+    integration/gpu_tests.cpp
+    integration/tensor_pipeline_tests.cpp)
+  vkexec_add_test_executable(
+    vkexec_pipeline_graphics_vma_tests
+    pipeline_graphics_vma
+    LIBRARIES
+    vkexec::vkexec_graphics
+    vkexec::vma
+    SOURCES
+    integration/draw_stop_tests.cpp)
+  if(vkexec_ENABLE_FAULT_TESTING)
+    target_compile_definitions(vkexec_pipeline_graphics_vma_tests PRIVATE VKEXEC_TEST_VULKAN_DISPATCH=1)
+    target_link_libraries(vkexec_pipeline_graphics_vma_tests PRIVATE vkexec_private_headers)
   endif()
+endif()
+if(vkexec_BUILD_PROFILING)
+  vkexec_add_test_executable(
+    vkexec_profiling_dispatch_tests
+    profiling_dispatch
+    LIBRARIES
+    vkexec::profiling
+    SOURCES
+    profiling/compute_dispatch_tests.cpp)
 endif()
 
 # Compile each standalone public header in its own translation unit.
@@ -388,9 +380,6 @@ vkexec_add_header_checks(vkexec_dynamic_rendering_header_checks vkexec::ext_dyna
 vkexec_add_header_checks(vkexec_timeline_header_checks vkexec::ext_timeline_semaphore ${VKEXEC_TIMELINE_HEADERS})
 if(vkexec_BUILD_VMA)
   vkexec_add_header_checks(vkexec_vma_header_checks vkexec::vma ${VKEXEC_VMA_HEADERS})
-endif()
-if(vkexec_BUILD_TOOLS)
-  vkexec_add_header_checks(vkexec_tools_header_checks vkexec::tools ${VKEXEC_TOOLS_HEADERS})
 endif()
 
 # Only this implementation test may include the private vk-bootstrap adapter.

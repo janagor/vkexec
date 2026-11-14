@@ -115,15 +115,6 @@ class context;
 [[nodiscard]] auto create(context &ctx, std::span<std::uint32_t const> spirv, layout_desc const &desc)
   -> result<handles::compute_pipeline>;
 
-/**
- * Compiles `glsl` to SPIR-V then creates classic compute Vulkan objects.
- *
- * Caller owns the returned handles and must call `destroy`.
- */
-[[nodiscard]] auto
-  create(context &ctx, std::string_view glsl, layout_desc const &desc, std::string_view name = "vkexec.comp")
-    -> result<handles::compute_pipeline>;
-
 //! Destroys handles in `resources` and resets them to null.
 auto destroy(context const &ctx, handles::compute_pipeline &resources) noexcept -> void;
 

@@ -44,18 +44,6 @@ namespace detail {
     [[nodiscard]] auto operator()() -> result<owned::graphics_pipeline>;
   };
 
-  struct make_graphics_pipeline_glsl_factory
-  {
-    context *ctx_{};
-    VkRenderPass render_pass_{ VK_NULL_HANDLE };
-    graphics_pipeline_config cfg_{};
-    std::string vertex_glsl_;
-    std::string fragment_glsl_;
-    std::vector<storage_binding> buffers_;
-
-    [[nodiscard]] auto operator()() -> result<owned::graphics_pipeline>;
-  };
-
   struct make_graphics_pipeline_resources_factory
   {
     context *ctx_{};
@@ -124,30 +112,6 @@ namespace factory {
       std::span<storage_binding const> buffers = {}) const
     { return (*this)(ctx, render_pass, graphics_pipeline_config{}, vertex_spirv, fragment_spirv, buffers); }
 
-    //! Creates a graphics pipeline by compiling GLSL with an explicit config.
-    [[nodiscard]] auto operator()(context &ctx,
-      VkRenderPass render_pass,
-      graphics_pipeline_config cfg,
-      std::string_view vertex_glsl,
-      std::string_view fragment_glsl,
-      std::span<storage_binding const> buffers = {}) const
-    {
-      return ::vkexec::detail::defer_result(::vkexec::detail::make_graphics_pipeline_glsl_factory{ .ctx_ = &ctx,
-        .render_pass_ = render_pass,
-        .cfg_ = cfg,
-        .vertex_glsl_ = std::string{ vertex_glsl },
-        .fragment_glsl_ = std::string{ fragment_glsl },
-        .buffers_ = std::vector<storage_binding>(buffers.begin(), buffers.end()) });
-    }
-
-    //! Creates a graphics pipeline by compiling GLSL with default config.
-    [[nodiscard]] auto operator()(context &ctx,
-      VkRenderPass render_pass,
-      std::string_view vertex_glsl,
-      std::string_view fragment_glsl,
-      std::span<storage_binding const> buffers = {}) const
-    { return (*this)(ctx, render_pass, graphics_pipeline_config{}, vertex_glsl, fragment_glsl, buffers); }
-
     //! Creates a graphics pipeline through an extension-owned descriptor strategy tag.
     template<class Strategy, class Desc>
     [[nodiscard]] auto operator()(Strategy strategy,
@@ -156,17 +120,6 @@ namespace factory {
       std::span<std::uint32_t const> fragment_spirv,
       Desc const &desc) const
     { return create_graphics_pipeline(strategy, ctx, vertex_spirv, fragment_spirv, desc); }
-
-    //! Compiles GLSL and creates a graphics pipeline through an extension-owned strategy tag.
-    template<class Strategy, class Desc>
-    [[nodiscard]] auto operator()(Strategy strategy,
-      context &ctx,
-      std::string_view vertex_glsl,
-      std::string_view fragment_glsl,
-      Desc const &desc,
-      std::string_view vertex_name = "vkexec.vert",
-      std::string_view fragment_name = "vkexec.frag") const
-    { return create_graphics_pipeline(strategy, ctx, vertex_glsl, fragment_glsl, desc, vertex_name, fragment_name); }
   };
 
   inline constexpr make_graphics_pipeline_t make_graphics_pipeline{};
@@ -174,7 +127,7 @@ namespace factory {
 }// namespace factory
 
 /**
- * Graphics pipeline built from precompiled SPIR-V or GLSL source strings.
+ * Graphics pipeline built from precompiled SPIR-V.
  *
  * Thin owning wrapper over `handles::graphics_pipeline` plus an optional retained
  * descriptor set for resources passed at create time. Use `draw` / `record_draw`

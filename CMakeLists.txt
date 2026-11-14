@@ -57,11 +57,6 @@ file(
   "${PROJECT_SOURCE_DIR}/include/vkexec_vma/*.hpp")
 file(
   GLOB_RECURSE
-  VKEXEC_TOOLS_HEADERS
-  CONFIGURE_DEPENDS
-  "${PROJECT_SOURCE_DIR}/include/vkexec_tools/*.hpp")
-file(
-  GLOB_RECURSE
   VKEXEC_FEATURE_HEADERS
   CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/include/vkexec_features/*.hpp")
@@ -120,18 +115,6 @@ if(vkexec_BUILD_VMA)
            "${PROJECT_SOURCE_DIR}/include"
            FILES
            ${VKEXEC_VMA_HEADERS})
-endif()
-if(vkexec_BUILD_TOOLS)
-  target_sources(
-    vkexec_tools
-    PUBLIC FILE_SET
-           public_headers
-           TYPE
-           HEADERS
-           BASE_DIRS
-           "${PROJECT_SOURCE_DIR}/include"
-           FILES
-           ${VKEXEC_TOOLS_HEADERS})
 endif()
 target_sources(
   vkexec_features
@@ -218,7 +201,7 @@ if(PROJECT_IS_TOP_LEVEL)
       COMMAND
         "${CMAKE_COMMAND}" "-DVKEXEC_SOURCE_DIR=${vkexec_SOURCE_DIR}" "-DVKEXEC_BINARY_DIR=${vkexec_BINARY_DIR}"
         "-DCONSUMER_SOURCE_DIR=${vkexec_SOURCE_DIR}/test/fixtures/install_consumer" "-DVKEXEC_CONFIG=$<CONFIG>"
-        "-DVKEXEC_EXPECT_VMA=${vkexec_BUILD_VMA}" "-DVKEXEC_EXPECT_TOOLS=${vkexec_BUILD_TOOLS}"
+        "-DVKEXEC_EXPECT_VMA=${vkexec_BUILD_VMA}"
         "-DVKEXEC_EXPECT_PROFILING=${vkexec_BUILD_PROFILING}" "-DVKEXEC_EXPECT_SHARED=${BUILD_SHARED_LIBS}"
         "-DVKEXEC_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}" "-DVKEXEC_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
         "-DVKEXEC_GENERATOR=${CMAKE_GENERATOR}" "-DVKEXEC_GENERATOR_IS_MULTI_CONFIG=${VKEXEC_GENERATOR_IS_MULTI_CONFIG}"
@@ -272,19 +255,12 @@ if(PROJECT_IS_TOP_LEVEL)
     if(vkexec_BUILD_VMA)
       list(APPEND VKEXEC_INSTALL_TARGETS vkexec_vma)
     endif()
-    if(vkexec_BUILD_TOOLS)
-      list(APPEND VKEXEC_INSTALL_TARGETS vkexec_tools)
-    endif()
     # The vkexec export contains only vkexec-owned public targets. Third-party
     # dependencies are restored by vkexecConfig.cmake through their own packages.
     set(VKEXEC_INSTALL_CMAKEDIR "${CMAKE_INSTALL_LIBDIR}/cmake/vkexec")
     set(VKEXEC_PACKAGE_NEEDS_VK_BOOTSTRAP OFF)
-    set(VKEXEC_PACKAGE_NEEDS_GLSLANG OFF)
     if(NOT BUILD_SHARED_LIBS)
       set(VKEXEC_PACKAGE_NEEDS_VK_BOOTSTRAP ON)
-      if(vkexec_BUILD_TOOLS)
-        set(VKEXEC_PACKAGE_NEEDS_GLSLANG ON)
-      endif()
     endif()
     install(
       TARGETS ${VKEXEC_INSTALL_TARGETS}

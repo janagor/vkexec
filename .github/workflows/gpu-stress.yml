@@ -37,7 +37,7 @@ jobs:
         run: |
           cmake -S . -B build-gpu-stress -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -Dvkexec_ENABLE_FAULT_TESTING=ON \
-            -Dvkexec_BUILD_EXAMPLES=OFF -Dvkexec_BUILD_TOOLS=OFF -Dvkexec_BUILD_VMA=OFF \
+            -Dvkexec_BUILD_EXAMPLES=OFF -Dvkexec_BUILD_VMA=OFF \
             -Dvkexec_TEST_VALIDATION=ON -Dvkexec_ENABLE_IPO=OFF \
             -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF \
             -Dvkexec_ENABLE_SANITIZER_ADDRESS=ON

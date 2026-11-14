@@ -181,7 +181,7 @@ jobs:
           cmake -S . -B build-floor -G Ninja \
             -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_CXX_STANDARD=20 -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_CXX_EXTENSIONS=OFF \
             -DBUILD_TESTING=ON -Dvkexec_ENABLE_FAULT_TESTING=ON -Dvkexec_PACKAGING_MAINTAINER_MODE=OFF \
-            -Dvkexec_BUILD_VMA=ON -Dvkexec_BUILD_EXAMPLES=ON -Dvkexec_BUILD_TOOLS=ON \
+            -Dvkexec_BUILD_VMA=ON -Dvkexec_BUILD_EXAMPLES=ON \
             -Dvkexec_ENABLE_IPO=OFF -Dvkexec_ENABLE_COVERAGE=OFF \
             -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF \
             -Dvkexec_ENABLE_SANITIZER_ADDRESS=OFF -Dvkexec_ENABLE_SANITIZER_UNDEFINED=OFF \
@@ -194,7 +194,7 @@ jobs:
           cmake -S . -B build-floor -G Ninja `
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DCMAKE_CXX_STANDARD=20 -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_CXX_EXTENSIONS=OFF `
             -DBUILD_TESTING=ON -Dvkexec_ENABLE_FAULT_TESTING=ON -Dvkexec_PACKAGING_MAINTAINER_MODE=OFF `
-            -Dvkexec_BUILD_VMA=ON -Dvkexec_BUILD_EXAMPLES=ON -Dvkexec_BUILD_TOOLS=ON `
+            -Dvkexec_BUILD_VMA=ON -Dvkexec_BUILD_EXAMPLES=ON `
             -Dvkexec_ENABLE_IPO=OFF -Dvkexec_ENABLE_COVERAGE=OFF `
             -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF `
             -Dvkexec_ENABLE_SANITIZER_ADDRESS=OFF -Dvkexec_ENABLE_SANITIZER_UNDEFINED=OFF `
@@ -332,7 +332,7 @@ jobs:
           cmake -S . -B build-validation -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -Dvkexec_ENABLE_FAULT_TESTING=ON \
             -Dvkexec_PACKAGING_MAINTAINER_MODE=OFF \
-            -Dvkexec_BUILD_VMA=ON -Dvkexec_BUILD_TOOLS=ON -Dvkexec_TEST_VALIDATION=ON \
+            -Dvkexec_BUILD_VMA=ON -Dvkexec_TEST_VALIDATION=ON \
             -Dvkexec_ENABLE_IPO=OFF -Dvkexec_ENABLE_CLANG_TIDY=OFF \
             -Dvkexec_ENABLE_CPPCHECK=OFF
 
@@ -388,7 +388,7 @@ jobs:
       - name: Configure
         run: |
           cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -Dvkexec_ENABLE_FAULT_TESTING=ON \
-            -Dvkexec_BUILD_EXAMPLES=OFF -Dvkexec_BUILD_TOOLS=OFF -Dvkexec_BUILD_VMA=OFF \
+            -Dvkexec_BUILD_EXAMPLES=OFF -Dvkexec_BUILD_VMA=OFF \
             -Dvkexec_ENABLE_IPO=OFF -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF \
             -Dvkexec_ENABLE_SANITIZER_ADDRESS=OFF -Dvkexec_ENABLE_SANITIZER_LEAK=OFF \
             -Dvkexec_ENABLE_SANITIZER_UNDEFINED=OFF -Dvkexec_ENABLE_SANITIZER_MEMORY=OFF \
@@ -797,7 +797,7 @@ jobs:
         working-directory: ./build
         shell: pwsh
         run: |
-          & "$env:GITHUB_WORKSPACE\build\test\${{matrix.build_type}}\vkexec_tools_vma_tests.exe" `
+          & "$env:GITHUB_WORKSPACE\build\test\${{matrix.build_type}}\vkexec_pipeline_vma_tests.exe" `
             "graphics_pipeline tag factory owns null-layout DR pipeline" `
             -s `
             --allow-running-no-tests
@@ -809,12 +809,12 @@ jobs:
         shell: pwsh
         run: |
           OpenCppCoverage.exe `
-            --modules vkexec_tools_vma_tests.exe `
+            --modules vkexec_pipeline_vma_tests.exe `
             --sources "$env:GITHUB_WORKSPACE\include" `
             --sources "$env:GITHUB_WORKSPACE\src" `
             --working_dir "$env:GITHUB_WORKSPACE\build\test" `
             --export_type cobertura:coverage.xml `
-            -- "$env:GITHUB_WORKSPACE\build\test\${{matrix.build_type}}\vkexec_tools_vma_tests.exe" `
+            -- "$env:GITHUB_WORKSPACE\build\test\${{matrix.build_type}}\vkexec_pipeline_vma_tests.exe" `
               "graphics_pipeline tag factory owns null-layout DR pipeline" `
               -s `
               --allow-running-no-tests
@@ -863,11 +863,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-full-static, os: ubuntu-latest, compiler: gcc-12, shared: 'OFF', vma: 'ON', tools: 'ON' }
-          - { name: linux-minimal-static, os: ubuntu-latest, compiler: gcc-12, shared: 'OFF', vma: 'OFF', tools: 'OFF' }
-          - { name: linux-full-shared, os: ubuntu-latest, compiler: gcc-12, shared: 'ON', vma: 'ON', tools: 'ON' }
-          - { name: windows-full-static, os: windows-2022, compiler: msvc-14.43, shared: 'OFF', vma: 'ON', tools: 'ON' }
-          - { name: windows-full-shared, os: windows-2022, compiler: msvc-14.43, shared: 'ON', vma: 'ON', tools: 'ON' }
+          - { name: linux-full-static, os: ubuntu-latest, compiler: gcc-12, shared: 'OFF', vma: 'ON' }
+          - { name: linux-minimal-static, os: ubuntu-latest, compiler: gcc-12, shared: 'OFF', vma: 'OFF' }
+          - { name: linux-full-shared, os: ubuntu-latest, compiler: gcc-12, shared: 'ON', vma: 'ON' }
+          - { name: windows-full-static, os: windows-2022, compiler: msvc-14.43, shared: 'OFF', vma: 'ON' }
+          - { name: windows-full-shared, os: windows-2022, compiler: msvc-14.43, shared: 'ON', vma: 'ON' }
 
     steps:
       - uses: actions/checkout@v7
@@ -899,7 +899,7 @@ jobs:
           cache: true
 
       - name: Configure package
-        run: cmake -S . -B build-package -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -Dvkexec_ENABLE_INSTALL_CONSUMER_TEST=ON -Dvkexec_ENABLE_IPO=OFF -Dvkexec_BUILD_EXAMPLES=OFF -DBUILD_SHARED_LIBS=${{ matrix.shared }} -Dvkexec_BUILD_VMA=${{ matrix.vma }} -Dvkexec_BUILD_TOOLS=${{ matrix.tools }} -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF
+        run: cmake -S . -B build-package -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -Dvkexec_ENABLE_INSTALL_CONSUMER_TEST=ON -Dvkexec_ENABLE_IPO=OFF -Dvkexec_BUILD_EXAMPLES=OFF -DBUILD_SHARED_LIBS=${{ matrix.shared }} -Dvkexec_BUILD_VMA=${{ matrix.vma }} -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF
 
       - name: Build package tree
         run: cmake --build build-package --config Release --parallel
@@ -933,7 +933,7 @@ jobs:
 
       - name: Configure without VMA
         run: |
-          cmake -S . -B ./build-vma-off -G Ninja -DCMAKE_BUILD_TYPE:STRING=Debug -DBUILD_TESTING=ON -Dvkexec_BUILD_VMA=OFF -Dvkexec_BUILD_EXAMPLES=OFF -Dvkexec_BUILD_TOOLS=OFF -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF
+          cmake -S . -B ./build-vma-off -G Ninja -DCMAKE_BUILD_TYPE:STRING=Debug -DBUILD_TESTING=ON -Dvkexec_BUILD_VMA=OFF -Dvkexec_BUILD_EXAMPLES=OFF -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF
 
       - name: Build core, graphics, extensions, and tests
         run: cmake --build ./build-vma-off --target vkexec_core_tests vkexec_core_header_checks vkexec_features_header_checks vkexec_graphics_header_checks vkexec_descriptor_heap_header_checks vkexec_dynamic_rendering_header_checks vkexec_timeline_header_checks
@@ -969,7 +969,7 @@ jobs:
 
       - name: Configure CMake
         run: |
-          cmake -S . -B ./build -G Ninja -DCMAKE_BUILD_TYPE:STRING=Debug -DBUILD_TESTING=ON -Dvkexec_BUILD_EXAMPLES=OFF -Dvkexec_BUILD_TOOLS=OFF -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF -DVKEXEC_STDEXEC_GIT_TAG:STRING=main
+          cmake -S . -B ./build -G Ninja -DCMAKE_BUILD_TYPE:STRING=Debug -DBUILD_TESTING=ON -Dvkexec_BUILD_EXAMPLES=OFF -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF -DVKEXEC_STDEXEC_GIT_TAG:STRING=main
 
       - name: Build representative tests
         run: cmake --build ./build --target vkexec_tests

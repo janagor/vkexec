@@ -55,7 +55,6 @@ macro(vkexec_supports_sanitizers)
 endmacro()
 
 macro(vkexec_setup_options)
-  option(vkexec_BUILD_TOOLS "Build optional GLSL/SPIR-V tools (requires glslang)" ${PROJECT_IS_TOP_LEVEL})
   option(vkexec_BUILD_VMA "Build optional VMA-backed resource helpers" ON)
   option(vkexec_BUILD_PROFILING "Build optional GPU profiling module" OFF)
   option(vkexec_BUILD_BENCHMARKS "Build resource planning benchmarks" OFF)

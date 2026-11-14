@@ -183,7 +183,6 @@
         "CMAKE_C_FLAGS_RELEASE": "-O3 -DNDEBUG",
         "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
         "vkexec_BUILD_BENCHMARKS": "ON",
-        "vkexec_BUILD_TOOLS": "ON",
         "vkexec_BUILD_EXAMPLES": "OFF",
         "BUILD_TESTING": "OFF",
         "vkexec_ENABLE_HARDENING": "OFF",

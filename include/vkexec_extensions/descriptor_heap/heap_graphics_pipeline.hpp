@@ -69,20 +69,6 @@ static_assert(std::is_nothrow_move_constructible_v<heap_graphics_layout_desc>);
   std::span<std::uint32_t const> fragment_spirv,
   heap_graphics_layout_desc const &desc) -> result<handles::graphics_pipeline>;
 
-/**
- * Compiles GLSL then creates bindless heap graphics Vulkan objects.
- *
- * @param vertex_name Debug name for the vertex shader compiler.
- * @param fragment_name Debug name for the fragment shader compiler.
- */
-[[nodiscard]] auto create(descriptor_heap_t strategy,
-  context &ctx,
-  std::string_view vertex_glsl,
-  std::string_view fragment_glsl,
-  heap_graphics_layout_desc const &desc,
-  std::string_view vertex_name = "heap.vert",
-  std::string_view fragment_name = "heap.frag") -> result<handles::graphics_pipeline>;
-
 //! Destroys a descriptor-heap graphics resource bag and resets it.
 auto destroy(descriptor_heap_t strategy, context const &ctx, handles::graphics_pipeline &resources) noexcept -> void;
 
@@ -98,18 +84,6 @@ namespace detail {
     std::vector<std::uint32_t> vertex_spirv_;
     std::vector<std::uint32_t> fragment_spirv_;
     heap_graphics_layout_desc desc_;
-
-    [[nodiscard]] auto operator()() const -> result<owned::descriptor_graphics_pipeline>;
-  };
-
-  struct make_descriptor_graphics_pipeline_glsl_factory
-  {
-    context *ctx_;
-    std::string vertex_glsl_;
-    std::string fragment_glsl_;
-    heap_graphics_layout_desc desc_;
-    std::string vertex_name_;
-    std::string fragment_name_;
 
     [[nodiscard]] auto operator()() const -> result<owned::descriptor_graphics_pipeline>;
   };
@@ -139,28 +113,6 @@ namespace factory {
           .vertex_spirv_ = std::vector<std::uint32_t>(vertex_spirv.begin(), vertex_spirv.end()),
           .fragment_spirv_ = std::vector<std::uint32_t>(fragment_spirv.begin(), fragment_spirv.end()),
           .desc_ = desc });
-    }
-
-    /**
-     * Compiles GLSL then creates a heap graphics pipeline.
-     *
-     * @param vertex_name Debug name for the vertex shader compiler.
-     * @param fragment_name Debug name for the fragment shader compiler.
-     */
-    [[nodiscard]] auto operator()(context &ctx,
-      std::string_view vertex_glsl,
-      std::string_view fragment_glsl,
-      heap_graphics_layout_desc const &desc,
-      std::string_view vertex_name = "heap.vert",
-      std::string_view fragment_name = "heap.frag") const
-    {
-      return ::vkexec::detail::defer_result(
-        ::vkexec::detail::make_descriptor_graphics_pipeline_glsl_factory{ .ctx_ = &ctx,
-          .vertex_glsl_ = std::string{ vertex_glsl },
-          .fragment_glsl_ = std::string{ fragment_glsl },
-          .desc_ = desc,
-          .vertex_name_ = std::string{ vertex_name },
-          .fragment_name_ = std::string{ fragment_name } });
     }
   };
 
@@ -237,18 +189,6 @@ namespace owned {
   std::span<std::uint32_t const> fragment_spirv,
   heap_graphics_layout_desc const &desc)
 { return factory::make_descriptor_graphics_pipeline(ctx, vertex_spirv, fragment_spirv, desc); }
-
-//! Owning GLSL factory customization used by `factory::make_graphics_pipeline(descriptor_heap, ...)`.
-[[nodiscard]] inline auto create_graphics_pipeline([[maybe_unused]] descriptor_heap_t strategy,
-  context &ctx,
-  std::string_view vertex_glsl,
-  std::string_view fragment_glsl,
-  heap_graphics_layout_desc const &desc,
-  std::string_view vertex_name = "heap.vert",
-  std::string_view fragment_name = "heap.frag")
-{
-  return factory::make_descriptor_graphics_pipeline(ctx, vertex_glsl, fragment_glsl, desc, vertex_name, fragment_name);
-}
 
 }// namespace vkexec
 

@@ -41,16 +41,6 @@ namespace detail {
     [[nodiscard]] auto operator()() const -> result<owned::compute_pipeline>;
   };
 
-  struct make_compute_pipeline_glsl_factory
-  {
-    context *ctx_;
-    std::string glsl_;
-    layout_desc desc_;
-    std::string name_;
-
-    [[nodiscard]] auto operator()() const -> result<owned::compute_pipeline>;
-  };
-
   struct allocate_set_factory
   {
     owned::compute_pipeline const *pipe_;
@@ -112,37 +102,11 @@ namespace factory {
         .ctx_ = &ctx, .spirv_ = std::vector<std::uint32_t>(spirv.begin(), spirv.end()), .desc_ = desc });
     }
 
-    /**
-     * Compiles `glsl` to SPIR-V then creates a pipeline.
-     *
-     * @param ctx Context whose device creates the Vulkan objects.
-     * @param glsl Compute shader GLSL source.
-     * @param desc Descriptor and push-constant layout.
-     * @param name Debug name for the compiler.
-     */
-    [[nodiscard]] auto operator()(context &ctx,
-      std::string_view glsl,
-      layout_desc const &desc,
-      std::string_view name = "vkexec.comp") const
-    {
-      return ::vkexec::detail::defer_result(::vkexec::detail::make_compute_pipeline_glsl_factory{
-        .ctx_ = &ctx, .glsl_ = std::string{ glsl }, .desc_ = desc, .name_ = std::string{ name } });
-    }
-
     //! Creates a pipeline through an extension-owned descriptor strategy tag.
     template<class Strategy, class Desc>
     [[nodiscard]] auto
       operator()(Strategy strategy, context &ctx, std::span<std::uint32_t const> spirv, Desc const &desc) const
     { return create_compute_pipeline(strategy, ctx, spirv, desc); }
-
-    //! Compiles GLSL and creates a pipeline through an extension-owned descriptor strategy tag.
-    template<class Strategy, class Desc>
-    [[nodiscard]] auto operator()(Strategy strategy,
-      context &ctx,
-      std::string_view glsl,
-      Desc const &desc,
-      std::string_view name = "vkexec.comp") const
-    { return create_compute_pipeline(strategy, ctx, glsl, desc, name); }
   };
 
   inline constexpr make_compute_pipeline_t make_compute_pipeline{};
@@ -150,7 +114,7 @@ namespace factory {
 }// namespace factory
 
 /**
- * Move-only compute pipeline built from SPIR-V or GLSL.
+ * Move-only compute pipeline built from SPIR-V.
  *
  * Owns shader module, layouts, pipeline, and descriptor pool. Use `bind` /
  * `allocate_set` with `compute_pass` to dispatch. Destroy only after GPU work

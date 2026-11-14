@@ -50,17 +50,6 @@ static_assert(std::is_nothrow_move_constructible_v<heap_layout_desc>);
   create(descriptor_heap_t strategy, context &ctx, std::span<std::uint32_t const> spirv, heap_layout_desc const &desc)
     -> result<handles::compute_pipeline>;
 
-/**
- * Compiles `glsl` then creates bindless heap compute Vulkan objects.
- *
- * @param name Debug name for the compiler.
- */
-[[nodiscard]] auto create(descriptor_heap_t strategy,
-  context &ctx,
-  std::string_view glsl,
-  heap_layout_desc const &desc,
-  std::string_view name = "heap.comp") -> result<handles::compute_pipeline>;
-
 namespace detail {
 
   struct create_heap_compute_pipeline_spirv_factory
@@ -69,17 +58,6 @@ namespace detail {
     context *ctx_;
     std::vector<std::uint32_t> spirv_;
     heap_layout_desc desc_;
-
-    [[nodiscard]] auto operator()() const -> result<owned::compute_pipeline>;
-  };
-
-  struct create_heap_compute_pipeline_glsl_factory
-  {
-    descriptor_heap_t strategy_;
-    context *ctx_;
-    std::string glsl_;
-    heap_layout_desc desc_;
-    std::string name_;
 
     [[nodiscard]] auto operator()() const -> result<owned::compute_pipeline>;
   };
@@ -96,17 +74,6 @@ namespace detail {
     .ctx_ = &ctx,
     .spirv_ = std::vector<std::uint32_t>(spirv.begin(), spirv.end()),
     .desc_ = desc });
-}
-
-//! Owning GLSL factory customization used by `factory::make_compute_pipeline(descriptor_heap, ...)`.
-[[nodiscard]] inline auto create_compute_pipeline(descriptor_heap_t strategy,
-  context &ctx,
-  std::string_view glsl,
-  heap_layout_desc const &desc,
-  std::string_view name = "heap.comp")
-{
-  return ::vkexec::detail::defer_result(detail::create_heap_compute_pipeline_glsl_factory{
-    .strategy_ = strategy, .ctx_ = &ctx, .glsl_ = std::string{ glsl }, .desc_ = desc, .name_ = std::string{ name } });
 }
 
 }// namespace vkexec

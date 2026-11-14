@@ -126,16 +126,6 @@ namespace handles {
   std::span<std::uint32_t const> fragment_spirv,
   resource_table const &resources) -> result<handles::graphics_pipeline>;
 
-/**
- * Compiles GLSL to SPIR-V then creates classic graphics Vulkan objects.
- */
-[[nodiscard]] auto create(context &ctx,
-  VkRenderPass render_pass,
-  graphics_pipeline_config cfg,
-  std::string_view vertex_glsl,
-  std::string_view fragment_glsl,
-  std::uint32_t storage_binding_count = 0) -> result<handles::graphics_pipeline>;
-
 //! Destroys handles in `resources` and resets them to null.
 auto destroy(context const &ctx, handles::graphics_pipeline &resources) noexcept -> void;
 

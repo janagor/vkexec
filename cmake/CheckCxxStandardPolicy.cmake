@@ -13,7 +13,6 @@ set(vkexec_targets
     vkexec_features
     vkexec_graphics
     vkexec_vma
-    vkexec_tools
     vkexec_ext_descriptor_heap
     vkexec_ext_dynamic_rendering
     vkexec_ext_timeline_semaphore)
