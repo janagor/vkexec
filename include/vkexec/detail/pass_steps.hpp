@@ -110,13 +110,18 @@ concept sender_adaptor_closure =
   std::derived_from<std::decay_t<T>, stdexec::sender_adaptor_closure<std::decay_t<T>>>
   && std::move_constructible<std::decay_t<T>> && std::constructible_from<std::decay_t<T>, T>;
 
-template<class Step> auto run_after_gpu(Step &step) -> void
+template<class Step> auto run_after_gpu(Step &step) -> status
 {
   if constexpr (requires {
-                  { step.after_gpu() } -> std::same_as<void>;
+                  { step.after_gpu() } -> std::same_as<status>;
                 }) {
+    return step.after_gpu();
+  } else if constexpr (requires {
+                         { step.after_gpu() } -> std::same_as<void>;
+                       }) {
     step.after_gpu();
   }
+  return {};
 }
 
 template<class Step> auto commit_after_gpu(Step &step) -> void
@@ -164,7 +169,7 @@ class dynamic_pass_step
 
     virtual auto record(context &ctx, VkCommandBuffer cmd, pass_cleanup &cleanup, pass_recording_info const &info)
       -> status = 0;
-    virtual auto after_gpu() -> void = 0;
+    virtual auto after_gpu() -> status = 0;
     virtual auto commit_after_gpu() -> void = 0;
     virtual auto
       declare_resources(resource_state_tracker &tracker, std::size_t step, queue_ref queue, bool crosses_families)
@@ -183,7 +188,7 @@ class dynamic_pass_step
       -> status override
     { return record_step(step_, ctx, cmd, cleanup, info); }
 
-    auto after_gpu() -> void override { detail::run_after_gpu(step_); }
+    auto after_gpu() -> status override { return detail::run_after_gpu(step_); }
 
     auto commit_after_gpu() -> void override { detail::commit_after_gpu(step_); }
 
@@ -217,7 +222,7 @@ public:
   auto record(context &ctx, VkCommandBuffer cmd, pass_cleanup &cleanup, pass_recording_info const &info) -> status
   { return impl_->record(ctx, cmd, cleanup, info); }
 
-  auto after_gpu() -> void { impl_->after_gpu(); }
+  auto after_gpu() -> status { return impl_->after_gpu(); }
 
   auto commit_after_gpu() -> void { impl_->commit_after_gpu(); }
 
@@ -309,7 +314,7 @@ template<class Record, class AfterGpu> struct callback_after_gpu_pass_step
   auto record(context &ctx, VkCommandBuffer cmd, pass_cleanup &cleanup) -> status
   { return record_fn_(ctx, cmd, cleanup); }
 
-  auto after_gpu() -> void { after_gpu_fn_(); }
+  auto after_gpu() -> decltype(auto) { return after_gpu_fn_(); }
 };
 
 template<class Record> [[nodiscard]] auto make_callback_pass_step(Record record)

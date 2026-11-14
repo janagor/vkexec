@@ -324,6 +324,8 @@ public:
    */
   [[nodiscard]] auto submit(queue_submit const &info) const -> status;
 
+private:
+  // Completion-agent registration is an internal runtime protocol.
   /**
    * Waits for a submitted fence on the context completion agent, then invokes `on_done`.
    *
@@ -397,6 +399,7 @@ public:
   [[nodiscard]] auto enqueue_host(Task &&task) -> status
   { return do_enqueue_host(detail::host_task_fn(std::forward<Task>(task))); }
 
+public:
   //! Returns the thread id of the host agent, creating it if needed.
   [[nodiscard]] auto host_agent_thread_id() -> std::thread::id;
 
@@ -462,6 +465,30 @@ private:
 namespace detail {
   struct context_access
   {
+    template<class... Args>
+      requires requires(context &ctx, Args &&...args) { ctx.enqueue_fence_wait(std::forward<Args>(args)...); }
+    [[nodiscard]] static auto enqueue_fence_wait(context &ctx, Args &&...args)
+      -> decltype(ctx.enqueue_fence_wait(std::forward<Args>(args)...))
+    { return ctx.enqueue_fence_wait(std::forward<Args>(args)...); }
+
+    template<class... Args>
+      requires requires(context &ctx, Args &&...args) { ctx.enqueue_borrowed_fence_wait(std::forward<Args>(args)...); }
+    [[nodiscard]] static auto enqueue_borrowed_fence_wait(context &ctx, Args &&...args)
+      -> decltype(ctx.enqueue_borrowed_fence_wait(std::forward<Args>(args)...))
+    { return ctx.enqueue_borrowed_fence_wait(std::forward<Args>(args)...); }
+
+    template<class... Args>
+      requires requires(context &ctx, Args &&...args) { ctx.prepare_borrowed_fence_wait(std::forward<Args>(args)...); }
+    [[nodiscard]] static auto prepare_borrowed_fence_wait(context &ctx, Args &&...args)
+      -> decltype(ctx.prepare_borrowed_fence_wait(std::forward<Args>(args)...))
+    { return ctx.prepare_borrowed_fence_wait(std::forward<Args>(args)...); }
+
+    template<class... Args>
+      requires requires(context &ctx, Args &&...args) { ctx.enqueue_host(std::forward<Args>(args)...); }
+    [[nodiscard]] static auto enqueue_host(context &ctx, Args &&...args)
+      -> decltype(ctx.enqueue_host(std::forward<Args>(args)...))
+    { return ctx.enqueue_host(std::forward<Args>(args)...); }
+
     [[nodiscard]] static auto state(context const &ctx) noexcept -> context_handle { return ctx.impl_; }
     [[nodiscard]] static auto facade(context_handle state) noexcept -> context
     { return context{ std::move(state), runtime_facade_tag{} }; }

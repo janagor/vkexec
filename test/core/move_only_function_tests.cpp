@@ -114,12 +114,14 @@ struct throwing_destructor_done
 };
 
 template<class Task>
-concept host_enqueuable = requires(vkexec::context &ctx, Task task) { ctx.enqueue_host(std::move(task)); };
+concept host_enqueuable =
+  requires(vkexec::context &ctx, Task task) { ::vkexec::detail::context_access::enqueue_host(ctx, std::move(task)); };
 
 template<class Token, class Done>
 concept fence_enqueuable = requires(vkexec::context &ctx, Token token, Done done) {
-  ctx.enqueue_fence_wait(VK_NULL_HANDLE, VK_NULL_HANDLE, std::move(token), std::move(done));
-  ctx.enqueue_borrowed_fence_wait(VK_NULL_HANDLE, std::move(token), std::move(done));
+  ::vkexec::detail::context_access::enqueue_fence_wait(
+    ctx, VK_NULL_HANDLE, VK_NULL_HANDLE, std::move(token), std::move(done));
+  ::vkexec::detail::context_access::enqueue_borrowed_fence_wait(ctx, VK_NULL_HANDLE, std::move(token), std::move(done));
 };
 
 using task_fn = vkexec::detail::host_task_fn;

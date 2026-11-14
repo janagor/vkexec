@@ -88,8 +88,8 @@ TEST_CASE("queue guards and host enqueue withstand contention", "[vkexec][concur
       {
         auto guard = ctx->lock_queue(ctx->compute_queue());
       }
-      auto result =
-        ctx->enqueue_host([&executed]() noexcept -> void { executed.fetch_add(1, std::memory_order_relaxed); });
+      auto result = ::vkexec::detail::context_access::enqueue_host(
+        *ctx, [&executed]() noexcept -> void { executed.fetch_add(1, std::memory_order_relaxed); });
       if (result) { enqueued.fetch_add(1, std::memory_order_relaxed); }
     }
   };

@@ -150,13 +150,16 @@ namespace detail {
           cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &host_barrier, 0, nullptr);
         return {};
       },
-      [target]() -> void {
-        if (target == nullptr || target->size() == 0) { return; }
-        if (auto invalidated = target->staging().invalidate(); !invalidated) { std::terminate(); }
+      [target]() -> status {
+        if (target == nullptr || target->size() == 0) { return {}; }
+        VKEXEC_TRY(target->staging().invalidate());
         auto const bytes = static_cast<std::size_t>(target->byte_size());
         auto staging_map = target->staging().mapped();
-        if (staging_map.size() < bytes) { return; }
+        if (staging_map.size() < bytes) {
+          return fail(errc::invalid_argument, "sync_to_host staging mapping is too small");
+        }
         std::memcpy(target->data(), staging_map.data(), bytes);
+        return {};
       });
   }
 

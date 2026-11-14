@@ -96,13 +96,14 @@ public:
     return {};
   }
 
-  auto after_gpu() -> void
+  auto after_gpu() -> status
   {
-    vkexec::detail::run_after_gpu(inner_);
+    VKEXEC_TRY(vkexec::detail::run_after_gpu(inner_));
     if (allocation_) {
       completed_ = state_->resolve(*allocation_, name_, submission_id_, region_index_);
       allocation_.reset();
     }
+    return {};
   }
 
   auto commit_after_gpu() -> void

@@ -159,7 +159,8 @@ struct draw_backend
       stop = [token]() noexcept -> bool { return stop_requested(token); };
     }
     registration_ = std::make_shared<draw_fence_registration>(context_access::state(ctx_));
-    return ctx_.prepare_borrowed_fence_wait(std::move(stop),
+    return ::vkexec::detail::context_access::prepare_borrowed_fence_wait(ctx_,
+      std::move(stop),
       [registration = registration_, done = std::move(done)](
         std::optional<error> failure, bool stopped) mutable noexcept -> void {
         // finish_job has removed the job and made its final fence observation.

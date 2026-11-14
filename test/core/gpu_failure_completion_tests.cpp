@@ -127,7 +127,8 @@ TEST_CASE("completion waiter reports the exact queue idle failure", "[vkexec][gp
   dispatch_reset const installed{ dispatch, *ctx };
   stdexec::inplace_stop_source source;
   terminal_counts counts;
-  auto enqueued = ctx->enqueue_fence_wait(VK_NULL_HANDLE,
+  auto enqueued = ::vkexec::detail::context_access::enqueue_fence_wait(*ctx,
+    VK_NULL_HANDLE,
     VK_NULL_HANDLE,
     source.get_token(),
     [&counts](std::optional<vkexec::error> failure, bool /*stopped*/) noexcept -> void {
@@ -417,8 +418,8 @@ TEST_CASE("prepared wait survives a worker allocation fault after arm", "[vkexec
 
   auto counts = std::make_shared<terminal_counts>();
   work.counts_ = counts;
-  auto registration =
-    ctx->prepare_borrowed_fence_wait({}, [counts](std::optional<vkexec::error> failure, bool stopped) noexcept -> void {
+  auto registration = ::vkexec::detail::context_access::prepare_borrowed_fence_wait(
+    *ctx, {}, [counts](std::optional<vkexec::error> failure, bool stopped) noexcept -> void {
       if (failure) {
         counts->error_code_ = failure->code_.value();
         counts->signal(counts->errors_);

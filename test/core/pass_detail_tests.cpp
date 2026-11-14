@@ -421,3 +421,34 @@ TEST_CASE("image layout change anchors a new read frontier", "[vkexec][pass]")
 
 
 // NOLINTEND(readability-function-cognitive-complexity)
+
+TEST_CASE("post GPU status failures stop success callbacks in both graph representations", "[vkexec][pass]")
+{
+  bool skipped = false;
+  auto make_failure = [] {
+    return vkexec::detail::make_callback_pass_step(
+      [](vkexec::context &, VkCommandBuffer, vkexec::detail::pass_cleanup &) -> vkexec::status { return {}; },
+      []() -> vkexec::status { return vkexec::fail(vkexec::errc::unsupported, "readback failed"); });
+  };
+  auto make_skipped = [&] {
+    return vkexec::detail::make_callback_pass_step(
+      [](vkexec::context &, VkCommandBuffer, vkexec::detail::pass_cleanup &) -> vkexec::status { return {}; },
+      [&]() -> void { skipped = true; });
+  };
+  vkexec::status outcome;
+  SECTION("static")
+  {
+    auto steps = std::tuple{ make_failure(), make_skipped() };
+    outcome = vkexec::detail::run_after_gpu(steps);
+  }
+  SECTION("dynamic")
+  {
+    std::vector<vkexec::detail::dynamic_pass_step> steps;
+    steps.emplace_back(make_failure());
+    steps.emplace_back(make_skipped());
+    outcome = vkexec::detail::run_after_gpu(steps);
+  }
+  REQUIRE_FALSE(outcome);
+  REQUIRE(outcome.error().code_ == vkexec::make_error_code(vkexec::errc::unsupported));
+  REQUIRE_FALSE(skipped);
+}

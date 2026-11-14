@@ -21,7 +21,11 @@ namespace detail {
 #if VKEXEC_HAS_EXCEPTIONS
       try {
 #endif
-        detail::run_after_gpu(*steps_);
+        auto completed = detail::run_after_gpu(*steps_);
+        if (!completed) {
+          stdexec::set_error(std::move(*rcvr_), std::move(completed.error()));
+          return;
+        }
         detail::commit_after_gpu(*steps_);
 #if VKEXEC_HAS_EXCEPTIONS
       } catch (...) {
@@ -194,9 +198,11 @@ namespace detail {
               detail::complete_after_reclaim(std::move(receiver_), std::move(wait_error), stopped);
             };
             if (presentation_) {
-              enqueued = facade.enqueue_borrowed_fence_wait(terminal_fence, token, std::move(completed));
+              enqueued = ::vkexec::detail::context_access::enqueue_borrowed_fence_wait(
+                facade, terminal_fence, token, std::move(completed));
             } else {
-              enqueued = facade.enqueue_fence_wait(VK_NULL_HANDLE, terminal_fence, token, std::move(completed));
+              enqueued = ::vkexec::detail::context_access::enqueue_fence_wait(
+                facade, VK_NULL_HANDLE, terminal_fence, token, std::move(completed));
             }
 #if VKEXEC_HAS_EXCEPTIONS
           } catch (...) {

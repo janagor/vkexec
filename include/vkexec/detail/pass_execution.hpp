@@ -421,14 +421,20 @@ template<class Steps>
   return record_execution(state, *prepared, steps, presentation_image);
 }
 
-template<class... Steps> auto run_after_gpu(std::tuple<Steps...> &steps) -> void
+template<class... Steps> auto run_after_gpu(std::tuple<Steps...> &steps) -> status
 {
-  std::apply([](auto &...step) -> void { (detail::run_after_gpu(step), ...); }, steps);
+  status outcome{};
+  std::apply(
+    [&outcome](
+      auto &...step) -> void { ((outcome ? static_cast<void>(outcome = detail::run_after_gpu(step)) : void()), ...); },
+    steps);
+  return outcome;
 }
 
-inline auto run_after_gpu(std::vector<dynamic_pass_step> &steps) -> void
+inline auto run_after_gpu(std::vector<dynamic_pass_step> &steps) -> status
 {
-  for (auto &step : steps) { step.after_gpu(); }
+  for (auto &step : steps) { VKEXEC_TRY(step.after_gpu()); }
+  return {};
 }
 
 template<class... Steps> auto commit_after_gpu(std::tuple<Steps...> &steps) -> void

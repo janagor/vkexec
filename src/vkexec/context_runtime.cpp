@@ -212,7 +212,7 @@ auto detail::enqueue_host(context_handle const &state, host_task_fn task) -> sta
 {
   if (!state) { return fail(errc::invalid_argument, "scheduler has no context"); }
   auto facade = context_access::facade(state);
-  return facade.enqueue_host(std::move(task));
+  return ::vkexec::detail::context_access::enqueue_host(facade, std::move(task));
 }
 
 auto detail::retirement_future(context_handle const &state) -> std::shared_future<void>

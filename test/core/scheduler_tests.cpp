@@ -115,10 +115,11 @@ TEST_CASE("final runtime release on host agent joins safely", "[vkexec][schedule
   std::promise<void> completed;
   auto ready = completed.get_future();
   auto retained = vkexec::detail::context_access::state(*ctx);
-  auto enqueued = ctx->enqueue_host([state = std::move(retained), &completed]() noexcept -> void {
-    (void)state;
-    signal_promise(completed);
-  });
+  auto enqueued =
+    ::vkexec::detail::context_access::enqueue_host(*ctx, [state = std::move(retained), &completed]() noexcept -> void {
+      (void)state;
+      signal_promise(completed);
+    });
   REQUIRE(enqueued.has_value());
   ctx.reset();
   REQUIRE(ready.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
@@ -139,7 +140,8 @@ TEST_CASE("final runtime release on completion agent joins safely", "[vkexec][sc
   std::promise<void> completed;
   auto ready = completed.get_future();
   auto retained = vkexec::detail::context_access::state(*ctx);
-  auto enqueued = ctx->enqueue_fence_wait(VK_NULL_HANDLE,
+  auto enqueued = ::vkexec::detail::context_access::enqueue_fence_wait(*ctx,
+    VK_NULL_HANDLE,
     fence,
     source.get_token(),
     [state = std::move(retained), &completed](
@@ -204,7 +206,7 @@ TEST_CASE("schedule observes stop while queued", "[vkexec][scheduler][gpu]")
   auto entered_future = entered.get_future();
   std::atomic_bool release{ false };
   release_flag release_gate{ release };
-  auto blocked = ctx->enqueue_host([&]() noexcept -> void {
+  auto blocked = ::vkexec::detail::context_access::enqueue_host(*ctx, [&]() noexcept -> void {
     signal_promise(entered);
     release.wait(false, std::memory_order_acquire);
   });
@@ -405,9 +407,9 @@ TEST_CASE("noexcept host task and nested enqueue run on the host agent", "[vkexe
   auto ready = completed.get_future();
   std::thread::id outer_thread{};
   std::thread::id inner_thread{};
-  auto enqueued = ctx->enqueue_host([&]() noexcept -> void {
+  auto enqueued = ::vkexec::detail::context_access::enqueue_host(*ctx, [&]() noexcept -> void {
     outer_thread = std::this_thread::get_id();
-    auto nested = ctx->enqueue_host([&]() noexcept -> void {
+    auto nested = ::vkexec::detail::context_access::enqueue_host(*ctx, [&]() noexcept -> void {
       inner_thread = std::this_thread::get_id();
       signal_promise(completed);
     });
@@ -417,6 +419,32 @@ TEST_CASE("noexcept host task and nested enqueue run on the host agent", "[vkexe
   REQUIRE(ready.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
   REQUIRE(outer_thread == agent);
   REQUIRE(inner_thread == agent);
+}
+
+TEST_CASE("dynamic after_gpu status failure completes the sender with set_error", "[vkexec][scheduler][gpu]")
+{
+  auto ctx = vkexec::test::require_context();
+  int callbacks{};
+  bool skipped_callback = false;
+  bool success_continuation = false;
+  vkexec::dynamic_graph_builder builder{ ctx->get_scheduler() };
+  builder.append(vkexec::make_pass_adaptor(make_empty_pass_step([&]() -> vkexec::status {
+    ++callbacks;
+    return vkexec::fail(vkexec::errc::unsupported, "dynamic readback failed");
+  })));
+  builder.append(vkexec::make_pass_adaptor(make_empty_pass_step([&]() -> void { skipped_callback = true; })));
+  auto work = std::move(builder).build() | stdexec::then([&]() noexcept -> void { success_continuation = true; });
+
+  REQUIRE(callbacks == 0);
+  auto outcome = vkexec::wait_outcome(std::move(work));
+  REQUIRE(outcome.failed());
+  REQUIRE_FALSE(outcome.stopped_);
+  REQUIRE_FALSE(outcome.has_value());
+  REQUIRE(outcome.error_->code_ == vkexec::make_error_code(vkexec::errc::unsupported));
+  REQUIRE(outcome.error_->detail_ == "dynamic readback failed");
+  REQUIRE(callbacks == 1);
+  REQUIRE_FALSE(skipped_callback);
+  REQUIRE_FALSE(success_continuation);
 }
 
 #if VKEXEC_HAS_EXCEPTIONS

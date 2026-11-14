@@ -20,7 +20,7 @@ class recorded_graph
     storage(storage &&) = delete;
     auto operator=(storage &&) -> storage & = delete;
     virtual ~storage() = default;
-    virtual auto finish() -> void = 0;
+    virtual auto finish() -> status = 0;
     auto release() noexcept -> void
     {
 #if VKEXEC_HAS_EXCEPTIONS
@@ -39,10 +39,11 @@ class recorded_graph
   {
     Steps steps_;
     model(detail::context_handle state, Steps value) : storage(std::move(state)), steps_(std::move(value)) {}
-    auto finish() -> void override
+    auto finish() -> status override
     {
-      detail::run_after_gpu(steps_);
+      VKEXEC_TRY(detail::run_after_gpu(steps_));
       detail::commit_after_gpu(steps_);
+      return {};
     }
   };
   std::unique_ptr<storage> storage_;
@@ -89,7 +90,11 @@ public:
 #if VKEXEC_HAS_EXCEPTIONS
     try {
 #endif
-      owned->finish();
+      auto completed = owned->finish();
+      if (!completed) {
+        owned->release();
+        return completed;
+      }
 #if VKEXEC_HAS_EXCEPTIONS
     } catch (...) {
       owned->release();

@@ -412,8 +412,8 @@ struct submit_fence_sender
         submitted_to_gpu = true;
 #endif
 
-        auto enqueued = host->enqueue_fence_wait(
-          done, fence, token, [this](std::optional<error> &&wait_error, bool stopped) mutable noexcept -> void {
+        auto enqueued = ::vkexec::detail::context_access::enqueue_fence_wait(
+          *host, done, fence, token, [this](std::optional<error> &&wait_error, bool stopped) mutable noexcept -> void {
             std::optional<error> owned_wait_error = std::move(wait_error);
             release_scope_and_complete(scope_, std::move(receiver_), std::move(owned_wait_error), stopped);
           });
