@@ -125,10 +125,10 @@ auto transition_image(vkexec::context &ctx,
   VkImageAspectFlags aspect,
   VkImageLayout old_layout,
   VkImageLayout new_layout,
-  VkPipelineStageFlags2 source_stage,
-  VkPipelineStageFlags2 destination_stage,
-  VkAccessFlags2 source_access,
-  VkAccessFlags2 destination_access) -> void
+  VkPipelineStageFlags source_stage,
+  VkPipelineStageFlags destination_stage,
+  VkAccessFlags source_access,
+  VkAccessFlags destination_access) -> void
 {
   auto barrier = vkexec::image_barrier(ctx,
     cmd,
@@ -149,9 +149,8 @@ auto prepare_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources
 {
   VkImageLayout const old_layout =
     frame.initialized_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
-  VkPipelineStageFlags2 const source_stage =
-    frame.initialized_ ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_NONE;
-  VkAccessFlags2 const source_access = frame.initialized_ ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : VK_ACCESS_2_NONE;
+  VkPipelineStageFlags const source_stage = frame.initialized_ ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : 0;
+  VkAccessFlags const source_access = frame.initialized_ ? VK_ACCESS_SHADER_READ_BIT : 0;
   for (std::size_t index = 0; index < gbuffer_color_count; ++index) {
     transition_image(ctx,
       cmd,
@@ -160,9 +159,9 @@ auto prepare_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources
       old_layout,
       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
       source_stage,
-      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
       source_access,
-      VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
   }
   transition_image(ctx,
     cmd,
@@ -171,22 +170,21 @@ auto prepare_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources
     old_layout,
     VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
     source_stage,
-    VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT,
+    VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
     source_access,
-    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+    VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
 }
 
 auto finish_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources const &frame, barrier_mode mode) -> void
 {
-  VkPipelineStageFlags2 const color_source = mode == barrier_mode::fragment
-                                               ? VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT
-                                               : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-  VkPipelineStageFlags2 const depth_source =
+  VkPipelineStageFlags const color_source =
+    mode == barrier_mode::fragment ? VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+  VkPipelineStageFlags const depth_source =
     mode == barrier_mode::fragment
-      ? VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT
-      : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-  VkPipelineStageFlags2 const destination =
-    mode == barrier_mode::fragment ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+      ? VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT
+      : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+  VkPipelineStageFlags const destination =
+    mode == barrier_mode::fragment ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
   for (std::size_t index = 0; index < gbuffer_color_count; ++index) {
     transition_image(ctx,
       cmd,
@@ -196,8 +194,8 @@ auto finish_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources 
       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
       color_source,
       destination,
-      VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-      VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+      VK_ACCESS_SHADER_READ_BIT);
   }
   transition_image(ctx,
     cmd,
@@ -207,8 +205,8 @@ auto finish_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources 
     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
     depth_source,
     destination,
-    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+    VK_ACCESS_SHADER_READ_BIT);
 }
 
 auto record_frame(vkexec::context &ctx,

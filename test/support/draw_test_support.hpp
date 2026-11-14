@@ -197,20 +197,12 @@ struct draw_owner_release_receiver
 std::atomic<bool> fail_draw_submit{ false };
 std::atomic<bool> fail_draw_present{ false };
 std::atomic<bool> fail_draw_finish{ false };
-PFN_vkQueueSubmit2 real_draw_submit2{};
 
 auto VKAPI_CALL draw_submit_fault(VkQueue queue, std::uint32_t count, VkSubmitInfo const *info, VkFence fence)
   -> VkResult
 {
   if (fail_draw_submit.exchange(false)) { return VK_ERROR_OUT_OF_HOST_MEMORY; }
   return vkQueueSubmit(queue, count, info, fence);
-}
-
-auto VKAPI_CALL draw_submit2_fault(VkQueue queue, std::uint32_t count, VkSubmitInfo2 const *info, VkFence fence)
-  -> VkResult
-{
-  if (fail_draw_submit.exchange(false)) { return VK_ERROR_OUT_OF_HOST_MEMORY; }
-  return real_draw_submit2(queue, count, info, fence);
 }
 
 auto VKAPI_CALL draw_present_fault(VkQueue queue, VkPresentInfoKHR const *info) -> VkResult
@@ -239,7 +231,6 @@ struct draw_slot_delay
   std::binary_semaphore release_{ 0 };
   std::atomic<bool> pause_once_{ true };
   std::atomic<VkFence> first_{ VK_NULL_HANDLE };
-  PFN_vkQueueSubmit2 submit2_{};
 
   auto record_submission(VkFence fence) noexcept -> void
   {
@@ -288,14 +279,6 @@ auto VKAPI_CALL draw_slot_submit(VkQueue queue, std::uint32_t count, VkSubmitInf
   -> VkResult
 {
   auto const result = vkQueueSubmit(queue, count, info, fence);
-  if (result == VK_SUCCESS) { record_draw_slot_submit(fence); }
-  return result;
-}
-
-auto VKAPI_CALL draw_slot_submit2(VkQueue queue, std::uint32_t count, VkSubmitInfo2 const *info, VkFence fence)
-  -> VkResult
-{
-  auto const result = active_draw_slot_delay.load()->submit2_(queue, count, info, fence);
   if (result == VK_SUCCESS) { record_draw_slot_submit(fence); }
   return result;
 }

@@ -468,8 +468,8 @@ TEST_CASE("image rectangles match a deterministic subresource cell reference", "
     bool present_{};
     VkImageLayout old_layout_{ VK_IMAGE_LAYOUT_UNDEFINED };
     VkImageLayout new_layout_{ VK_IMAGE_LAYOUT_UNDEFINED };
-    VkPipelineStageFlags2 source_stage_{};
-    VkAccessFlags2 source_access_{};
+    VkPipelineStageFlags source_stage_{};
+    VkAccessFlags source_access_{};
   };
   auto const cell_index = [](std::size_t aspect, std::uint32_t mip, std::uint32_t layer) -> std::size_t {
     return (((aspect * extent) + mip) * extent) + layer;
@@ -610,8 +610,8 @@ TEST_CASE("image region merging keeps distinct reader frontiers and owners", "[v
   REQUIRE(first.has_value());
   REQUIRE(second.has_value());
   tracked_image const reader{ .access_ = vkexec::resource_access::read,
-    .scope_ = { .stage_ = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-      .access_ = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+    .scope_ = { .stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+      .access_ = VK_ACCESS_SHADER_READ_BIT,
       .layout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
     .step_ = first_step,
     .family_ = family };
@@ -625,9 +625,9 @@ TEST_CASE("image region merging keeps distinct reader frontiers and owners", "[v
       .accesses_ = { .anchor_ = std::nullopt, .readers_ = { reader } } } };
   SECTION("different reader step") { regions.back().accesses_.readers_.front().step_ = second_step; }
   SECTION("different stage")
-  { regions.back().accesses_.readers_.front().scope_.stage_ = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT; }
+  { regions.back().accesses_.readers_.front().scope_.stage_ = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT; }
   SECTION("different access mask")
-  { regions.back().accesses_.readers_.front().scope_.access_ = VK_ACCESS_2_SHADER_STORAGE_READ_BIT; }
+  { regions.back().accesses_.readers_.front().scope_.access_ = VK_ACCESS_MEMORY_READ_BIT; }
   SECTION("different owner") { regions.back().family_ = other_family; }
   SECTION("different layout") { regions.back().layout_ = VK_IMAGE_LAYOUT_GENERAL; }
   SECTION("different anchor") { regions.back().accesses_.anchor_ = reader; }

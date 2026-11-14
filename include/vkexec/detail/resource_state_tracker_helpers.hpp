@@ -52,15 +52,15 @@ struct resource_sync_plan
 
 struct usage_scope
 {
-  VkPipelineStageFlags2 stage_{ VK_PIPELINE_STAGE_2_NONE };
-  VkAccessFlags2 access_{ VK_ACCESS_2_NONE };
+  VkPipelineStageFlags stage_{ 0 };
+  VkAccessFlags access_{ 0 };
   VkImageLayout layout_{ VK_IMAGE_LAYOUT_UNDEFINED };
 
   [[nodiscard]] auto operator==(usage_scope const &) const -> bool = default;
 };
 
 [[nodiscard]] constexpr auto
-  access_mask(resource_access access, VkAccessFlags2 read_mask, VkAccessFlags2 write_mask) noexcept -> VkAccessFlags2
+  access_mask(resource_access access, VkAccessFlags read_mask, VkAccessFlags write_mask) noexcept -> VkAccessFlags
 {
   switch (access) {
   case resource_access::read:
@@ -70,7 +70,7 @@ struct usage_scope
   case resource_access::read_write:
     return read_mask | write_mask;
   }
-  return VK_ACCESS_2_NONE;
+  return 0;
 }
 
 [[nodiscard]] constexpr auto valid(image_use const &use) noexcept -> bool
@@ -116,42 +116,41 @@ struct usage_scope
 {
   switch (use.usage_) {
   case image_usage::sampled_compute:
-    return { .stage_ = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-      .access_ = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+    return { .stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+      .access_ = VK_ACCESS_SHADER_READ_BIT,
       .layout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
   case image_usage::sampled_fragment:
-    return { .stage_ = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-      .access_ = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+    return { .stage_ = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+      .access_ = VK_ACCESS_SHADER_READ_BIT,
       .layout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
   case image_usage::sampled_graphics:
-    return { .stage_ = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,
-      .access_ = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+    return { .stage_ = VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,
+      .access_ = VK_ACCESS_SHADER_READ_BIT,
       .layout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
   case image_usage::storage_compute:
-    return { .stage_ = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-      .access_ = access_mask(use.access_, VK_ACCESS_2_SHADER_STORAGE_READ_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT),
+    return { .stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+      .access_ = access_mask(use.access_, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT),
       .layout_ = VK_IMAGE_LAYOUT_GENERAL };
   case image_usage::storage_graphics:
-    return { .stage_ = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,
-      .access_ = access_mask(use.access_, VK_ACCESS_2_SHADER_STORAGE_READ_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT),
+    return { .stage_ = VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,
+      .access_ = access_mask(use.access_, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT),
       .layout_ = VK_IMAGE_LAYOUT_GENERAL };
   case image_usage::color_attachment:
-    return { .stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-      .access_ =
-        access_mask(use.access_, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT),
+    return { .stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+      .access_ = access_mask(use.access_, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT),
       .layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
   case image_usage::depth_attachment:
-    return { .stage_ = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+    return { .stage_ = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
       .access_ = access_mask(
-        use.access_, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT),
+        use.access_, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT),
       .layout_ = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL };
   case image_usage::transfer_source:
-    return { .stage_ = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-      .access_ = VK_ACCESS_2_TRANSFER_READ_BIT,
+    return { .stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+      .access_ = VK_ACCESS_TRANSFER_READ_BIT,
       .layout_ = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL };
   case image_usage::transfer_destination:
-    return { .stage_ = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-      .access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+    return { .stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+      .access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
       .layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL };
   }
   return {};
@@ -168,28 +167,27 @@ struct usage_scope
 {
   switch (use.usage_) {
   case buffer_usage::indirect:
-    return { .stage_ = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, .access_ = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT };
+    return { .stage_ = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, .access_ = VK_ACCESS_INDIRECT_COMMAND_READ_BIT };
   case buffer_usage::vertex:
-    return { .stage_ = VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-      .access_ = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT };
+    return { .stage_ = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, .access_ = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT };
   case buffer_usage::index:
-    return { .stage_ = VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT, .access_ = VK_ACCESS_2_INDEX_READ_BIT };
+    return { .stage_ = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, .access_ = VK_ACCESS_INDEX_READ_BIT };
   case buffer_usage::uniform_compute:
-    return { .stage_ = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .access_ = VK_ACCESS_2_UNIFORM_READ_BIT };
+    return { .stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, .access_ = VK_ACCESS_UNIFORM_READ_BIT };
   case buffer_usage::uniform_vertex:
-    return { .stage_ = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, .access_ = VK_ACCESS_2_UNIFORM_READ_BIT };
+    return { .stage_ = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, .access_ = VK_ACCESS_UNIFORM_READ_BIT };
   case buffer_usage::uniform_fragment:
-    return { .stage_ = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, .access_ = VK_ACCESS_2_UNIFORM_READ_BIT };
+    return { .stage_ = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, .access_ = VK_ACCESS_UNIFORM_READ_BIT };
   case buffer_usage::storage_compute:
-    return { .stage_ = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-      .access_ = access_mask(use.access_, VK_ACCESS_2_SHADER_STORAGE_READ_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT) };
+    return { .stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+      .access_ = access_mask(use.access_, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT) };
   case buffer_usage::storage_graphics:
-    return { .stage_ = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,
-      .access_ = access_mask(use.access_, VK_ACCESS_2_SHADER_STORAGE_READ_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT) };
+    return { .stage_ = VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,
+      .access_ = access_mask(use.access_, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT) };
   case buffer_usage::transfer_source:
-    return { .stage_ = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, .access_ = VK_ACCESS_2_TRANSFER_READ_BIT };
+    return { .stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT, .access_ = VK_ACCESS_TRANSFER_READ_BIT };
   case buffer_usage::transfer_destination:
-    return { .stage_ = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, .access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT };
+    return { .stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT, .access_ = VK_ACCESS_TRANSFER_WRITE_BIT };
   }
   return {};
 }

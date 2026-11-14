@@ -40,7 +40,6 @@ TEST_CASE("adopted context uses declared capabilities", "[vkexec][capabilities][
 
   auto adopted = vkexec::test::sync_wait_value(vkexec::factory::adopt_context(info));
   REQUIRE(adopted->capabilities().api_version_ == owner->capabilities().api_version_);
-  REQUIRE(adopted->capabilities().synchronization2_ == owner->capabilities().synchronization2_);
   REQUIRE(adopted->capabilities().timeline_semaphore_ == owner->capabilities().timeline_semaphore_);
   REQUIRE(vkexec::feat::available<vkexec::feat::timeline_semaphore>(*adopted));
   REQUIRE(adopted->capabilities().buffer_device_address_ == owner->capabilities().buffer_device_address_);

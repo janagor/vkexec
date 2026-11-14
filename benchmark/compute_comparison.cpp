@@ -273,10 +273,9 @@ auto make_graph(fixture const &fixture, bool owned = false) -> vkexec::dynamic_g
 
 // Lower the immutable plan to Vulkan structs during setup. The measured raw
 // path emits Vulkan calls directly, matching record_sync's one-call-per-barrier
-// policy and the context's synchronization backend. No graph planning is timed.
+// policy using legacy barriers. No graph planning is timed.
 struct matched_barrier
 {
-  VkBufferMemoryBarrier2 sync2_{};
   VkBufferMemoryBarrier legacy_{};
   VkPipelineStageFlags src_stage_{};
   VkPipelineStageFlags dst_stage_{};
@@ -293,30 +292,17 @@ auto prepare_matched(vkexec::detail::prepared_graph const &plan) -> vkexec::resu
     steps.emplace_back();
     for (auto const &params : point.buffers_before_) {
       matched_barrier barrier;
-      auto &sync2 = barrier.sync2_;
-      sync2.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
-      sync2.srcStageMask = params.src_stage_;
-      sync2.dstStageMask = params.dst_stage_;
-      sync2.srcAccessMask = params.src_access_;
-      sync2.dstAccessMask = params.dst_access_;
-      sync2.srcQueueFamilyIndex = params.src_queue_family_;
-      sync2.dstQueueFamilyIndex = params.dst_queue_family_;
-      sync2.buffer = params.buffer_;
-      sync2.offset = params.offset_;
-      sync2.size = params.size_;
       auto src_stage = vkexec::detail::legacy_scope_stage(params.src_stage_, params.src_access_, true);
       auto dst_stage = vkexec::detail::legacy_scope_stage(params.dst_stage_, params.dst_access_, false);
-      auto src_access = vkexec::detail::legacy_access_mask(params.src_access_);
-      auto dst_access = vkexec::detail::legacy_access_mask(params.dst_access_);
-      if (!src_stage || !dst_stage || !src_access || !dst_access) {
+      if (!src_stage || !dst_stage) {
         return vkexec::fail(vkexec::errc::unsupported, "matched barrier cannot be represented by legacy Vulkan");
       }
       barrier.src_stage_ = *src_stage;
       barrier.dst_stage_ = *dst_stage;
       auto &legacy = barrier.legacy_;
       legacy.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-      legacy.srcAccessMask = *src_access;
-      legacy.dstAccessMask = *dst_access;
+      legacy.srcAccessMask = params.src_access_;
+      legacy.dstAccessMask = params.dst_access_;
       legacy.srcQueueFamilyIndex = params.src_queue_family_;
       legacy.dstQueueFamilyIndex = params.dst_queue_family_;
       legacy.buffer = params.buffer_;
@@ -333,24 +319,16 @@ template<mode mode> auto raw_record(fixture const &fixture, matched_steps const 
   for (std::uint32_t index{}; index < fixture.passes_; ++index) {
     if constexpr (mode == mode::raw_matched) {
       for (auto const &barrier : steps.at(index)) {
-        if (fixture.ctx_.capabilities().synchronization2_) {
-          VkDependencyInfo dependency{};
-          dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-          dependency.bufferMemoryBarrierCount = unit_extent;
-          dependency.pBufferMemoryBarriers = &barrier.sync2_;
-          fixture.ctx_.procs().cmd_pipeline_barrier2_(fixture.cmd_, &dependency);
-        } else {
-          vkCmdPipelineBarrier(fixture.cmd_,
-            barrier.src_stage_,
-            barrier.dst_stage_,
-            0,
-            0,
-            nullptr,
-            unit_extent,
-            &barrier.legacy_,
-            0,
-            nullptr);
-        }
+        vkCmdPipelineBarrier(fixture.cmd_,
+          barrier.src_stage_,
+          barrier.dst_stage_,
+          0,
+          0,
+          nullptr,
+          unit_extent,
+          &barrier.legacy_,
+          0,
+          nullptr);
       }
     } else if (index != 0) {
       // One global compute dependency makes the previous write visible to the

@@ -142,7 +142,7 @@ TEST_CASE("frame_ring reset preserves live timeline sequence", "[vkexec][frame_r
   std::array<vkexec::semaphore_submit, 1> const signals{ vkexec::semaphore_submit{
     .semaphore_ = ring.timeline().handle(),
     .value_ = signal_value,
-    .stage_ = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+    .stage_ = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
   } };
   auto *cmd = record_empty(*ctx);
   std::array<VkCommandBuffer, 1> const commands{ cmd };

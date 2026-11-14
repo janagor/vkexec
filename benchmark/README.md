@@ -52,9 +52,8 @@ recording-only entry. Do not subtract independent experiment timings.
 `RawVulkanMatched` snapshots the graph's synchronization plan during setup and
 lowers it to Vulkan barrier structs before measurement. Recording then uses direct
 Vulkan calls, one call per planned buffer barrier, in planner order. It preserves
-stage masks, access masks, buffer ranges, and queue-family indices. It uses the
-context's core/KHR synchronization2 procedure when enabled and otherwise uses
-legacy barriers with the library's scope conversion performed outside timing.
+stage masks, access masks, buffer ranges, and queue-family indices. It uses legacy `vkCmdPipelineBarrier` calls, with scope preparation performed
+outside timing.
 This intentionally uses planner metadata as a synchronization oracle; it is not
 an independent assessment of the planner's optimality. Plans with image or
 after-pass barriers are rejected rather than silently approximated.

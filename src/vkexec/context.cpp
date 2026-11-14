@@ -82,9 +82,6 @@ auto context::extension_procs_entry(std::string_view key, std::function<std::sha
   return impl_->extension_procs_.emplace(std::string{ key }, load()).first->second;
 }
 
-auto detail::synchronization_backend_for(context const &ctx) noexcept -> synchronization_backend
-{ return ctx.impl_->synchronization_; }
-
 auto context::init_common_resources() -> status
 {
   // Shared path for create() and window surface completion after the device exists.
@@ -100,8 +97,6 @@ auto context::init_headless(context_options const &opts) -> status
 {
   impl_->creation_requirements_ = opts.requirements_;
   impl_->capabilities_.api_version_ = context_bootstrap::resolve_api_version(impl_->creation_requirements_);
-  context_bootstrap::configure_optional_synchronization2(
-    impl_->creation_requirements_, impl_->capabilities_.api_version_);
 
   context_options effective_opts = opts;
   effective_opts.requirements_ = impl_->creation_requirements_;
@@ -114,8 +109,6 @@ auto context::init_headless(context_options const &opts) -> status
     context_bootstrap::select_physical_device(
       impl_->instance_, impl_->creation_requirements_, api_version(), VK_NULL_HANDLE, false, impl_->capabilities_));
   impl_->physical_device_ = std::move(selected_physical);
-  impl_->synchronization_ = detail::select_synchronization_backend(impl_->capabilities_);
-
 
   VKEXEC_TRY(context_bootstrap::build_device_into(impl_->physical_device_, impl_->device_));
   impl_->has_device_ = true;
@@ -134,7 +127,6 @@ auto context::init_adopted(context_adopt_info const &info) -> status
   }
 
   impl_->capabilities_ = info.capabilities_;
-  impl_->synchronization_ = detail::select_synchronization_backend(impl_->capabilities_);
   impl_->instance_.instance = info.instance_;
   impl_->physical_device_.physical_device = info.physical_device_;
   impl_->device_.device = info.device_;
@@ -179,7 +171,6 @@ context::context(factory_access /*access*/,
   (void)tag;
   impl_->creation_requirements_ = opts.requirements_;
   impl_->capabilities_.api_version_ = context_bootstrap::resolve_api_version(impl_->creation_requirements_);
-  context_bootstrap::configure_optional_synchronization2(impl_->creation_requirements_, api_version());
   context_options effective_opts = opts;
   effective_opts.requirements_ = impl_->creation_requirements_;
   auto built_instance =
@@ -199,8 +190,6 @@ auto context::complete_for_surface(VkSurfaceKHR surface) -> status
     context_bootstrap::select_physical_device(
       impl_->instance_, impl_->creation_requirements_, api_version(), surface, true, impl_->capabilities_));
   impl_->physical_device_ = std::move(selected_physical);
-  impl_->synchronization_ = detail::select_synchronization_backend(impl_->capabilities_);
-
 
   VKEXEC_TRY(context_bootstrap::build_device_into(impl_->physical_device_, impl_->device_));
   impl_->has_device_ = true;
@@ -260,24 +249,6 @@ auto context::load_device_procs() -> status
       vkGetDeviceProcAddr(impl_->device_.device, "vkGetBufferDeviceAddressKHR"));
   }
 
-  if (impl_->synchronization_ != detail::synchronization_backend::legacy) {
-    char const *name = impl_->synchronization_ == detail::synchronization_backend::synchronization2_core
-                         ? "vkCmdPipelineBarrier2"
-                         : "vkCmdPipelineBarrier2KHR";
-    impl_->procs_.cmd_pipeline_barrier2_ =
-      reinterpret_cast<PFN_vkCmdPipelineBarrier2>(vkGetDeviceProcAddr(impl_->device_.device, name));
-    if (impl_->procs_.cmd_pipeline_barrier2_ == nullptr) {
-      return fail(errc::unsupported, "synchronization2 command is unavailable");
-    }
-    char const *submit_name = impl_->synchronization_ == detail::synchronization_backend::synchronization2_core
-                                ? "vkQueueSubmit2"
-                                : "vkQueueSubmit2KHR";
-    impl_->procs_.queue_submit2_ =
-      reinterpret_cast<PFN_vkQueueSubmit2>(vkGetDeviceProcAddr(impl_->device_.device, submit_name));
-    if (impl_->procs_.queue_submit2_ == nullptr) {
-      return fail(errc::unsupported, "synchronization2 queue submission is unavailable");
-    }
-  }
   // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
   return {};
 }

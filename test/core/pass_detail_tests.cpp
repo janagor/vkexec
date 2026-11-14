@@ -309,8 +309,8 @@ TEST_CASE("resource tracking plans same queue image transitions", "[vkexec][pass
   auto const &barrier = plan.steps_.at(second_step).images_before_.front();
   REQUIRE(barrier.old_layout_ == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
   REQUIRE(barrier.new_layout_ == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-  REQUIRE(barrier.src_access_ == VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-  REQUIRE(barrier.dst_access_ == VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+  REQUIRE(barrier.src_access_ == VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+  REQUIRE(barrier.dst_access_ == VK_ACCESS_SHADER_READ_BIT);
   REQUIRE(barrier.src_queue_family_ == VK_QUEUE_FAMILY_IGNORED);
 }
 
@@ -340,7 +340,7 @@ TEST_CASE("buffer readers fan out and a writer joins their frontier", "[vkexec][
             { third_step, fourth_step } });
   REQUIRE(plan.steps_.at(fourth_step).buffers_before_.size() == 1);
   auto const &barrier = plan.steps_.at(fourth_step).buffers_before_.front();
-  REQUIRE(barrier.src_access_ == (VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT));
+  REQUIRE(barrier.src_access_ == (VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT));
 }
 
 TEST_CASE("first buffer reads form a frontier", "[vkexec][pass]")
@@ -418,7 +418,6 @@ TEST_CASE("image layout change anchors a new read frontier", "[vkexec][pass]")
   REQUIRE(plan.steps_.at(fourth_step).images_before_.size() == 1);
   REQUIRE(plan.steps_.at(fourth_step).images_before_.front().old_layout_ == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
-
 
 // NOLINTEND(readability-function-cognitive-complexity)
 

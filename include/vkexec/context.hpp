@@ -76,9 +76,7 @@ namespace detail {
   struct context_access;
   [[nodiscard]] auto enqueue_host(context_handle const &state, host_task_fn task) -> status;
   [[nodiscard]] auto retirement_future(context_handle const &state) -> std::shared_future<void>;
-  enum class synchronization_backend : std::uint8_t;
   struct submit_scope;
-  [[nodiscard]] auto synchronization_backend_for(context const &ctx) noexcept -> synchronization_backend;
 }// namespace detail
 
 /**
@@ -213,7 +211,6 @@ namespace factory {
  */
 class context
 {
-  friend auto detail::synchronization_backend_for(context const &ctx) noexcept -> detail::synchronization_backend;
   friend struct detail::context_access;
 
 public:

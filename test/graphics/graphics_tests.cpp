@@ -98,11 +98,11 @@ TEST_CASE("graphics pass infers attachment and mesh uses", "[vkexec][graphics][p
   REQUIRE(step.declare_resources(tracker, second_step, vkexec::queue_ref{ .family_ = graphics_family }));
   auto const plan = std::move(tracker).finish();
   REQUIRE(plan.steps_.at(second_step).images_before_.size() == one_step_count);
-  REQUIRE(plan.steps_.at(second_step).images_before_.front().dst_access_ == VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+  REQUIRE(plan.steps_.at(second_step).images_before_.front().dst_access_ == VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
   REQUIRE(plan.steps_.at(second_step).buffers_before_.size() == two_step_count);
   REQUIRE(
-    plan.steps_.at(second_step).buffers_before_.at(first_step).dst_access_ == VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT);
-  REQUIRE(plan.steps_.at(second_step).buffers_before_.at(second_step).dst_access_ == VK_ACCESS_2_INDEX_READ_BIT);
+    plan.steps_.at(second_step).buffers_before_.at(first_step).dst_access_ == VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
+  REQUIRE(plan.steps_.at(second_step).buffers_before_.at(second_step).dst_access_ == VK_ACCESS_INDEX_READ_BIT);
 }
 
 TEST_CASE("graphics pass infers depth read and write access", "[vkexec][graphics][pass]")
@@ -130,7 +130,7 @@ TEST_CASE("graphics pass infers depth read and write access", "[vkexec][graphics
   REQUIRE(step.declare_resources(tracker, first_step, vkexec::queue_ref{ .family_ = graphics_family }));
   auto const plan = std::move(tracker).finish();
   REQUIRE(plan.steps_.at(first_step).images_before_.front().dst_access_
-          == (VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT));
+          == (VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT));
 }
 
 TEST_CASE("depth-tested graphics pass requires depth metadata", "[vkexec][graphics][pass]")
@@ -173,7 +173,7 @@ TEST_CASE("graphics descriptors synchronize after compute writes", "[vkexec][gra
   REQUIRE(step.declare_resources(tracker, second_step, vkexec::queue_ref{ .family_ = graphics_family }));
   auto const plan = std::move(tracker).finish();
   REQUIRE(plan.steps_.at(first_step).images_after_.size() == one_step_count);
-  REQUIRE(plan.steps_.at(second_step).images_before_.front().dst_access_ == VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+  REQUIRE(plan.steps_.at(second_step).images_before_.front().dst_access_ == VK_ACCESS_SHADER_READ_BIT);
 }
 
 TEST_CASE("opaque graphics descriptors require explicit complete resources", "[vkexec][graphics][pass]")
@@ -303,7 +303,7 @@ TEST_CASE("undefined render-pass initial layout leaves its transition implicit",
   auto const &barrier = plan.steps_.at(second_step).images_before_.front();
   REQUIRE(barrier.old_layout_ == VK_IMAGE_LAYOUT_GENERAL);
   REQUIRE(barrier.new_layout_ == VK_IMAGE_LAYOUT_GENERAL);
-  REQUIRE(barrier.dst_access_ == VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+  REQUIRE(barrier.dst_access_ == VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
 }
 
 TEST_CASE("first attachment use with undefined render-pass layout has no graph transition", "[vkexec][graphics][pass]")

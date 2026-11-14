@@ -55,10 +55,10 @@ TEST_CASE("image_barrier transitions a color image to general", "[vkexec][image]
       .image_ = img.handle(),
       .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
       .new_layout_ = VK_IMAGE_LAYOUT_GENERAL,
-      .src_stage_ = VK_PIPELINE_STAGE_2_NONE,
-      .dst_stage_ = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+      .src_stage_ = 0,
+      .dst_stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
       .src_access_ = 0,
-      .dst_access_ = VK_ACCESS_2_SHADER_WRITE_BIT,
+      .dst_access_ = VK_ACCESS_SHADER_WRITE_BIT,
     }));
 
   REQUIRE(vkEndCommandBuffer(cmd) == VK_SUCCESS);

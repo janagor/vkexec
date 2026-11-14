@@ -68,7 +68,6 @@ template<class Value> [[nodiscard]] auto environment_number(char const *name, Va
   return result.ec == std::errc{} && result.ptr == value.data() + value.size() && parsed > 0 ? parsed : fallback;
 }
 
-
 constexpr auto completion_timeout = std::chrono::seconds(5);
 constexpr int one_completion = 1;
 constexpr int max_terminal_signals = 16;
@@ -170,13 +169,11 @@ struct submit_gate
   std::binary_semaphore submitted_{ 0 };
   std::binary_semaphore release_{ 0 };
   std::atomic<int> calls_{ 0 };
-  PFN_vkQueueSubmit2 real_submit2_{ nullptr };
 };
 
 inline std::atomic<submit_gate *> active_gate{ nullptr };
 inline thread_local submit_gate *thread_gate = nullptr;
 inline thread_local int *thread_submit_calls = nullptr;
-inline std::atomic<PFN_vkQueueSubmit2> normal_submit2{ nullptr };
 
 inline auto checkpoint_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo const *submits, VkFence fence)
   -> VkResult
@@ -185,21 +182,6 @@ inline auto checkpoint_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo c
   if (thread_submit_calls != nullptr) { ++(*thread_submit_calls); }
   auto *gate = thread_gate != nullptr ? thread_gate : active_gate.load(std::memory_order_acquire);
   if (gate && result == VK_SUCCESS) {
-    gate->calls_.fetch_add(1, std::memory_order_relaxed);
-    gate->submitted_.release();
-    gate->release_.acquire();
-  }
-  return result;
-}
-
-inline auto checkpoint_submit2(VkQueue queue, std::uint32_t count, VkSubmitInfo2 const *submits, VkFence fence)
-  -> VkResult
-{
-  auto *gate = thread_gate != nullptr ? thread_gate : active_gate.load(std::memory_order_acquire);
-  auto *submit2 = gate != nullptr ? gate->real_submit2_ : normal_submit2.load(std::memory_order_acquire);
-  VkResult const result = submit2(queue, count, submits, fence);
-  if (thread_submit_calls != nullptr) { ++(*thread_submit_calls); }
-  if (gate != nullptr && result == VK_SUCCESS) {
     gate->calls_.fetch_add(1, std::memory_order_relaxed);
     gate->submitted_.release();
     gate->release_.acquire();
@@ -238,17 +220,10 @@ struct failing_record_step
   return scope;
 }
 
-[[nodiscard]] inline auto submit2_proc(vkexec::context const &ctx) -> PFN_vkQueueSubmit2
-{
-  auto const *name = ctx.capabilities().api_version_ >= VK_API_VERSION_1_3 ? "vkQueueSubmit2" : "vkQueueSubmit2KHR";
-  return reinterpret_cast<PFN_vkQueueSubmit2>(vkGetDeviceProcAddr(ctx.device(), name));
-}
-
 inline std::atomic<VkResult> injected_submit_result{ VK_ERROR_DEVICE_LOST };
 inline std::atomic<int> branch_submit_calls{ 0 };
 inline std::atomic<int> branch_accepted_submits{ 0 };
 inline std::atomic<int> branch_rejected_submits{ 0 };
-inline PFN_vkQueueSubmit2 branch_real_submit2{ nullptr };
 
 [[nodiscard]] inline auto
   fail_second_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo const *submits, VkFence fence) -> VkResult
@@ -263,24 +238,7 @@ inline PFN_vkQueueSubmit2 branch_real_submit2{ nullptr };
 }
 
 [[nodiscard]] inline auto
-  fail_second_submit2(VkQueue queue, std::uint32_t count, VkSubmitInfo2 const *submits, VkFence fence) -> VkResult
-{
-  if (branch_submit_calls.fetch_add(1, std::memory_order_relaxed) == 0) {
-    VkResult const result = branch_real_submit2(queue, count, submits, fence);
-    if (result == VK_SUCCESS) { branch_accepted_submits.fetch_add(1, std::memory_order_relaxed); }
-    return result;
-  }
-  branch_rejected_submits.fetch_add(1, std::memory_order_relaxed);
-  return VK_ERROR_DEVICE_LOST;
-}
-
-[[nodiscard]] inline auto
   failing_submit(VkQueue /*queue*/, std::uint32_t /*count*/, VkSubmitInfo const * /*submits*/, VkFence /*fence*/)
-    -> VkResult
-{ return injected_submit_result.load(std::memory_order_relaxed); }
-
-[[nodiscard]] inline auto
-  failing_submit2(VkQueue /*queue*/, std::uint32_t /*count*/, VkSubmitInfo2 const * /*submits*/, VkFence /*fence*/)
     -> VkResult
 { return injected_submit_result.load(std::memory_order_relaxed); }
 
@@ -309,6 +267,5 @@ inline std::atomic<std::binary_semaphore *> wait_failure_seen{ nullptr };
 #endif
 
 }// namespace vkexec_gpu_failure_test_support
-
 
 #endif// VKEXEC_TEST_GPU_FAILURE_TEST_SUPPORT_HPP

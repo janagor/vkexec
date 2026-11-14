@@ -69,10 +69,10 @@ TEST_CASE("dynamic rendering begins and ends on a color target", "[vkexec][rende
       .image_ = img.handle(),
       .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
       .new_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-      .src_stage_ = VK_PIPELINE_STAGE_2_NONE,
-      .dst_stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+      .src_stage_ = 0,
+      .dst_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
       .src_access_ = 0,
-      .dst_access_ = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+      .dst_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
     }));
 
   vkexec::color_attachment color{};
@@ -191,10 +191,10 @@ TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[v
           copies.data());
       })
     | vkexec::barrier::buffer({ .buffer_ = output,
-      .src_stage_ = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-      .dst_stage_ = VK_PIPELINE_STAGE_2_HOST_BIT,
-      .src_access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-      .dst_access_ = VK_ACCESS_2_HOST_READ_BIT });
+      .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+      .dst_stage_ = VK_PIPELINE_STAGE_HOST_BIT,
+      .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
+      .dst_access_ = VK_ACCESS_HOST_READ_BIT });
   auto const waited = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(waited));
   REQUIRE(readback.invalidate());

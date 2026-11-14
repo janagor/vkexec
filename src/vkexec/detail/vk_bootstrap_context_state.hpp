@@ -38,7 +38,6 @@ struct detail::context_state
   device_procs procs_{};
   std::mutex extension_procs_mutex_;
   std::map<std::string, std::shared_ptr<void>, std::less<>> extension_procs_;
-  detail::synchronization_backend synchronization_{ detail::synchronization_backend::legacy };
   vkb::Instance instance_{};
   vkb::PhysicalDevice physical_device_{};
   vkb::Device device_{};

@@ -4,9 +4,9 @@
 
 Barrier adaptors describe GPU memory and execution dependencies inside a pass graph. A compute/barrier/compute chain records the barrier between the two dispatches in one ordered submission.
 
-## synchronization2 versus legacy lowering
+## Legacy Vulkan synchronization
 
-A semantic barrier uses synchronization2 Flags2 and `vkCmdPipelineBarrier2` when available. Otherwise it uses checked translation to the legacy barrier command. Unsupported legacy translations fail through the pass graph's error channel. Adopted contexts use feature information supplied by the embedder.
+Barriers use legacy `VkPipelineStageFlags` and `VkAccessFlags` masks and record `vkCmdPipelineBarrier`. Queue submissions use `vkQueueSubmit`, with timeline semaphore values attached when supported.
 
 ## Queue submission
 

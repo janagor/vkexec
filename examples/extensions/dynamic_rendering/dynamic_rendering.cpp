@@ -59,10 +59,10 @@ auto record_swapchain_clear(vkexec::context &ctx,
       .image_ = image,
       .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
       .new_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-      .src_stage_ = VK_PIPELINE_STAGE_2_NONE,
-      .dst_stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+      .src_stage_ = 0,
+      .dst_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
       .src_access_ = 0,
-      .dst_access_ = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+      .dst_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
     }));
 
   vkexec::color_attachment color{};
@@ -91,9 +91,9 @@ auto record_swapchain_clear(vkexec::context &ctx,
       .image_ = image,
       .old_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
       .new_layout_ = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-      .src_stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-      .dst_stage_ = VK_PIPELINE_STAGE_2_NONE,
-      .src_access_ = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+      .src_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+      .dst_stage_ = 0,
+      .src_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
       .dst_access_ = 0,
     }));
   return {};

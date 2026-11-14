@@ -3,7 +3,6 @@
 
 #include <vkexec/detail/object_synchronization.hpp>
 #include <vkexec/detail/synchronization.hpp>
-#include <vkexec/device_procs.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 
@@ -41,25 +40,13 @@ struct legacy_submission_view
   auto operator=(legacy_submission_view &&) -> legacy_submission_view & = delete;
 };
 
-struct synchronization2_submission
-{
-  std::vector<VkCommandBufferSubmitInfo> commands_;
-  std::vector<VkSemaphoreSubmitInfo> waits_;
-  std::vector<VkSemaphoreSubmitInfo> signals_;
-
-  [[nodiscard]] auto submit_info() const noexcept -> VkSubmitInfo2;
-};
-
-[[nodiscard]] auto lower_synchronization2_submit(queue_submit const &info) -> synchronization2_submission;
 [[nodiscard]] auto lower_legacy_submit(queue_submit const &info, bool legacy_timeline_submit_info_available)
   -> result<legacy_submission>;
-[[nodiscard]] auto legacy_wait_stage(VkPipelineStageFlags2 stage) -> result<VkPipelineStageFlags>;
-[[nodiscard]] auto legacy_signal_stage(VkPipelineStageFlags2 stage) -> status;
+[[nodiscard]] auto legacy_wait_stage(VkPipelineStageFlags stage) -> result<VkPipelineStageFlags>;
+[[nodiscard]] auto legacy_signal_stage(VkPipelineStageFlags stage) -> status;
 [[nodiscard]] auto submit(queue_submit const &info,
   VkQueue queue,
-  synchronization_backend backend,
   bool legacy_timeline_submit_info_available,
-  device_procs const &procs,
   queue_synchronization_state &queue_state) -> status;
 
 }// namespace vkexec::detail

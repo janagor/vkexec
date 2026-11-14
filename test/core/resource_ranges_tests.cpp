@@ -94,11 +94,11 @@ TEST_CASE("partitioning clones complete frontiers and merging preserves them", "
   using vkexec::detail::tracked_buffer;
 
   tracked_buffer const writer{ .access_ = vkexec::resource_access::write,
-    .scope_ = { .stage_ = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .access_ = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT },
+    .scope_ = { .stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, .access_ = VK_ACCESS_SHADER_WRITE_BIT },
     .step_ = first_step,
     .family_ = family };
   tracked_buffer const reader{ .access_ = vkexec::resource_access::read,
-    .scope_ = { .stage_ = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, .access_ = VK_ACCESS_2_TRANSFER_READ_BIT },
+    .scope_ = { .stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT, .access_ = VK_ACCESS_TRANSFER_READ_BIT },
     .step_ = second_step,
     .family_ = family };
   std::vector const original{ buffer_region_state{ .range_ = { .begin_ = begin, .end_ = end },
@@ -162,16 +162,16 @@ TEST_CASE("barrier coalescing preserves synchronization scopes and transfer pair
 
   vkexec::buffer_barrier_params first{ .offset_ = begin,
     .size_ = quarter,
-    .src_stage_ = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-    .dst_stage_ = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-    .src_access_ = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-    .dst_access_ = VK_ACCESS_2_TRANSFER_READ_BIT };
+    .src_stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+    .src_access_ = VK_ACCESS_SHADER_WRITE_BIT,
+    .dst_access_ = VK_ACCESS_TRANSFER_READ_BIT };
   auto second = first;
   second.offset_ = quarter;
   auto merged = first;
   REQUIRE(merge_barriers(merged, second));
   REQUIRE(merged.size_ == middle);
-  second.dst_access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+  second.dst_access_ = VK_ACCESS_TRANSFER_WRITE_BIT;
   REQUIRE_FALSE(merge_barriers(first, second));
   second = first;
   second.offset_ = quarter;

@@ -217,8 +217,8 @@ auto owned::presenter::submission_sync(acquired_frame const &drawn) const -> res
   VKEXEC_TRY(validate_current_frame(drawn));
   frame_sync const &sync = frames_.at(frame_index_);
   return frame_submit_sync{
-    .image_available_wait_ = semaphore_submit{ .semaphore_ = sync.image_available_,
-      .stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT },
+    .image_available_wait_ =
+      semaphore_submit{ .semaphore_ = sync.image_available_, .stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT },
     .render_finished_signal_ = semaphore_submit{ .semaphore_ = render_finished_.at(current_image_index_) },
     .fence_ = sync.in_flight_,
   };

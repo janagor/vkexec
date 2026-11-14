@@ -246,7 +246,7 @@ TEST_CASE("compute binding preserves a sampled descriptor's GENERAL layout", "[v
   auto const &barrier = plan.steps_.front().images_before_.front();
   REQUIRE(barrier.old_layout_ == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
   REQUIRE(barrier.new_layout_ == VK_IMAGE_LAYOUT_GENERAL);
-  REQUIRE(barrier.dst_access_ == VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+  REQUIRE(barrier.dst_access_ == VK_ACCESS_SHADER_READ_BIT);
 }
 
 TEST_CASE("compute binding rejects missing storage buffer metadata", "[vkexec][pass]")
@@ -497,9 +497,9 @@ TEST_CASE("resource tracking plans cross family release and acquire", "[vkexec][
   auto const &acquire = plan.steps_.at(second_step).images_before_.front();
   REQUIRE(release.src_queue_family_ == graphics_family);
   REQUIRE(release.dst_queue_family_ == compute_family);
-  REQUIRE(release.dst_stage_ == VK_PIPELINE_STAGE_2_NONE);
-  REQUIRE(acquire.src_stage_ == VK_PIPELINE_STAGE_2_NONE);
-  REQUIRE(acquire.dst_stage_ == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+  REQUIRE(release.dst_stage_ == 0);
+  REQUIRE(acquire.src_stage_ == 0);
+  REQUIRE(acquire.dst_stage_ == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
   REQUIRE(release.new_layout_ == acquire.new_layout_);
 }
 
@@ -538,9 +538,9 @@ TEST_CASE("resource tracking uses semaphore ordering across queues in one family
 
   auto const plan = std::move(tracker).finish();
   auto const &barrier = plan.steps_.at(second_step).images_before_.front();
-  REQUIRE(barrier.src_stage_ == VK_PIPELINE_STAGE_2_NONE);
-  REQUIRE(barrier.src_access_ == VK_ACCESS_2_NONE);
-  REQUIRE(barrier.dst_stage_ == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+  REQUIRE(barrier.src_stage_ == 0);
+  REQUIRE(barrier.src_access_ == 0);
+  REQUIRE(barrier.dst_stage_ == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
   REQUIRE(barrier.src_queue_family_ == VK_QUEUE_FAMILY_IGNORED);
 }
 
@@ -571,8 +571,8 @@ TEST_CASE("uniform buffer usage selects one shader stage", "[vkexec][pass]")
   char vertex_storage{};
   auto const compute = vkexec::read(fake_buffer(&compute_storage), vkexec::buffer_usage::uniform_compute);
   auto const vertex = vkexec::read(fake_buffer(&vertex_storage), vkexec::buffer_usage::uniform_vertex);
-  REQUIRE(vkexec::detail::buffer_scope(compute).stage_ == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-  REQUIRE(vkexec::detail::buffer_scope(vertex).stage_ == VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT);
+  REQUIRE(vkexec::detail::buffer_scope(compute).stage_ == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+  REQUIRE(vkexec::detail::buffer_scope(vertex).stage_ == VK_PIPELINE_STAGE_VERTEX_SHADER_BIT);
 }
 
 TEST_CASE("resource tracking rejects two declarations in one pass", "[vkexec][pass]")
@@ -633,6 +633,5 @@ TEST_CASE("resource planning keeps disjoint dynamic graph branches independent",
   REQUIRE(execution->batches_.at(first).predecessors_.empty());
   REQUIRE(execution->batches_.at(second).predecessors_.empty());
 }
-
 
 // NOLINTEND(readability-function-cognitive-complexity)

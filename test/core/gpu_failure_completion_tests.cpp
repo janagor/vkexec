@@ -11,7 +11,6 @@ TEST_CASE("submit_fence reports injected queue submission failure once", "[vkexe
   injected_submit_result.store(injected, std::memory_order_relaxed);
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = failing_submit;
-  dispatch.queue_submit2_ = failing_submit2;
   dispatch_reset const installed{ dispatch, *ctx };
 
   stdexec::inplace_stop_source source;
@@ -25,20 +24,13 @@ TEST_CASE("submit_fence reports injected queue submission failure once", "[vkexe
   REQUIRE(counts.exactly_one());
 }
 
-TEST_CASE("legacy and synchronization2 submission report injected Vulkan errors", "[vkexec][gpu][failure]")
+TEST_CASE("legacy submission report injected Vulkan errors", "[vkexec][gpu][failure]")
 {
   auto ctx = vkexec::test::require_context();
-  vkexec::detail::synchronization_backend backend = vkexec::detail::synchronization_backend::legacy;
-  SECTION("legacy") { backend = vkexec::detail::synchronization_backend::legacy; }
-  SECTION("synchronization2")
-  {
-    if (!ctx->capabilities().synchronization2_) { SKIP("Synchronization2 is unavailable"); }
-    backend = vkexec::detail::select_synchronization_backend(ctx->capabilities());
-  }
+
   injected_submit_result.store(VK_ERROR_DEVICE_LOST, std::memory_order_relaxed);
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = failing_submit;
-  dispatch.queue_submit2_ = failing_submit2;
   dispatch_reset const installed{ dispatch, *ctx };
 
   auto scope = recorded_scope(*ctx);
@@ -46,9 +38,7 @@ TEST_CASE("legacy and synchronization2 submission report injected Vulkan errors"
   vkexec::detail::queue_synchronization_state queue_state;
   auto const submitted = vkexec::detail::submit(vkexec::queue_submit{ .command_buffers_ = commands },
     ctx->compute_queue(),
-    backend,
     ctx->capabilities().timeline_semaphore_,
-    ctx->procs(),
     queue_state);
   REQUIRE_FALSE(submitted.has_value());
   REQUIRE(submitted.error().code_.value() == VK_ERROR_DEVICE_LOST);
@@ -235,10 +225,8 @@ TEST_CASE("dynamic DAG retires an accepted branch when another submit fails", "[
   branch_submit_calls.store(0, std::memory_order_relaxed);
   branch_accepted_submits.store(0, std::memory_order_relaxed);
   branch_rejected_submits.store(0, std::memory_order_relaxed);
-  branch_real_submit2 = submit2_proc(*ctx);
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = fail_second_submit;
-  dispatch.queue_submit2_ = branch_real_submit2 ? fail_second_submit2 : nullptr;
   dispatch_reset const installed{ dispatch, *ctx };
   stdexec::inplace_stop_source source;
   terminal_counts counts;
@@ -279,11 +267,8 @@ TEST_CASE("submit_fence reclaims submitted work when waiter enqueue throws", "[v
 TEST_CASE("concurrent submit_fence cancellation produces one completion per operation", "[vkexec][gpu][stress]")
 {
   auto ctx = vkexec::test::require_context();
-  auto const submit2 = submit2_proc(*ctx);
-  normal_submit2.store(submit2, std::memory_order_release);
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = checkpoint_submit;
-  dispatch.queue_submit2_ = submit2 != nullptr ? checkpoint_submit2 : nullptr;
   dispatch_reset const installed{ dispatch, *ctx };
   int const iterations = environment_number("VKEXEC_GPU_STRESS_ITERATIONS", default_stress_iterations);
   std::uint32_t const seed = environment_number("VKEXEC_GPU_STRESS_SEED", default_stress_seed);
@@ -309,7 +294,6 @@ TEST_CASE("concurrent submit_fence cancellation produces one completion per oper
         if (mode == 0U) { source.request_stop(); }
         if (mode == 1U) {
           submit_gate gate;
-          gate.real_submit2_ = submit2;
           std::thread starter{ [&operation, &gate]() -> void {
             thread_gate = &gate;
             stdexec::start(operation);
@@ -345,7 +329,6 @@ TEST_CASE("concurrent submit_fence cancellation produces one completion per oper
   auto retry = vkexec::test::sync_wait_sender(vkexec::detail::submit_and_wait(recorded_scope(*ctx)));
   REQUIRE(vkexec::test::sync_wait_completed(retry));
 }
-
 
 // NOLINTEND(readability-function-cognitive-complexity)
 
@@ -419,7 +402,7 @@ TEST_CASE("prepared wait survives a worker allocation fault after arm", "[vkexec
   auto counts = std::make_shared<terminal_counts>();
   work.counts_ = counts;
   auto registration = ::vkexec::detail::context_access::prepare_borrowed_fence_wait(
-    *ctx, {}, [counts](std::optional<vkexec::error> failure, bool stopped) noexcept -> void {
+    *ctx, vkexec::detail::stop_fn{}, [counts](std::optional<vkexec::error> failure, bool stopped) noexcept -> void {
       if (failure) {
         counts->error_code_ = failure->code_.value();
         counts->signal(counts->errors_);

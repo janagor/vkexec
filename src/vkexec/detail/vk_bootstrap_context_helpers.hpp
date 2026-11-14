@@ -88,9 +88,6 @@ private:
 inline auto enable_capability(device_capabilities &caps, detail::capability_id capability) noexcept -> void
 {
   switch (capability) {
-  case detail::capability_id::synchronization2:
-    caps.synchronization2_ = true;
-    break;
   case detail::capability_id::timeline_semaphore:
     caps.timeline_semaphore_ = true;
     break;
@@ -195,67 +192,14 @@ inline auto contains_extension(std::span<char const *const> extensions, char con
     [name](char const *extension) -> bool { return extension != nullptr && std::strcmp(extension, name) == 0; });
 }
 
-inline auto instance_extension_available(char const *name) -> bool
-{
-  std::uint32_t count = 0;
-  if (vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr) != VK_SUCCESS) { return false; }
-  std::vector<VkExtensionProperties> extensions(count);
-  if (vkEnumerateInstanceExtensionProperties(nullptr, &count, extensions.data()) != VK_SUCCESS) { return false; }
-  return std::ranges::any_of(extensions, [name](VkExtensionProperties const &extension) -> bool {
-    return std::strcmp(std::data(extension.extensionName), name) == 0;
-  });
-}
-
-inline auto configure_optional_synchronization2(vulkan_requirements &requirements, std::uint32_t api_version) -> void
-{
-  auto const has_feature = [](std::vector<extension_feature> const &features) -> bool {
-    return std::ranges::any_of(features, [](extension_feature const &feature) -> bool {
-      return detail::extension_feature_access::s_type(feature)
-             == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES;
-    });
-  };
-  bool const feature_requested =
-    has_feature(requirements.required_extension_features_) || has_feature(requirements.optional_extension_features_);
-  if (api_version >= VK_API_VERSION_1_3) {
-    if (!feature_requested) {
-      VkPhysicalDeviceSynchronization2Features feature{};
-      feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES;
-      feature.synchronization2 = VK_TRUE;
-      requirements.optional_extension_features_.push_back(
-        detail::extension_feature_access::make(feature, detail::capability_id::synchronization2));
-    }
-    return;
-  }
-  if (api_version < VK_API_VERSION_1_1
-      && !contains_extension(
-        requirements.instance_extensions_, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME)) {
-    if (!instance_extension_available(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME)) { return; }
-    requirements.instance_extensions_.push_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
-  }
-  if (!contains_extension(requirements.device_extensions_, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)
-      && !contains_extension(requirements.optional_device_extensions_, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)) {
-    requirements.optional_device_extensions_.push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
-  }
-  if (!feature_requested) {
-    VkPhysicalDeviceSynchronization2FeaturesKHR feature{};
-    feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR;
-    feature.synchronization2 = VK_TRUE;
-    requirements.optional_extension_features_.push_back(
-      detail::extension_feature_access::make(feature, detail::capability_id::synchronization2));
-  }
-}
-
 inline auto apply_optional_device_requests(vkb::PhysicalDevice &physical_device,
   vulkan_requirements const &requirements,
   device_capabilities &caps) -> void
 {
-  bool khr_extension_enabled{ contains_extension(
-    requirements.device_extensions_, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME) };
   for (char const *extension : requirements.optional_device_extensions_) {
     if (extension == nullptr) { continue; }
     if (contains_extension(requirements.device_extensions_, extension)) { continue; }
-    bool const enabled = physical_device.enable_extension_if_present(extension);
-    if (std::strcmp(extension, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME) == 0) { khr_extension_enabled |= enabled; }
+    (void)physical_device.enable_extension_if_present(extension);
   }
   for (extension_feature const &feature : requirements.required_extension_features_) {
     enable_capability(caps, detail::extension_feature_access::capability(feature));
@@ -270,9 +214,6 @@ inline auto apply_optional_device_requests(vkb::PhysicalDevice &physical_device,
                      == detail::extension_feature_access::s_type(feature);
       });
     if (already_required) { continue; }
-    bool const synchronization2 =
-      detail::extension_feature_access::capability(feature) == detail::capability_id::synchronization2;
-    if (synchronization2 && caps.api_version_ < VK_API_VERSION_1_3 && !khr_extension_enabled) { continue; }
     bool const enabled = detail::extension_feature_access::enable_if_present(feature, physical_device);
     if (enabled) { enable_capability(caps, detail::extension_feature_access::capability(feature)); }
   }

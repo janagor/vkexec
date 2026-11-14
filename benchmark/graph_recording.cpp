@@ -358,10 +358,10 @@ template<mode mode> auto recording(benchmark::State &state) -> void
   }
   vkexec::buffer_barrier_params const barrier{ .buffer_ = buffer->buffer_,
     .size_ = buffer->byte_size,
-    .src_stage_ = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-    .dst_stage_ = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-    .src_access_ = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-    .dst_access_ = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT };
+    .src_stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    .dst_stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    .src_access_ = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+    .dst_access_ = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT };
   timestamp_queries queries{ ctx->device() };
   VkQueryPoolCreateInfo query_info{};
   query_info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;

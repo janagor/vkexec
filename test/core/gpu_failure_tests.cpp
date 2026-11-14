@@ -50,15 +50,12 @@ TEST_CASE("persistent retirement wait errors invoke the fatal policy", "[vkexec]
 }
 #endif
 
-
 TEST_CASE("submit_fence observes pre-requested cancellation before Vulkan submission", "[vkexec][gpu][failure]")
 {
   auto ctx = vkexec::test::require_context();
   submit_gate gate;
-  gate.real_submit2_ = submit2_proc(*ctx);
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = checkpoint_submit;
-  dispatch.queue_submit2_ = gate.real_submit2_ ? checkpoint_submit2 : nullptr;
   gate_reset const active{ gate };
   dispatch_reset const installed{ dispatch, *ctx };
 
@@ -78,10 +75,8 @@ TEST_CASE("submit_fence observes cancellation after successful queue submission"
 {
   auto ctx = vkexec::test::require_context();
   submit_gate gate;
-  gate.real_submit2_ = submit2_proc(*ctx);
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = checkpoint_submit;
-  dispatch.queue_submit2_ = gate.real_submit2_ ? checkpoint_submit2 : nullptr;
   gate_reset const active{ gate };
   dispatch_reset const installed{ dispatch, *ctx };
 
@@ -106,10 +101,8 @@ TEST_CASE("submit_and_wait ignores cancellation after queue submission", "[vkexe
 {
   auto ctx = vkexec::test::require_context();
   submit_gate gate;
-  gate.real_submit2_ = submit2_proc(*ctx);
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = checkpoint_submit;
-  dispatch.queue_submit2_ = gate.real_submit2_ ? checkpoint_submit2 : nullptr;
   gate_reset const active{ gate };
   dispatch_reset const installed{ dispatch, *ctx };
 
@@ -367,9 +360,7 @@ TEST_CASE("pending GPU submissions outlive the public context and retire once", 
   REQUIRE(retired.wait_for(completion_timeout) == std::future_status::ready);
 }
 
-
 // NOLINTEND(readability-function-cognitive-complexity)
-
 
 namespace {
 std::atomic<int> recording_wait_calls{};
@@ -382,11 +373,8 @@ TEST_CASE("external graph recording performs no submissions or waits", "[vkexec]
   REQUIRE(opened);
   auto scope = vkexec::expected_take(opened);
   int submit_calls{};
-  auto *submit2 = ctx->procs().queue_submit2_;
-  normal_submit2.store(submit2, std::memory_order_release);
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = checkpoint_submit;
-  dispatch.queue_submit2_ = submit2 ? checkpoint_submit2 : nullptr;
   recording_wait_calls.store(0);
   dispatch.wait_for_fences_ = [](VkDevice, std::uint32_t, VkFence const *, VkBool32, std::uint64_t) -> VkResult {
     ++recording_wait_calls;
@@ -426,11 +414,8 @@ TEST_CASE("single queue owned DAG submits one scope per prepared batch", "[vkexe
     *ctx, graph.steps_, graph.step_queues_, graph.step_predecessors_, ctx->compute_queue_ref());
   REQUIRE(prepared);
   REQUIRE(vkexec::detail::terminal_batches(prepared->execution_).size() == 1);
-  auto *submit2 = ctx->procs().queue_submit2_;
-  normal_submit2.store(submit2, std::memory_order_release);
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = checkpoint_submit;
-  dispatch.queue_submit2_ = submit2 ? checkpoint_submit2 : nullptr;
   dispatch_reset const installed{ dispatch, *ctx };
   int submissions{};
   thread_submit_calls = &submissions;

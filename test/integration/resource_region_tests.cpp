@@ -50,10 +50,10 @@ constexpr std::array<std::byte, channels> expected_pixel{ full_channel, std::byt
 [[nodiscard]] auto host_read_barrier(VkBuffer buffer) -> decltype(auto)
 {
   return vkexec::barrier::buffer({ .buffer_ = buffer,
-    .src_stage_ = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-    .dst_stage_ = VK_PIPELINE_STAGE_2_HOST_BIT,
-    .src_access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-    .dst_access_ = VK_ACCESS_2_HOST_READ_BIT });
+    .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+    .dst_stage_ = VK_PIPELINE_STAGE_HOST_BIT,
+    .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
+    .dst_access_ = VK_ACCESS_HOST_READ_BIT });
 }
 
 }// namespace

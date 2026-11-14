@@ -192,7 +192,6 @@ vkexec_add_test_executable(
   vkexec::features
   SOURCES
   features/feature_tests.cpp
-  features/synchronization2_feature_tests.cpp
   features/context_capabilities_tests.cpp)
 
 if(vkexec_BUILD_PROFILING)

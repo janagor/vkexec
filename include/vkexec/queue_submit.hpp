@@ -2,7 +2,7 @@
 #define VKEXEC_QUEUE_SUBMIT_HPP
 
 //! \file
-//! Synchronization2 queue submit description for `context::submit`.
+//! Legacy Vulkan queue submit description for `context::submit`.
 
 #include <vulkan/vulkan.h>
 
@@ -27,17 +27,15 @@ struct semaphore_submit
 {
   VkSemaphore semaphore_{ VK_NULL_HANDLE };
   std::uint64_t value_{ 0 };
-  VkPipelineStageFlags2 stage_{ VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT };
+  VkPipelineStageFlags stage_{ VK_PIPELINE_STAGE_ALL_COMMANDS_BIT };
 };
 
 /**
  * Description of one Vulkan queue submission with optional binary and
  * timeline synchronization.
  *
- * Stage masks use synchronization2 semantics. On devices without
- * synchronization2, vkexec lowers waits that are representable by legacy
- * queue submission. NONE or HOST wait stages, stage masks with no legacy
- * representation, and non-ALL_COMMANDS signal stages fail with
+ * Stage masks use legacy Vulkan flags. Empty or HOST wait stages
+ * and non-ALL_COMMANDS signal stages fail with
  * `errc::unsupported`.
  *
  * When `queue` is null, `context::submit` uses the context compute queue.

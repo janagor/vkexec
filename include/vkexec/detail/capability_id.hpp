@@ -7,7 +7,6 @@ namespace vkexec::detail {
 
 enum class capability_id : std::uint8_t {
   none,
-  synchronization2,
   timeline_semaphore,
   buffer_device_address,
   dynamic_rendering,

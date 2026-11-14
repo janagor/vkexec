@@ -188,7 +188,6 @@ TEST_CASE("external recording stops on failure without invoking completion", "[v
   REQUIRE(vkResetCommandBuffer(scope.cmd_, 0) == VK_SUCCESS);
 }
 
-
 TEST_CASE("external recording synchronizes transfer hazards between surrounding commands", "[vkexec][record_into]")
 {
   auto ctx = vkexec::test::require_context();
@@ -200,10 +199,10 @@ TEST_CASE("external recording synchronizes transfer hazards between surrounding 
   auto scope = vkexec::expected_take(opened);
   vkexec::buffer_barrier_params const boundary{ .buffer_ = buffer->buffer_,
     .size_ = buffer->byte_size,
-    .src_stage_ = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-    .dst_stage_ = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-    .src_access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-    .dst_access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT };
+    .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+    .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+    .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
+    .dst_access_ = VK_ACCESS_TRANSFER_WRITE_BIT };
   vkCmdFillBuffer(scope.cmd_, buffer->buffer_, 0, buffer->byte_size, 0);
   REQUIRE(vkexec::buffer_barrier(*ctx, scope.cmd_, boundary));
   auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
@@ -321,7 +320,6 @@ TEST_CASE("shared preparation generates declared buffer hazard barriers", "[vkex
   }
 }
 
-
 TEST_CASE("external compute and indirect passes retain temporary descriptor bindings", "[vkexec][record_into][gpu]")
 {
   auto ctx = vkexec::test::require_context();
@@ -374,10 +372,10 @@ TEST_CASE("external compute and indirect passes retain temporary descriptor bind
     scope.cmd_,
     vkexec::buffer_barrier_params{ .buffer_ = readback->buffer_,
       .size_ = readback->byte_size,
-      .src_stage_ = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-      .dst_stage_ = VK_PIPELINE_STAGE_2_HOST_BIT,
-      .src_access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-      .dst_access_ = VK_ACCESS_2_HOST_READ_BIT }));
+      .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+      .dst_stage_ = VK_PIPELINE_STAGE_HOST_BIT,
+      .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
+      .dst_access_ = VK_ACCESS_HOST_READ_BIT }));
   REQUIRE(scope.end_recording());
   REQUIRE(ctx->submit_and_wait(scope.cmd_, scope.queue_));
   REQUIRE(destination.mark_submitted());
@@ -395,7 +393,6 @@ TEST_CASE("external compute and indirect passes retain temporary descriptor bind
   for (std::size_t index{}; index < values.size(); ++index) { CHECK(values.at(index) == (index == 3 ? 4U : 1U)); }
   REQUIRE(destination.complete());
 }
-
 
 namespace {
 struct recording_image

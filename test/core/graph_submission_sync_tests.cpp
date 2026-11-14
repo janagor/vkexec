@@ -69,7 +69,7 @@ TEST_CASE("prepared graph synchronization matches edge-scanning reference", "[vk
           std::uintptr_t acquire_storage{};
           std::uintptr_t finished_storage{};
           vkexec::semaphore_submit const acquire{ .semaphore_ = fake_handle<VkSemaphore>(&acquire_storage),
-            .stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT };
+            .stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT };
           vkexec::semaphore_submit const finished{ .semaphore_ = fake_handle<VkSemaphore>(&finished_storage) };
           auto const *wait = presentation ? &acquire : nullptr;
           auto const *signal = presentation ? &finished : nullptr;

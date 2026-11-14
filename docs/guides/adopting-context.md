@@ -4,7 +4,7 @@ Use `factory::adopt_context` when your application already owns a Vulkan instanc
 
 ## Supply matching handles and capabilities
 
-`context_adopt_info` requires the instance, physical device, device, compute queue, and compute queue family. Set `api_version_` to the version negotiated by the embedder. If synchronization2 is enabled, report the feature and any KHR-path requirements accurately; vkexec uses this information for barrier lowering. Graphics and present queues are optional when the application only runs compute work.
+`context_adopt_info` requires the instance, physical device, device, compute queue, and compute queue family. Set `api_version_` to the version negotiated by the embedder. Graphics and present queues are optional when the application only runs compute work.
 
 ```{literalinclude} ../../include/vkexec/context.hpp
 :language: cpp

@@ -17,7 +17,6 @@ struct test_vulkan_dispatch
   VkDevice device_{ VK_NULL_HANDLE };
   std::array<VkQueue, 3> queues_{};
   PFN_vkQueueSubmit queue_submit_{ vkQueueSubmit };
-  PFN_vkQueueSubmit2 queue_submit2_{ nullptr };
   PFN_vkGetFenceStatus get_fence_status_{ vkGetFenceStatus };
   PFN_vkWaitForFences wait_for_fences_{ vkWaitForFences };
   PFN_vkQueueWaitIdle queue_wait_idle_{ vkQueueWaitIdle };
@@ -52,21 +51,6 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
   }
 #endif
   return vkQueueSubmit(queue, count, submits, fence);
-}
-
-[[nodiscard]] inline auto dispatch_queue_submit2(PFN_vkQueueSubmit2 submit2,
-  VkQueue queue,
-  std::uint32_t count,
-  VkSubmitInfo2 const *submits,
-  VkFence fence) -> VkResult
-{
-#ifdef VKEXEC_TEST_VULKAN_DISPATCH
-  if (auto dispatch = current_test_vulkan_dispatch();
-    dispatch && targets_queue(*dispatch, queue) && dispatch->queue_submit2_) {
-    return dispatch->queue_submit2_(queue, count, submits, fence);
-  }
-#endif
-  return submit2(queue, count, submits, fence);
 }
 
 [[nodiscard]] inline auto dispatch_end_command_buffer(VkDevice device, VkCommandBuffer command_buffer) -> VkResult

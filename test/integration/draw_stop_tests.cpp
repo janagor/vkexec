@@ -470,11 +470,6 @@ TEST_CASE("failed draw restores or invalidates its presenter before completion",
   }
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = draw_submit_fault;
-  auto const *submit2_name =
-    fixture.win_.ctx().capabilities().api_version_ >= VK_API_VERSION_1_3 ? "vkQueueSubmit2" : "vkQueueSubmit2KHR";
-  real_draw_submit2 =
-    reinterpret_cast<PFN_vkQueueSubmit2>(vkGetDeviceProcAddr(fixture.win_.ctx().device(), submit2_name));
-  dispatch.queue_submit2_ = real_draw_submit2 ? draw_submit2_fault : nullptr;
   dispatch.end_command_buffer_ = draw_finish_fault;
   dispatch.queue_present_ = draw_present_fault;
   {
@@ -538,12 +533,8 @@ TEST_CASE("generic draw submits once and delays continuations until GPU retireme
   presentation_fixture fixture;
   draw_slot_delay delay;
   draw_slot_delay_scope delay_scope{ delay };
-  auto const *submit2_name =
-    fixture.win_.ctx().capabilities().api_version_ >= VK_API_VERSION_1_3 ? "vkQueueSubmit2" : "vkQueueSubmit2KHR";
-  delay.submit2_ = reinterpret_cast<PFN_vkQueueSubmit2>(vkGetDeviceProcAddr(fixture.win_.ctx().device(), submit2_name));
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = draw_slot_submit;
-  dispatch.queue_submit2_ = delay.submit2_ ? draw_slot_submit2 : nullptr;
   dispatch.wait_for_fences_ = draw_slot_wait;
   draw_dispatch_install installed{ dispatch, fixture.win_.ctx() };
 
@@ -596,12 +587,8 @@ TEST_CASE("draw slot reuse preserves fences while completion is delayed", "[vkex
   presentation_fixture fixture;
   draw_slot_delay delay;
   draw_slot_delay_scope delay_scope{ delay };
-  auto const *submit2_name =
-    fixture.win_.ctx().capabilities().api_version_ >= VK_API_VERSION_1_3 ? "vkQueueSubmit2" : "vkQueueSubmit2KHR";
-  delay.submit2_ = reinterpret_cast<PFN_vkQueueSubmit2>(vkGetDeviceProcAddr(fixture.win_.ctx().device(), submit2_name));
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = draw_slot_submit;
-  dispatch.queue_submit2_ = delay.submit2_ ? draw_slot_submit2 : nullptr;
   dispatch.wait_for_fences_ = draw_slot_wait;
   draw_dispatch_install installed{ dispatch, fixture.win_.ctx() };
   std::array<std::shared_ptr<draw_slot_outcome>, 4> outcomes;

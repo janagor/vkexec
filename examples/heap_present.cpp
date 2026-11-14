@@ -102,10 +102,10 @@ auto run_dynamic_rendering(vkexec::context &ctx) -> vkexec::status
       .image_ = img.handle(),
       .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
       .new_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-      .src_stage_ = VK_PIPELINE_STAGE_2_NONE,
-      .dst_stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+      .src_stage_ = 0,
+      .dst_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
       .src_access_ = 0,
-      .dst_access_ = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+      .dst_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
     }));
 
   vkexec::color_attachment color{};
@@ -202,10 +202,10 @@ auto run_heap_graphics(vkexec::context &ctx) -> bool
           .image_ = img.handle(),
           .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
           .new_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-          .src_stage_ = VK_PIPELINE_STAGE_2_NONE,
-          .dst_stage_ = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+          .src_stage_ = 0,
+          .dst_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
           .src_access_ = 0,
-          .dst_access_ = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+          .dst_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
         })) {
     ctx.free_command_buffer(cmd);
     return false;

@@ -347,12 +347,8 @@ auto context::submit_async(VkCommandBuffer cmd, VkSemaphore *out_semaphore, VkFe
 auto context::submit(queue_submit const &info) const -> status
 {
   auto *queue = info.queue_ != VK_NULL_HANDLE ? info.queue_ : impl_->compute_queue_;
-  return detail::submit(info,
-    queue,
-    impl_->synchronization_,
-    impl_->capabilities_.timeline_semaphore_,
-    impl_->procs_,
-    *impl_->queue_synchronization_.state(queue));
+  return detail::submit(
+    info, queue, impl_->capabilities_.timeline_semaphore_, *impl_->queue_synchronization_.state(queue));
 }
 
 }// namespace vkexec

@@ -22,11 +22,6 @@ namespace vkexec::feat::detail {
 [[nodiscard]] auto physical_device_dynamic_rendering(VkPhysicalDevice physical_device, std::uint32_t api_version)
   -> bool;
 
-//! Returns whether synchronization2 is supported for `api_version` on `physical_device`.
-[[nodiscard]] auto physical_device_synchronization2(VkInstance instance,
-  VkPhysicalDevice physical_device,
-  std::uint32_t api_version) -> bool;
-
 }// namespace vkexec::feat::detail
 
 #endif// VKEXEC_FEATURES_QUERY_HPP

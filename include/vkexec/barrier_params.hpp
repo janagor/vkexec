@@ -10,10 +10,10 @@ namespace vkexec {
 //! Parameters for a global memory dependency recorded with `memory_barrier`.
 struct memory_barrier_params
 {
-  VkPipelineStageFlags2 src_stage_{ VK_PIPELINE_STAGE_2_NONE };
-  VkPipelineStageFlags2 dst_stage_{ VK_PIPELINE_STAGE_2_NONE };
-  VkAccessFlags2 src_access_{ VK_ACCESS_2_NONE };
-  VkAccessFlags2 dst_access_{ VK_ACCESS_2_NONE };
+  VkPipelineStageFlags src_stage_{ 0 };
+  VkPipelineStageFlags dst_stage_{ 0 };
+  VkAccessFlags src_access_{ 0 };
+  VkAccessFlags dst_access_{ 0 };
 };
 
 //! Parameters for a buffer dependency recorded with `buffer_barrier`.
@@ -22,10 +22,10 @@ struct buffer_barrier_params
   VkBuffer buffer_{ VK_NULL_HANDLE };
   VkDeviceSize offset_{ 0 };
   VkDeviceSize size_{ VK_WHOLE_SIZE };
-  VkPipelineStageFlags2 src_stage_{ VK_PIPELINE_STAGE_2_NONE };
-  VkPipelineStageFlags2 dst_stage_{ VK_PIPELINE_STAGE_2_NONE };
-  VkAccessFlags2 src_access_{ VK_ACCESS_2_NONE };
-  VkAccessFlags2 dst_access_{ VK_ACCESS_2_NONE };
+  VkPipelineStageFlags src_stage_{ 0 };
+  VkPipelineStageFlags dst_stage_{ 0 };
+  VkAccessFlags src_access_{ 0 };
+  VkAccessFlags dst_access_{ 0 };
   std::uint32_t src_queue_family_{ VK_QUEUE_FAMILY_IGNORED };
   std::uint32_t dst_queue_family_{ VK_QUEUE_FAMILY_IGNORED };
 };
@@ -43,10 +43,10 @@ struct image_barrier_params
   };
   VkImageLayout old_layout_{ VK_IMAGE_LAYOUT_UNDEFINED };
   VkImageLayout new_layout_{ VK_IMAGE_LAYOUT_GENERAL };
-  VkPipelineStageFlags2 src_stage_{ VK_PIPELINE_STAGE_2_NONE };
-  VkPipelineStageFlags2 dst_stage_{ VK_PIPELINE_STAGE_2_NONE };
-  VkAccessFlags2 src_access_{ VK_ACCESS_2_NONE };
-  VkAccessFlags2 dst_access_{ VK_ACCESS_2_NONE };
+  VkPipelineStageFlags src_stage_{ 0 };
+  VkPipelineStageFlags dst_stage_{ 0 };
+  VkAccessFlags src_access_{ 0 };
+  VkAccessFlags dst_access_{ 0 };
   std::uint32_t src_queue_family_{ VK_QUEUE_FAMILY_IGNORED };
   std::uint32_t dst_queue_family_{ VK_QUEUE_FAMILY_IGNORED };
 };

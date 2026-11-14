@@ -108,8 +108,8 @@ TEST_CASE("partial buffer read synchronizes only previously written bytes", "[vk
   REQUIRE(plan.steps_.at(second_step).buffers_before_.size() == one_barrier);
   auto const &barrier = plan.steps_.at(second_step).buffers_before_.front();
   require_range(barrier, quarter, quarter);
-  REQUIRE(barrier.src_access_ == VK_ACCESS_2_TRANSFER_WRITE_BIT);
-  REQUIRE(barrier.dst_access_ == VK_ACCESS_2_UNIFORM_READ_BIT);
+  REQUIRE(barrier.src_access_ == VK_ACCESS_TRANSFER_WRITE_BIT);
+  REQUIRE(barrier.dst_access_ == VK_ACCESS_UNIFORM_READ_BIT);
   require_range(plan.steps_.at(third_step).buffers_before_.front(), range_begin, quarter);
   require_range(plan.steps_.at(fourth_step).buffers_before_.front(), middle, quarter);
 }
@@ -156,8 +156,8 @@ TEST_CASE("a spanning write joins every overlapping buffer reader", "[vkexec][pa
   REQUIRE_FALSE(has_edge(plan, second_step, third_step));
   auto const &barriers = plan.steps_.at(fourth_step).buffers_before_;
   REQUIRE(barriers.size() == step_count);
-  REQUIRE(barriers.at(second_step).src_access_ == (VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT));
-  REQUIRE(barriers.at(third_step).src_access_ == (VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_UNIFORM_READ_BIT));
+  REQUIRE(barriers.at(second_step).src_access_ == (VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT));
+  REQUIRE(barriers.at(third_step).src_access_ == (VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT));
 }
 
 TEST_CASE("partial ownership transfer leaves disjoint buffer ownership intact", "[vkexec][pass][ranges]")
@@ -183,8 +183,8 @@ TEST_CASE("partial ownership transfer leaves disjoint buffer ownership intact", 
   REQUIRE(release.dst_queue_family_ == other_family);
   REQUIRE(acquire.src_queue_family_ == release.src_queue_family_);
   REQUIRE(acquire.dst_queue_family_ == release.dst_queue_family_);
-  REQUIRE(release.dst_stage_ == VK_PIPELINE_STAGE_2_NONE);
-  REQUIRE(acquire.src_stage_ == VK_PIPELINE_STAGE_2_NONE);
+  REQUIRE(release.dst_stage_ == 0);
+  REQUIRE(acquire.src_stage_ == 0);
   REQUIRE(plan.steps_.at(third_step).buffers_before_.front().src_queue_family_ == VK_QUEUE_FAMILY_IGNORED);
   require_range(plan.steps_.at(fourth_step).buffers_before_.front(), three_quarters, quarter);
   REQUIRE_FALSE(has_edge(plan, second_step, third_step));
@@ -211,8 +211,8 @@ TEST_CASE("partial ownership release joins and includes all relevant reader scop
   REQUIRE_FALSE(has_edge(plan, third_step, fourth_step));
   auto const &release = plan.steps_.at(second_step).buffers_after_.front();
   require_range(release, quarter, middle);
-  REQUIRE(release.src_stage_ == (VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT));
-  REQUIRE(release.src_access_ == (VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT));
+  REQUIRE(release.src_stage_ == (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT));
+  REQUIRE(release.src_access_ == (VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT));
 }
 
 TEST_CASE("invalid buffer declarations leave all earlier regions intact", "[vkexec][pass][ranges]")
@@ -259,7 +259,7 @@ TEST_CASE("compatible same-pass buffer reads retain every usage scope", "[vkexec
   REQUIRE(has_edge(plan, first_step, second_step));
   auto const &barrier = plan.steps_.at(second_step).buffers_before_.front();
   require_range(barrier, quarter, quarter);
-  REQUIRE(barrier.src_access_ == (VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT));
+  REQUIRE(barrier.src_access_ == (VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT));
 }
 
 TEST_CASE("identical adjacent buffer states merge before subsequent use", "[vkexec][pass][ranges]")
@@ -295,8 +295,8 @@ TEST_CASE("buffer interval plans match a deterministic per-byte reference", "[vk
   struct expected_barrier
   {
     bool present_{};
-    VkPipelineStageFlags2 source_stage_{};
-    VkAccessFlags2 source_access_{};
+    VkPipelineStageFlags source_stage_{};
+    VkAccessFlags source_access_{};
   };
   std::array<byte_state, address_space> bytes{};
   std::array<std::array<expected_barrier, address_space>, operation_count> expected{};
@@ -475,9 +475,9 @@ TEST_CASE("buffer splits preserve queue-specific source scopes", "[vkexec][pass]
   auto const plan = std::move(tracker).finish();
   REQUIRE(has_edge(plan, first_step, second_step));
   REQUIRE(has_edge(plan, second_step, fourth_step));
-  REQUIRE(plan.steps_.at(second_step).buffers_before_.front().src_stage_ == VK_PIPELINE_STAGE_2_NONE);
-  REQUIRE(plan.steps_.at(third_step).buffers_before_.front().src_stage_ == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-  REQUIRE(plan.steps_.at(fourth_step).buffers_before_.front().src_stage_ == VK_PIPELINE_STAGE_2_NONE);
+  REQUIRE(plan.steps_.at(second_step).buffers_before_.front().src_stage_ == 0);
+  REQUIRE(plan.steps_.at(third_step).buffers_before_.front().src_stage_ == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+  REQUIRE(plan.steps_.at(fourth_step).buffers_before_.front().src_stage_ == 0);
 }
 
 TEST_CASE("unregistered whole buffer uses reject finite splits of open tails", "[vkexec][pass][ranges]")

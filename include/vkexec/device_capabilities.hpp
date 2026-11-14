@@ -11,7 +11,6 @@ namespace vkexec {
 struct device_capabilities
 {
   std::uint32_t api_version_{ VK_API_VERSION_1_0 };
-  bool synchronization2_{ false };
   bool timeline_semaphore_{ false };
   bool buffer_device_address_{ false };
   bool dynamic_rendering_{ false };

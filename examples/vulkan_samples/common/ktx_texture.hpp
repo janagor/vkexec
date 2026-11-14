@@ -193,8 +193,8 @@ inline auto record_ktx_texture_upload(context &ctx, VkCommandBuffer cmd, ktx_tex
       .image_ = texture.image_.handle(),
       .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
       .new_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-      .dst_stage_ = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-      .dst_access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+      .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+      .dst_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
     });
   if (!before) { abort_with_error(before.error()); }
   VkBufferImageCopy copy{};
@@ -209,10 +209,10 @@ inline auto record_ktx_texture_upload(context &ctx, VkCommandBuffer cmd, ktx_tex
       .image_ = texture.image_.handle(),
       .old_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
       .new_layout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-      .src_stage_ = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-      .dst_stage_ = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-      .src_access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-      .dst_access_ = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+      .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+      .dst_stage_ = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+      .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
+      .dst_access_ = VK_ACCESS_SHADER_READ_BIT,
     });
   if (!after) { abort_with_error(after.error()); }
 }

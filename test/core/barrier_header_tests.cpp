@@ -12,9 +12,9 @@
 
 static_assert(requires { vkexec::barrier::compute_to_compute(); });
 
-static_assert(std::is_same_v<decltype(vkexec::memory_barrier_params{}.src_stage_), VkPipelineStageFlags2>);
-static_assert(std::is_same_v<decltype(vkexec::memory_barrier_params{}.dst_access_), VkAccessFlags2>);
-static_assert(std::is_same_v<decltype(vkexec::image_barrier_params{}.src_stage_), VkPipelineStageFlags2>);
+static_assert(std::is_same_v<decltype(vkexec::memory_barrier_params{}.src_stage_), VkPipelineStageFlags>);
+static_assert(std::is_same_v<decltype(vkexec::memory_barrier_params{}.dst_access_), VkAccessFlags>);
+static_assert(std::is_same_v<decltype(vkexec::image_barrier_params{}.src_stage_), VkPipelineStageFlags>);
 static_assert(std::is_same_v<decltype(vkexec::buffer_barrier_params{}.size_), VkDeviceSize>);
 static_assert(vkexec::buffer_barrier_params{}.size_ == VK_WHOLE_SIZE);
 static_assert(vkexec::buffer_barrier_params{}.src_queue_family_ == VK_QUEUE_FAMILY_IGNORED);

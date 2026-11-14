@@ -165,10 +165,10 @@ auto transition(vkexec::context &ctx,
   VkImage image,
   VkImageLayout old_layout,
   VkImageLayout new_layout,
-  VkPipelineStageFlags2 src_stage,
-  VkPipelineStageFlags2 dst_stage,
-  VkAccessFlags2 src_access,
-  VkAccessFlags2 dst_access) -> void
+  VkPipelineStageFlags src_stage,
+  VkPipelineStageFlags dst_stage,
+  VkAccessFlags src_access,
+  VkAccessFlags dst_access) -> void
 {
   check(vkexec::image_barrier(ctx,
     cmd,
@@ -218,20 +218,20 @@ auto initialize_images(vkexec::context &ctx,
       images.at(index).image_.handle(),
       VK_IMAGE_LAYOUT_UNDEFINED,
       VK_IMAGE_LAYOUT_GENERAL,
-      VK_PIPELINE_STAGE_2_NONE,
-      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-      VK_ACCESS_2_NONE,
-      VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+      0,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+      0,
+      VK_ACCESS_SHADER_WRITE_BIT);
     vkexec::record_pass(cmd, pipeline.bind(sets.at(index)), nullptr, 0, groups);
     transition(ctx,
       cmd,
       images.at(index).image_.handle(),
       VK_IMAGE_LAYOUT_GENERAL,
       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-      VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-      VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+      VK_ACCESS_SHADER_WRITE_BIT,
+      VK_ACCESS_SHADER_READ_BIT);
   }
   check_vk(vkEndCommandBuffer(cmd), "vkEndCommandBuffer failed for initialization");
   check(ctx.submit_and_wait(cmd, compute_queue));
@@ -254,10 +254,10 @@ auto record_compute(vkexec::context &ctx,
     output,
     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
     VK_IMAGE_LAYOUT_GENERAL,
-    VK_PIPELINE_STAGE_2_NONE,
-    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-    VK_ACCESS_2_NONE,
-    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    0,
+    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    0,
+    VK_ACCESS_SHADER_WRITE_BIT);
   constexpr vkexec::dispatch groups{ .x_ = grid_width / local_size, .y_ = grid_height / local_size, .z_ = 1 };
   if (ticket.update_) {
     vkexec::record_pass(cmd, update.bind(update_sets.at(ticket.image_index_)), nullptr, 0, groups);
@@ -273,10 +273,10 @@ auto record_compute(vkexec::context &ctx,
     output,
     VK_IMAGE_LAYOUT_GENERAL,
     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-    VK_PIPELINE_STAGE_2_NONE,
-    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-    VK_ACCESS_2_NONE);
+    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    0,
+    VK_ACCESS_SHADER_WRITE_BIT,
+    0);
   check_vk(vkEndCommandBuffer(cmd), "vkEndCommandBuffer failed for Game of Life compute");
 }
 
@@ -453,7 +453,7 @@ auto run(int argc, char const *const *argv) -> int
       std::array<VkCommandBuffer, 1> const commands{ ticket->present_frame_.command_buffer_ };
       std::array<vkexec::semaphore_submit, 2> const waits{
         vkexec::semaphore_submit{
-          .semaphore_ = timeline.handle(), .value_ = draw_value, .stage_ = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT },
+          .semaphore_ = timeline.handle(), .value_ = draw_value, .stage_ = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT },
         ticket->sync_.image_available_wait_,
       };
       std::array<vkexec::semaphore_submit, 2> const signals{
