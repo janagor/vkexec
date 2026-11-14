@@ -17,11 +17,11 @@
 
 ## Semantic expression lowering
 
-Semantic expressions are normalized into typed pass steps before pass-graph materialization. See [Domain lowering](domain-lowering.md) for the domain transform and composite-operation rules.
+Semantic expressions are normalized into typed pass steps before pass-sequence materialization. See [Domain lowering](domain-lowering.md) for the domain transform and composite-operation rules.
 
-## Pass graphs
+## Pass sequences
 
-A pass graph owns its ordered steps. `connect()` creates an operation state containing those steps and the receiver. It still does not submit work.
+A pass sequence owns its ordered steps. `connect()` creates an operation state containing those steps and the receiver. It still does not submit work.
 
 ## Submission and completion
 

@@ -13,7 +13,7 @@ The [compiled compute program](https://github.com/janagor/vkexec/blob/main/examp
 vkexec provides:
 
 - **stdexec-native composition:** senders and receivers carry success, error, and stopped completions.
-- **Typed pass graphs:** statically composed passes retain concrete step types and ordered GPU barriers.
+- **Typed pass sequences:** statically composed passes retain concrete step types and ordered GPU barriers.
 - **Asynchronous GPU execution:** successful `start()` submits without waiting for the GPU fence.
 
 Start with [Getting Started](getting-started/index.md) for a compiled tutorial. Use the [API Reference](api/index.md) for public declarations and [Architecture](architecture/index.md) for implementation design. The [Concepts](concepts/index.md), [Guides](guides/index.md), [Examples](examples/index.md), and [Development](development/index.md) sections cover the next steps.

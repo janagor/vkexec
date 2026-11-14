@@ -8,7 +8,7 @@ The public mental model for vkexec programs.
 execution-model
 stdexec
 contexts-and-schedulers
-pass-graphs
+pass-sequences
 completion
 cancellation
 errors

@@ -3,7 +3,7 @@
 Configure with `-Dvkexec_BUILD_PROFILING=ON` and link `vkexec::profiling`.
 The profiling target is optional; core `vkexec::vkexec` does not depend on it.
 
-## Pass graphs
+## Pass sequences
 
 Wrap one primitive pass adaptor to measure its GPU commands:
 
@@ -18,19 +18,8 @@ auto completed = vkexec::sync_wait(std::move(graph));
 auto events = profiler->take_completed();
 ```
 
-The wrapper retains the pass's resource declarations and queue affinity. It
-records timestamps inside the graph's existing command buffer and publishes
-events after GPU completion and all pass callbacks succeed. `start()` remains asynchronous. The
-measured interval begins after graph-generated barriers before the pass and
-ends before graph-generated barriers after it. Barriers recorded by the pass
-itself are included. The wrapper accepts one primitive pass; it does not span
-composite senders or multiple submissions. Unsupported queue families and
-query capacity failures are reported as graph recording errors. Graph errors
-and cancellation do not publish successful samples. Copying an unstarted graph
-with copyable passes creates a separate operation; each execution reserves its
-own query pairs. A profiler belongs to the Vulkan device used to create it;
-recording a profiled graph on another device returns an error before reserving
-queries.
+The wrapper records timestamps around one primitive pass inside the sequence's command buffer. Barriers explicitly placed outside that pass are outside the measured interval; barriers recorded inside the pass are included. Events publish after GPU retirement and successful pass callbacks. Errors and cancellation do not publish success samples. Each execution reserves its own query pairs. The profiler and recording context must use the same device, and the selected queue family must support timestamps.
+
 The wrapper resets queries before recording the primitive pass, so the pass
 must begin outside an active render pass or dynamic rendering scope. It may
 begin and end its own rendering scope internally.
@@ -121,6 +110,6 @@ one `gpu-trace-<submission-id>.json` file per submission, runs two compute
 dispatches, and prints their measured GPU
 durations before writing the trace. Event names must be valid UTF-8; the
 exporter rejects malformed names before writing output. Submission IDs are
-allocated by one process-wide counter shared by graph and manual captures.
+allocated by one process-wide counter shared by sequence and manual captures.
 Within a submission, region indices are assigned when recording begins and
 identify the first recorded region used as the trace origin.

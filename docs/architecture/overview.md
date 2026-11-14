@@ -12,7 +12,7 @@ stdexec sender pipeline
     -> vkexec semantic expressions
     -> vkexec::domain normalization and lowering
     -> typed primitive pass steps
-    -> pass_graph_sender<Steps...>
+    -> pass_sequence_sender<Steps...>
     -> connect() / operation state
     -> start() / command recording and queue submission
     -> GPU / fence completion

@@ -9,7 +9,7 @@ principles
 overview
 execution
 domain-lowering
-pass-graphs
+pass-sequences
 synchronization
 ownership
 modules

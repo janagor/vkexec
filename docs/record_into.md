@@ -6,6 +6,7 @@ command buffer, a graph, and a queue belonging to the context:
 ```cpp
 auto graph = stdexec::schedule(ctx.get_scheduler())
   | vkexec::compute_pass(producer_bind, producer_params, dispatch)
+  | vkexec::barrier::compute_to_compute()
   | vkexec::compute_pass(consumer_bind, consumer_params, dispatch);
 auto recorded = vkexec::record_into(ctx, cmd, std::move(graph),
   { .queue_ = ctx.compute_queue_ref() });
@@ -25,31 +26,11 @@ if (!marked) return vkexec::fail(marked);
 auto retired = recorded->complete();
 ```
 
-Static expressions, materialized static graphs, and consumed dynamic graphs are
-supported. Copyable static lvalues are copied; rvalues transfer their steps.
-Move-only dynamic steps are retained without copying. A scheduled root must
-belong to `ctx`; arbitrary host sender execution is not part of this synchronous API.
+Typed expressions and materialized typed sequences are supported. Copyable lvalues are copied; rvalues transfer their steps. The scheduled root must belong to `ctx`; arbitrary host senders are outside this synchronous API.
 
-`record_into` shares the owned graph execution planner, resource tracker, and
-per-step barrier recorder. It never allocates, begins, ends, resets, or submits
-command buffers and never allocates submission synchronization or waits for GPU
-completion. Passes can allocate their own temporary descriptors or profiling
-queries. Custom pass callbacks retain their ordinary responsibilities.
+`record_into` records steps directly in order. It never allocates, begins, ends, resets, or submits command buffers, allocates submission synchronization, or waits for completion. Passes may allocate temporary descriptors or profiling queries. The returned `recorded_sequence` retains these resources and the steps.
 
-All resolved graph queues must match the supplied queue by **both handle and
-family**. DAG nodes run in their existing topological recording order, including
-independent branches. Cross-queue work and attached presentation are rejected
-before any graph commands are emitted. The command buffer's family must be
-compatible with the supplied queue. It must be in a legal recording context for
-every pass (for example, compute dispatches must be outside rendering). Vulkan
-cannot query these recording-state preconditions from a raw command buffer.
-
-The caller owns entry and exit dependencies. Image initial layouts must match
-actual layouts on entry. Generated resource barriers cover declared graph
-accesses only. There are no implicit presentation transitions and no persistent
-resource state between calls. Keep referenced resources, pipelines, and other
-borrowed pass data alive through completion. Temporary descriptor sets and the
-step instances themselves are retained by the returned `recorded_graph`.
+The selected queue must match the supplied queue by handle and family. Attached presentation is rejected. The caller ensures that the command buffer family and recording state permit every command. All synchronization and image layout transitions are explicit, including entry and exit dependencies. Keep borrowed resources and pipelines alive through retirement.
 
 After successful submission, call `mark_submitted()` before any retirement.
 This transition is required even if a synchronous submit-and-wait has already
