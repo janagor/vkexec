@@ -36,10 +36,8 @@ TEST_CASE("legacy submission report injected Vulkan errors", "[vkexec][gpu][fail
   auto scope = recorded_scope(*ctx);
   std::array<VkCommandBuffer, 1> const commands{ scope.cmd_ };
   vkexec::detail::queue_synchronization_state queue_state;
-  auto const submitted = vkexec::detail::submit(vkexec::queue_submit{ .command_buffers_ = commands },
-    ctx->compute_queue(),
-    ctx->capabilities().timeline_semaphore_,
-    queue_state);
+  auto const submitted =
+    vkexec::detail::submit(vkexec::queue_submit{ .command_buffers_ = commands }, ctx->compute_queue(), queue_state);
   REQUIRE_FALSE(submitted.has_value());
   REQUIRE(submitted.error().code_.value() == VK_ERROR_DEVICE_LOST);
 }

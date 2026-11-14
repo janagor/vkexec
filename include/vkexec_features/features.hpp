@@ -9,6 +9,5 @@
 #include <vkexec_features/feature.hpp>
 #include <vkexec_features/registry.hpp>
 #include <vkexec_features/shader_demote_to_helper_invocation.hpp>
-#include <vkexec_features/timeline_semaphore.hpp>
 
 #endif// VKEXEC_FEATURES_FEATURES_HPP

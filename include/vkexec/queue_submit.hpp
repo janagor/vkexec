@@ -21,18 +21,16 @@ struct queue_ref
 /**
  * Wait or signal entry for `queue_submit`.
  *
- * Timeline semaphores use `value`; binary semaphores ignore it.
+ * Entries refer to binary semaphores.
  */
 struct semaphore_submit
 {
   VkSemaphore semaphore_{ VK_NULL_HANDLE };
-  std::uint64_t value_{ 0 };
   VkPipelineStageFlags stage_{ VK_PIPELINE_STAGE_ALL_COMMANDS_BIT };
 };
 
 /**
- * Description of one Vulkan queue submission with optional binary and
- * timeline synchronization.
+ * Description of one Vulkan queue submission with optional binary semaphores.
  *
  * Stage masks use legacy Vulkan flags. Empty or HOST wait stages
  * and non-ALL_COMMANDS signal stages fail with

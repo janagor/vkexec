@@ -9,8 +9,6 @@
 
 namespace vkexec::detail {
 
-inline constexpr std::uint64_t graph_timeline_signal_value = 1;
-
 struct prepared_batch_sync
 {
   std::vector<semaphore_submit> waits_;
@@ -48,7 +46,6 @@ inline auto accumulate_batch_sync_offsets(std::vector<std::size_t> &offsets) -> 
 }
 
 [[nodiscard]] inline auto prepare_batch_sync_storage(execution_plan const &plan,
-  bool timeline,
   bool presentation_wait,
   bool presentation_signal) -> prepared_batch_sync
 {
@@ -60,11 +57,7 @@ inline auto accumulate_batch_sync_offsets(std::vector<std::size_t> &offsets) -> 
     prepared.wait_offsets_.at(destination + std::size_t{ 1 }) = plan.batches_.at(destination).predecessors_.size();
     for (auto const source : plan.batches_.at(destination).predecessors_) {
       auto &signals = prepared.signal_offsets_.at(source + std::size_t{ 1 });
-      if (timeline) {
-        signals = std::size_t{ 1 };
-      } else {
-        ++signals;
-      }
+      ++signals;
     }
   }
   if (count != 0) {
@@ -79,38 +72,25 @@ inline auto accumulate_batch_sync_offsets(std::vector<std::size_t> &offsets) -> 
 }
 
 // Binary semaphore order matches destination order, then predecessor order.
-// Timeline sources signal once, regardless of their number of outgoing edges.
 [[nodiscard]] inline auto prepare_batch_sync(execution_plan const &plan,
   std::span<VkSemaphore const> semaphores,
-  bool timeline,
   semaphore_submit const *presentation_wait = nullptr,
   semaphore_submit const *presentation_signal = nullptr) -> prepared_batch_sync
 {
-  auto prepared =
-    prepare_batch_sync_storage(plan, timeline, presentation_wait != nullptr, presentation_signal != nullptr);
+  auto prepared = prepare_batch_sync_storage(plan, presentation_wait != nullptr, presentation_signal != nullptr);
   auto const count = plan.batches_.size();
   auto signal_cursor = prepared.signal_offsets_;
   std::size_t edge{};
   for (std::size_t destination{}; destination < count; ++destination) {
     auto wait_cursor = prepared.wait_offsets_.at(destination);
     for (auto const source : plan.batches_.at(destination).predecessors_) {
-      semaphore_submit const entry{ .semaphore_ = semaphores.subspan(timeline ? source : edge).front(),
-        .value_ = timeline ? graph_timeline_signal_value : std::uint64_t{} };
+      semaphore_submit const entry{ .semaphore_ = semaphores.subspan(edge).front() };
       prepared.waits_.at(wait_cursor++) = entry;
-      if (!timeline) { prepared.signals_.at(signal_cursor.at(source)++) = entry; }
+      prepared.signals_.at(signal_cursor.at(source)++) = entry;
       ++edge;
     }
   }
-  if (timeline) {
-    for (std::size_t source{}; source < count; ++source) {
-      // The final batch may have a presentation signal without outgoing edges.
-      if (prepared.signal_offsets_.at(source + std::size_t{ 1 }) - prepared.signal_offsets_.at(source)
-          > static_cast<std::size_t>(presentation_signal != nullptr && source + std::size_t{ 1 } == count)) {
-        prepared.signals_.at(signal_cursor.at(source)++) =
-          semaphore_submit{ .semaphore_ = semaphores.subspan(source).front(), .value_ = graph_timeline_signal_value };
-      }
-    }
-  }
+
   if (count != 0) {
     if (presentation_wait != nullptr) { prepared.waits_.back() = *presentation_wait; }
     if (presentation_signal != nullptr) { prepared.signals_.back() = *presentation_signal; }

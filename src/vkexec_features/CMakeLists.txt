@@ -1,7 +1,6 @@
 add_library(
   vkexec_features
   query.cpp
-  timeline_semaphore.cpp
   buffer_device_address.cpp
   dynamic_rendering.cpp
   shader_demote_to_helper_invocation.cpp)

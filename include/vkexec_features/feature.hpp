@@ -11,7 +11,6 @@
 
 namespace vkexec::feat {
 
-struct timeline_semaphore;
 struct buffer_device_address;
 struct dynamic_rendering;
 

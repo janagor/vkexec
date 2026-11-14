@@ -24,4 +24,4 @@ The [triangle program](https://github.com/janagor/vkexec/blob/main/examples/tria
 :end-at: win.wait_idle();
 ```
 
-The optional timeline-semaphore module provides additional frame coordination helpers. See [Graphics API](../api/graphics.md) for the public presenter and pipeline types.
+See [Graphics API](../api/graphics.md) for the public presenter and pipeline types.

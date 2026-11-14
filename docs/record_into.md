@@ -21,7 +21,7 @@ vkEndCommandBuffer(cmd);
 auto marked = recorded->mark_submitted();
 if (!marked) return vkexec::fail(marked);
 // Keep recorded alive until completion has been established by the caller.
-// After the caller's fence/timeline/completion mechanism confirms completion:
+// After the caller's fence/completion mechanism confirms completion:
 auto retired = recorded->complete();
 ```
 

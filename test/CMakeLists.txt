@@ -237,14 +237,6 @@ vkexec_add_test_executable(
   SOURCES
   extensions/dynamic_rendering/rendering_tests.cpp)
 
-vkexec_add_test_executable(
-  vkexec_timeline_tests
-  timeline
-  LIBRARIES
-  vkexec::ext_timeline_semaphore
-  SOURCES
-  extensions/timeline_semaphore/timeline_semaphore_tests.cpp
-  extensions/timeline_semaphore/frame_ring_tests.cpp)
 
 vkexec_add_test_executable(
   vkexec_concurrency_tests
@@ -378,7 +370,6 @@ vkexec_add_header_checks(vkexec_descriptor_heap_header_checks vkexec::ext_descri
                          ${VKEXEC_DESCRIPTOR_HEAP_HEADERS})
 vkexec_add_header_checks(vkexec_dynamic_rendering_header_checks vkexec::ext_dynamic_rendering
                          ${VKEXEC_DYNAMIC_RENDERING_HEADERS})
-vkexec_add_header_checks(vkexec_timeline_header_checks vkexec::ext_timeline_semaphore ${VKEXEC_TIMELINE_HEADERS})
 if(vkexec_BUILD_VMA)
   vkexec_add_header_checks(vkexec_vma_header_checks vkexec::vma ${VKEXEC_VMA_HEADERS})
 endif()
@@ -403,7 +394,7 @@ add_custom_target(vkexec_tests DEPENDS ${vkexec_test_executables} ${vkexec_heade
 # Compile-only check: public factories compose with the typed buffer helper.
 if(vkexec_BUILD_VMA)
   add_library(vkexec_public_factory_compile OBJECT public_factory_compile.cpp)
-  target_link_libraries(vkexec_public_factory_compile PRIVATE vkexec::vma vkexec::ext_timeline_semaphore)
+  target_link_libraries(vkexec_public_factory_compile PRIVATE vkexec::vma)
   target_compile_features(vkexec_public_factory_compile PRIVATE cxx_std_23)
   add_dependencies(vkexec_tests vkexec_public_factory_compile)
 endif()

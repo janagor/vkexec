@@ -67,32 +67,25 @@ TEST_CASE("legacy submission validates wait and signal stages", "[vkexec][sync]"
   REQUIRE_FALSE(vkexec::detail::legacy_signal_stage(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
 }
 
-TEST_CASE("legacy submission attaches timeline values only when supported", "[vkexec][sync]")
+TEST_CASE("legacy submission preserves binary semaphore waits and signals", "[vkexec][sync]")
 {
   std::array<VkCommandBuffer, 1> const commands{ VK_NULL_HANDLE };
   std::array<vkexec::semaphore_submit, 1> const waits{ vkexec::semaphore_submit{
-    .value_ = 17, .stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT } };
-  std::array<vkexec::semaphore_submit, 1> const signals{ vkexec::semaphore_submit{ .value_ = 23 } };
+    .stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT } };
+  std::array<vkexec::semaphore_submit, 1> const signals{ vkexec::semaphore_submit{} };
   vkexec::queue_submit const request{ .command_buffers_ = commands, .waits_ = waits, .signals_ = signals };
 
-  auto binary_only = vkexec::detail::lower_legacy_submit(request, false);
-  REQUIRE(binary_only);
-  auto const binary_view = binary_only->make_submit_info(request);
-  REQUIRE(binary_view.submit_.pNext == nullptr);
-  REQUIRE(binary_only->wait_stages_.at(0) == (VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
-  REQUIRE(binary_view.submit_.pWaitDstStageMask == binary_only->wait_stages_.data());
-  REQUIRE(binary_view.submit_.pWaitSemaphores != nullptr);
-
-  auto timeline_enabled = vkexec::detail::lower_legacy_submit(request, true);
-  REQUIRE(timeline_enabled);
-  auto const view = timeline_enabled->make_submit_info(request);
-  REQUIRE(view.submit_.pNext == &view.timeline_);
-  REQUIRE(view.timeline_.waitSemaphoreValueCount == 1);
-  REQUIRE(timeline_enabled->wait_values_.at(0) == 17);
-  REQUIRE(view.timeline_.pWaitSemaphoreValues == timeline_enabled->wait_values_.data());
-  REQUIRE(view.timeline_.signalSemaphoreValueCount == 1);
-  REQUIRE(view.timeline_.pSignalSemaphoreValues == timeline_enabled->signal_values_.data());
-  REQUIRE(view.timeline_.pSignalSemaphoreValues[0] == 23);
+  auto lowered = vkexec::detail::lower_legacy_submit(request);
+  REQUIRE(lowered);
+  auto const view = lowered->make_submit_info(request);
+  REQUIRE(view.submit_.pNext == nullptr);
+  REQUIRE(view.submit_.sType == VK_STRUCTURE_TYPE_SUBMIT_INFO);
+  REQUIRE(lowered->wait_stages_.at(0) == (VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
+  REQUIRE(view.submit_.waitSemaphoreCount == 1);
+  REQUIRE(view.submit_.pWaitDstStageMask == lowered->wait_stages_.data());
+  REQUIRE(view.submit_.pWaitSemaphores == lowered->wait_semaphores_.data());
+  REQUIRE(view.submit_.signalSemaphoreCount == 1);
+  REQUIRE(view.submit_.pSignalSemaphores == lowered->signal_semaphores_.data());
   REQUIRE(view.submit_.commandBufferCount == 1);
   REQUIRE(view.submit_.pCommandBuffers == commands.data());
 }

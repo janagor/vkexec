@@ -42,7 +42,6 @@ The pipeline and bindings come from the [compiled compute example](examples/comp
 | `vkexec::vkexec_graphics` | Graphics and presentation |
 | `vkexec::ext_descriptor_heap` | Descriptor heap backend |
 | `vkexec::ext_dynamic_rendering` | Dynamic rendering |
-| `vkexec::ext_timeline_semaphore` | Timeline semaphore helpers |
 
 The [module architecture](docs/architecture/modules.md) explains their boundaries; CMake target definitions are authoritative for build options and dependencies.
 

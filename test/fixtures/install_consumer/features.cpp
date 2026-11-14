@@ -1,9 +1,9 @@
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
-#include <vkexec_features/timeline_semaphore.hpp>
+#include <vkexec_features/buffer_device_address.hpp>
 
-volatile decltype(&vkexec::feat::feature_traits<vkexec::feat::timeline_semaphore>::available) probe =
-  &vkexec::feat::feature_traits<vkexec::feat::timeline_semaphore>::available;
+volatile decltype(&vkexec::feat::feature_traits<vkexec::feat::buffer_device_address>::available) probe =
+  &vkexec::feat::feature_traits<vkexec::feat::buffer_device_address>::available;
 
 auto main() -> int { return probe == nullptr; }
 

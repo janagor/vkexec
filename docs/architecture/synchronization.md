@@ -6,7 +6,7 @@ Barrier adaptors describe GPU memory and execution dependencies inside a pass gr
 
 ## Legacy Vulkan synchronization
 
-Barriers use legacy `VkPipelineStageFlags` and `VkAccessFlags` masks and record `vkCmdPipelineBarrier`. Queue submissions use `vkQueueSubmit`, with timeline semaphore values attached when supported.
+Barriers use legacy `VkPipelineStageFlags` and `VkAccessFlags` masks and record `vkCmdPipelineBarrier`. Queue submissions use `vkQueueSubmit`, using binary semaphore waits and signals.
 
 ## Queue submission
 

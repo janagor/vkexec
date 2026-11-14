@@ -29,7 +29,6 @@ vkexec                       core execution and allocator-neutral abstractions
   +-- vkexec_graphics        graphics and presentation
   +-- vkexec_ext_descriptor_heap
   +-- vkexec_ext_dynamic_rendering
-  +-- vkexec_ext_timeline_semaphore
   `-- vkexec_vma             optional allocation implementation
 ```
 

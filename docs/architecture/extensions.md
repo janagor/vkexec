@@ -36,7 +36,7 @@ Context creation merges library baseline requirements with caller requirements. 
 
 ## Optional extensions
 
-Descriptor heap, dynamic rendering, and timeline semaphore support live in their own extension modules. Core semantic types should not acquire extension-specific fields merely to serve one backend.
+Descriptor heap and dynamic rendering support live in their own extension modules. Core semantic types should not acquire extension-specific fields merely to serve one backend.
 
 ## Backend-specific procedure loading
 

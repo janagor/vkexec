@@ -137,27 +137,14 @@ TEST_CASE("submit_fence ignores cancellation after terminal notification", "[vke
   REQUIRE(counts.exactly_one());
 }
 
-TEST_CASE("submit_fence holds resources until a timeline-blocked queue retires", "[vkexec][gpu][failure]")
+TEST_CASE("submit_fence holds resources until an event-blocked queue retires", "[vkexec][gpu][failure]")
 {
-  constexpr std::uint64_t release_value = 1;
   auto ctx = vkexec::test::require_context();
-  if (!ctx->capabilities().timeline_semaphore_) { SKIP("Timeline semaphores are unavailable"); }
-  auto signal_semaphore =
-    reinterpret_cast<PFN_vkSignalSemaphore>(vkGetDeviceProcAddr(ctx->device(), "vkSignalSemaphore"));
-  if (signal_semaphore == nullptr) {
-    signal_semaphore =
-      reinterpret_cast<PFN_vkSignalSemaphore>(vkGetDeviceProcAddr(ctx->device(), "vkSignalSemaphoreKHR"));
-  }
-  if (signal_semaphore == nullptr) { SKIP("Timeline semaphore host signaling is unavailable"); }
 
-  VkSemaphoreTypeCreateInfo type_info{};
-  type_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
-  type_info.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
-  VkSemaphoreCreateInfo semaphore_info{};
-  semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-  semaphore_info.pNext = &type_info;
-  VkSemaphore gate{ VK_NULL_HANDLE };
-  REQUIRE(vkCreateSemaphore(ctx->device(), &semaphore_info, nullptr, &gate) == VK_SUCCESS);
+  VkEventCreateInfo event_info{};
+  event_info.sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO;
+  VkEvent gate{ VK_NULL_HANDLE };
+  REQUIRE(vkCreateEvent(ctx->device(), &event_info, nullptr, &gate) == VK_SUCCESS);
 
   auto allocated = ctx->allocate_command_buffer();
   REQUIRE(allocated.has_value());
@@ -165,6 +152,17 @@ TEST_CASE("submit_fence holds resources until a timeline-blocked queue retires",
   VkCommandBufferBeginInfo begin{};
   begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
   REQUIRE(vkBeginCommandBuffer(blocker, &begin) == VK_SUCCESS);
+  vkCmdWaitEvents(blocker,
+    1,
+    &gate,
+    VK_PIPELINE_STAGE_HOST_BIT,
+    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+    0,
+    nullptr,
+    0,
+    nullptr,
+    0,
+    nullptr);
   REQUIRE(vkEndCommandBuffer(blocker) == VK_SUCCESS);
   VkFenceCreateInfo fence_info{};
   fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
@@ -172,11 +170,7 @@ TEST_CASE("submit_fence holds resources until a timeline-blocked queue retires",
   REQUIRE(vkCreateFence(ctx->device(), &fence_info, nullptr, &blocker_fence) == VK_SUCCESS);
 
   std::array<VkCommandBuffer, 1> const commands{ blocker };
-  std::array<vkexec::semaphore_submit, 1> const waits{
-    vkexec::semaphore_submit{ .semaphore_ = gate, .value_ = release_value },
-  };
-  REQUIRE(ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands, .waits_ = waits, .fence_ = blocker_fence })
-      .has_value());
+  REQUIRE(ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands, .fence_ = blocker_fence }).has_value());
 
   stdexec::inplace_stop_source source;
   terminal_counts counts;
@@ -187,16 +181,12 @@ TEST_CASE("submit_fence holds resources until a timeline-blocked queue retires",
   VkResult const blocker_status = vkGetFenceStatus(ctx->device(), blocker_fence);
   bool const completed_while_blocked = counts.completions_.load(std::memory_order_acquire) != 0;
 
-  VkSemaphoreSignalInfo signal_info{};
-  signal_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO;
-  signal_info.semaphore = gate;
-  signal_info.value = release_value;
-  VkResult const signaled = signal_semaphore(ctx->device(), &signal_info);
+  VkResult const signaled = vkSetEvent(ctx->device(), gate);
   bool const completed = counts.wait();
   VkResult const blocker_wait = vkWaitForFences(ctx->device(), 1, &blocker_fence, VK_TRUE, UINT64_MAX);
   ctx->free_command_buffer(blocker);
   vkDestroyFence(ctx->device(), blocker_fence, nullptr);
-  vkDestroySemaphore(ctx->device(), gate, nullptr);
+  vkDestroyEvent(ctx->device(), gate, nullptr);
 
   REQUIRE(signaled == VK_SUCCESS);
   REQUIRE(blocker_status == VK_NOT_READY);
@@ -207,38 +197,21 @@ TEST_CASE("submit_fence holds resources until a timeline-blocked queue retires",
   REQUIRE(counts.exactly_one());
 }
 
-TEST_CASE("injected wait failure keeps timeline-blocked GPU work alive until retirement", "[vkexec][gpu][failure]")
+TEST_CASE("injected wait failure keeps event-blocked GPU work alive until retirement", "[vkexec][gpu][failure]")
 {
-  constexpr std::uint64_t release_value = 1;
   auto ctx = vkexec::test::require_context();
-  if (!ctx->capabilities().timeline_semaphore_) { SKIP("Timeline semaphores are unavailable"); }
-  auto signal_semaphore =
-    reinterpret_cast<PFN_vkSignalSemaphore>(vkGetDeviceProcAddr(ctx->device(), "vkSignalSemaphore"));
-  if (signal_semaphore == nullptr) {
-    signal_semaphore =
-      reinterpret_cast<PFN_vkSignalSemaphore>(vkGetDeviceProcAddr(ctx->device(), "vkSignalSemaphoreKHR"));
-  }
-  if (signal_semaphore == nullptr) { SKIP("Timeline semaphore host signaling is unavailable"); }
 
-  auto blocker = recorded_scope(*ctx);
-  VkSemaphoreTypeCreateInfo type_info{};
-  type_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
-  type_info.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
-  VkSemaphoreCreateInfo semaphore_info{};
-  semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-  semaphore_info.pNext = &type_info;
-  VkSemaphore gate{ VK_NULL_HANDLE };
-  REQUIRE(vkCreateSemaphore(ctx->device(), &semaphore_info, nullptr, &gate) == VK_SUCCESS);
+  VkEventCreateInfo event_info{};
+  event_info.sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO;
+  VkEvent gate{ VK_NULL_HANDLE };
+  REQUIRE(vkCreateEvent(ctx->device(), &event_info, nullptr, &gate) == VK_SUCCESS);
+  auto blocker = event_blocked_scope(*ctx, gate);
   VkFenceCreateInfo fence_info{};
   fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
   VkFence blocker_fence{ VK_NULL_HANDLE };
   REQUIRE(vkCreateFence(ctx->device(), &fence_info, nullptr, &blocker_fence) == VK_SUCCESS);
   std::array<VkCommandBuffer, 1> const commands{ blocker.cmd_ };
-  std::array<vkexec::semaphore_submit, 1> const waits{
-    vkexec::semaphore_submit{ .semaphore_ = gate, .value_ = release_value },
-  };
-  REQUIRE(ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands, .waits_ = waits, .fence_ = blocker_fence })
-      .has_value());
+  REQUIRE(ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands, .fence_ = blocker_fence }).has_value());
 
   wait_failures.store(0, std::memory_order_relaxed);
   injected_wait_result.store(VK_ERROR_DEVICE_LOST, std::memory_order_relaxed);
@@ -257,17 +230,13 @@ TEST_CASE("injected wait failure keeps timeline-blocked GPU work alive until ret
   VkResult const blocker_status = vkGetFenceStatus(ctx->device(), blocker_fence);
   bool const completed_while_blocked = counts.completions_.load(std::memory_order_acquire) != 0;
 
-  VkSemaphoreSignalInfo signal_info{};
-  signal_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO;
-  signal_info.semaphore = gate;
-  signal_info.value = release_value;
-  VkResult const signaled = signal_semaphore(ctx->device(), &signal_info);
+  VkResult const signaled = vkSetEvent(ctx->device(), gate);
   bool const completed = counts.wait();
   VkResult const blocker_wait = vkWaitForFences(ctx->device(), 1, &blocker_fence, VK_TRUE, UINT64_MAX);
   wait_failure_seen.store(nullptr, std::memory_order_release);
   blocker.release();
   vkDestroyFence(ctx->device(), blocker_fence, nullptr);
-  vkDestroySemaphore(ctx->device(), gate, nullptr);
+  vkDestroyEvent(ctx->device(), gate, nullptr);
 
   REQUIRE(injected);
   REQUIRE(blocker_status == VK_NOT_READY);
@@ -284,39 +253,22 @@ TEST_CASE("injected wait failure keeps timeline-blocked GPU work alive until ret
 
 TEST_CASE("pending GPU submissions outlive the public context and retire once", "[vkexec][gpu][failure]")
 {
-  constexpr std::uint64_t release_value = 1;
   auto ctx = vkexec::test::require_context();
-  if (!ctx->capabilities().timeline_semaphore_) { SKIP("Timeline semaphores are unavailable"); }
-  auto signal_semaphore =
-    reinterpret_cast<PFN_vkSignalSemaphore>(vkGetDeviceProcAddr(ctx->device(), "vkSignalSemaphore"));
-  if (signal_semaphore == nullptr) {
-    signal_semaphore =
-      reinterpret_cast<PFN_vkSignalSemaphore>(vkGetDeviceProcAddr(ctx->device(), "vkSignalSemaphoreKHR"));
-  }
-  if (signal_semaphore == nullptr) { SKIP("Timeline semaphore host signaling is unavailable"); }
 
   auto retained = vkexec::detail::context_access::state(*ctx);
   auto retired = vkexec::detail::retirement_future(retained);
   VkDevice const device = ctx->device();
-  auto blocker = recorded_scope(*ctx);
-  VkSemaphoreTypeCreateInfo type_info{};
-  type_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
-  type_info.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
-  VkSemaphoreCreateInfo semaphore_info{};
-  semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-  semaphore_info.pNext = &type_info;
-  VkSemaphore gate{ VK_NULL_HANDLE };
-  REQUIRE(vkCreateSemaphore(device, &semaphore_info, nullptr, &gate) == VK_SUCCESS);
+  VkEventCreateInfo event_info{};
+  event_info.sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO;
+  VkEvent gate{ VK_NULL_HANDLE };
+  REQUIRE(vkCreateEvent(device, &event_info, nullptr, &gate) == VK_SUCCESS);
+  auto blocker = event_blocked_scope(*ctx, gate);
   VkFenceCreateInfo fence_info{};
   fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
   VkFence blocker_fence{ VK_NULL_HANDLE };
   REQUIRE(vkCreateFence(device, &fence_info, nullptr, &blocker_fence) == VK_SUCCESS);
   std::array<VkCommandBuffer, 1> const commands{ blocker.cmd_ };
-  std::array<vkexec::semaphore_submit, 1> const waits{
-    vkexec::semaphore_submit{ .semaphore_ = gate, .value_ = release_value },
-  };
-  REQUIRE(ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands, .waits_ = waits, .fence_ = blocker_fence })
-      .has_value());
+  REQUIRE(ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands, .fence_ = blocker_fence }).has_value());
 
   {
     stdexec::inplace_stop_source first_stop;
@@ -334,17 +286,13 @@ TEST_CASE("pending GPU submissions outlive the public context and retire once", 
     bool const first_completed_early = first_counts.completions_.load(std::memory_order_acquire) != 0;
     bool const second_completed_early = second_counts.completions_.load(std::memory_order_acquire) != 0;
 
-    VkSemaphoreSignalInfo signal_info{};
-    signal_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO;
-    signal_info.semaphore = gate;
-    signal_info.value = release_value;
-    VkResult const signaled = signal_semaphore(device, &signal_info);
+    VkResult const signaled = vkSetEvent(device, gate);
     bool const first_completed = first_counts.wait();
     bool const second_completed = second_counts.wait();
     VkResult const blocker_wait = vkWaitForFences(device, 1, &blocker_fence, VK_TRUE, UINT64_MAX);
     blocker.release();
     vkDestroyFence(device, blocker_fence, nullptr);
-    vkDestroySemaphore(device, gate, nullptr);
+    vkDestroyEvent(device, gate, nullptr);
     REQUIRE(signaled == VK_SUCCESS);
     REQUIRE(blocker_wait == VK_SUCCESS);
     REQUIRE_FALSE(first_completed_early);

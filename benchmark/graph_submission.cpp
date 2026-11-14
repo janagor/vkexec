@@ -7,7 +7,6 @@
 #include <vkexec/result.hpp>
 #include <vkexec/submit_scope.hpp>
 #include <vkexec/sync_wait.hpp>
-#include <vkexec_features/timeline_semaphore.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -31,9 +30,6 @@ constexpr std::int64_t dense_nodes = 512;
 constexpr std::size_t queue_count = 2;
 constexpr int node_argument = 0;
 constexpr int shape_argument = 1;
-constexpr int mode_argument = 2;
-constexpr std::int64_t binary_mode = 0;
-constexpr std::int64_t timeline_mode = 1;
 
 struct submission_counters
 {
@@ -45,15 +41,14 @@ struct submission_counters
 };
 
 [[nodiscard]] auto collect_counters(vkexec::detail::execution_plan const &plan,
-  vkexec::detail::prepared_batch_sync const &prepared,
-  bool timeline) -> submission_counters
+  vkexec::detail::prepared_batch_sync const &prepared) -> submission_counters
 {
   auto const edges = vkexec::detail::graph_dependency_count(plan);
   return submission_counters{ .batches_ = plan.batches_.size(),
     .dependency_edges_ = edges,
     .waits_ = prepared.waits_.size(),
     .signals_ = prepared.signals_.size(),
-    .semaphores_ = timeline ? plan.batches_.size() : edges };
+    .semaphores_ = edges };
 }
 
 auto set_counters(benchmark::State &state, submission_counters const &counters) -> void
@@ -115,13 +110,12 @@ template<bool reference> auto prepare_submission(benchmark::State &state) -> voi
 {
   auto const plan = vkexec::test::submission_plan(static_cast<std::size_t>(state.range(node_argument)),
     static_cast<vkexec::test::submission_shape>(state.range(shape_argument)));
-  bool const timeline = state.range(mode_argument) == timeline_mode;
-  std::vector<VkSemaphore> handles(timeline ? plan.batches_.size() : vkexec::detail::graph_dependency_count(plan));
+  std::vector<VkSemaphore> handles(vkexec::detail::graph_dependency_count(plan));
   auto prepare = [&]() -> vkexec::detail::prepared_batch_sync {
     if constexpr (reference) {
-      return vkexec::test::reference_batch_sync(plan, handles, timeline);
+      return vkexec::test::reference_batch_sync(plan, handles);
     } else {
-      return vkexec::detail::prepare_batch_sync(plan, handles, timeline);
+      return vkexec::detail::prepare_batch_sync(plan, handles);
     }
   };
   auto const prepared = prepare();
@@ -131,18 +125,11 @@ template<bool reference> auto prepare_submission(benchmark::State &state) -> voi
     benchmark::DoNotOptimize(result);
     benchmark::ClobberMemory();
   }
-  set_counters(state, collect_counters(plan, prepared, timeline));
+  set_counters(state, collect_counters(plan, prepared));
 }
 
 auto bm_prepare_submission(benchmark::State &state) -> void { prepare_submission<false>(state); }
 auto bm_prepare_submission_reference(benchmark::State &state) -> void { prepare_submission<true>(state); }
-
-[[nodiscard]] auto benchmark_options(bool timeline) -> vkexec::context_options
-{
-  vkexec::context_options options;
-  if (timeline) { vkexec::feat::feature_traits<vkexec::feat::timeline_semaphore>::configure(options.requirements_); }
-  return options;
-}
 
 [[nodiscard]] auto expensive_gpu_enabled() -> bool
 {
@@ -160,18 +147,13 @@ auto bm_graph_execution(benchmark::State &state) -> void
     state.SkipWithMessage("set VKEXEC_BENCH_EXPENSIVE_GPU=1 to enable 512-batch GPU cases");
     return;
   }
-  bool const timeline = state.range(mode_argument) == timeline_mode;
-  auto created = vkexec::try_sync_wait_value(vkexec::factory::make_context(benchmark_options(timeline)));
+  auto created = vkexec::try_sync_wait_value(vkexec::factory::make_context());
   if (!created) {
     state.SkipWithError(created.error().message());
     return;
   }
   auto &ctx = **created;
-  if (ctx.capabilities().timeline_semaphore_ != timeline) {
-    state.SkipWithError("context synchronization mode does not match requested mode");
-    return;
-  }
-  state.counters.insert_or_assign("timeline", timeline ? 1.0 : 0.0);
+
   if (shape == vkexec::test::submission_shape::mixed_queue && !has_distinct_graphics_queue(ctx)) {
     state.SkipWithMessage(
       "default compute-only context has no distinct graphics queue; multi-queue GPU coverage unavailable");
@@ -231,18 +213,13 @@ auto bm_submission_stages(benchmark::State &state) -> void
     state.SkipWithMessage("set VKEXEC_BENCH_EXPENSIVE_GPU=1 to enable 512-batch GPU cases");
     return;
   }
-  bool const timeline = state.range(mode_argument) == timeline_mode;
-  auto created = vkexec::try_sync_wait_value(vkexec::factory::make_context(benchmark_options(timeline)));
+  auto created = vkexec::try_sync_wait_value(vkexec::factory::make_context());
   if (!created) {
     state.SkipWithError(created.error().message());
     return;
   }
   auto &ctx = **created;
-  if (ctx.capabilities().timeline_semaphore_ != timeline) {
-    state.SkipWithError("context synchronization mode does not match requested mode");
-    return;
-  }
-  state.counters.insert_or_assign("timeline", timeline ? 1.0 : 0.0);
+
   if (shape == vkexec::test::submission_shape::mixed_queue && !has_distinct_graphics_queue(ctx)) {
     state.SkipWithMessage(
       "default compute-only context has no distinct graphics queue; multi-queue GPU coverage unavailable");
@@ -282,8 +259,7 @@ auto bm_submission_stages(benchmark::State &state) -> void
         state.SkipWithError(sync.error().message());
         return;
       }
-      operation.batch_sync_ =
-        vkexec::detail::prepare_batch_sync(operation.plan_, operation.semaphores_, operation.timeline_);
+      operation.batch_sync_ = vkexec::detail::prepare_batch_sync(operation.plan_, operation.semaphores_);
       auto const submit_start = clock::now();
       for (std::size_t batch{}; batch < operation.scopes_.size(); ++batch) {
         if (auto submitted = operation.submit_batch(ctx, batch); !submitted) {
@@ -297,7 +273,7 @@ auto bm_submission_stages(benchmark::State &state) -> void
       object_seconds += std::chrono::duration<double>(prepare_start - object_start).count();
       prepare_seconds += std::chrono::duration<double>(submit_start - prepare_start).count();
       submit_seconds += std::chrono::duration<double>(submit_end - submit_start).count();
-      counters = collect_counters(operation.plan_, operation.batch_sync_, operation.timeline_);
+      counters = collect_counters(operation.plan_, operation.batch_sync_);
       fences_created = operation.fences_.size();
       semaphores_created = operation.semaphores_.size();
       submit_calls = execution.submitted_;
@@ -337,13 +313,9 @@ auto register_cases(benchmark::Benchmark *entry) -> void
     vkexec::test::submission_shape::fan_in,
     vkexec::test::submission_shape::mixed_queue };
   for (auto const count : sizes) {
-    for (auto const shape : shapes) {
-      for (auto const mode : { binary_mode, timeline_mode }) {
-        entry->Args({ count, static_cast<std::int64_t>(shape), mode });
-      }
-    }
+    for (auto const shape : shapes) { entry->Args({ count, static_cast<std::int64_t>(shape) }); }
   }
-  entry->ArgNames({ "batches", "shape", "timeline" });
+  entry->ArgNames({ "batches", "shape" });
   entry->Unit(benchmark::kMicrosecond);
 }
 

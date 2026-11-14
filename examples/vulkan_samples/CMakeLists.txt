@@ -52,7 +52,6 @@ add_subdirectory(hello_triangle_1_3)
 add_subdirectory(compute_nbody)
 add_subdirectory(pipeline_barriers)
 add_subdirectory(async_compute)
-add_subdirectory(timeline_semaphore)
 
 option(vkexec_ENABLE_SAMPLE_SMOKE_TESTS "Register Vulkan sample runtime smoke tests" OFF)
 if(vkexec_ENABLE_SAMPLE_SMOKE_TESTS)
@@ -111,15 +110,13 @@ if(vkexec_ENABLE_SAMPLE_SMOKE_TESTS)
     --smoke-uncompressed
     --queues=async
     "--expect-queue=${vkexec_SAMPLE_ASYNC_EXPECTED_QUEUE}")
-  vkexec_add_sample_smoke(timeline_semaphore vkexec_vs_timeline_semaphore --frames=10)
 
   foreach(
     target IN
     ITEMS vkexec_vs_triangle
           vkexec_vs_compute_nbody
           vkexec_vs_pipeline_barriers
-          vkexec_vs_async_compute
-          vkexec_vs_timeline_semaphore)
+          vkexec_vs_async_compute)
     foreach(
       argument IN
       ITEMS --frames=0
@@ -186,15 +183,13 @@ if(vkexec_ENABLE_SAMPLE_SMOKE_TESTS)
       --smoke-uncompressed
       --queues=async
       "--expect-queue=${vkexec_SAMPLE_ASYNC_EXPECTED_QUEUE}")
-    vkexec_add_sample_smoke("timeline_semaphore.${frame_count}" vkexec_vs_timeline_semaphore "--frames=${frame_count}")
     foreach(
       name IN
       ITEMS triangle
             compute_nbody
             pipeline_barriers.fragment
             async_compute.single
-            async_compute.async
-            timeline_semaphore)
+            async_compute.async)
       set_property(
         TEST "vkexec.samples.${name}.${frame_count}"
         APPEND

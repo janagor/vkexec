@@ -20,8 +20,7 @@ list(
   APPEND
   vkexec_compiled_targets
   vkexec_ext_descriptor_heap
-  vkexec_ext_dynamic_rendering
-  vkexec_ext_timeline_semaphore)
+  vkexec_ext_dynamic_rendering)
 if(vkexec_BUILD_VMA)
   list(APPEND vkexec_compiled_targets vkexec_vma)
 endif()

@@ -311,7 +311,7 @@ public:
 
   /**
    * Submits work described by `info` (command buffers plus optional wait/signal
-   * binary or timeline semaphores).
+   * binary semaphores).
    *
    * Caller-owned `info.fence_` requires caller synchronization for concurrent
    * host operations on that fence.

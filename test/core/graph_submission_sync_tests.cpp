@@ -34,7 +34,6 @@ auto require_entries(std::span<vkexec::semaphore_submit const> actual,
   REQUIRE(actual.size() == expected.size());
   for (std::size_t index{}; index < actual.size(); ++index) {
     REQUIRE(actual.subspan(index).front().semaphore_ == expected.subspan(index).front().semaphore_);
-    REQUIRE(actual.subspan(index).front().value_ == expected.subspan(index).front().value_);
     REQUIRE(actual.subspan(index).front().stage_ == expected.subspan(index).front().stage_);
   }
 }
@@ -50,38 +49,36 @@ TEST_CASE("prepared graph synchronization matches edge-scanning reference", "[vk
     vkexec::test::submission_shape::dense,
     vkexec::test::submission_shape::fan_in,
     vkexec::test::submission_shape::mixed_queue };
-  constexpr std::array modes{ false, true };
+  constexpr std::array presentation_modes{ false, true };
   for (auto const count : sizes) {
     for (auto const shape : shapes) {
       auto plan = vkexec::test::submission_plan(count, shape);
       if (shape == vkexec::test::submission_shape::dense) {
         for (auto &batch : plan.batches_) { std::ranges::reverse(batch.predecessors_); }
       }
-      for (bool const timeline : modes) {
-        auto const semaphore_count = timeline ? count : vkexec::detail::graph_dependency_count(plan);
-        // Real, distinct host addresses make opaque test handles without Vulkan calls.
-        std::vector<VkSemaphore> handles(semaphore_count);
-        std::vector<std::uintptr_t> storage(semaphore_count);
-        for (std::size_t index{}; index < semaphore_count; ++index) {
-          handles.at(index) = fake_handle<VkSemaphore>(&storage.at(index));
-        }
-        for (bool const presentation : modes) {
-          std::uintptr_t acquire_storage{};
-          std::uintptr_t finished_storage{};
-          vkexec::semaphore_submit const acquire{ .semaphore_ = fake_handle<VkSemaphore>(&acquire_storage),
-            .stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT };
-          vkexec::semaphore_submit const finished{ .semaphore_ = fake_handle<VkSemaphore>(&finished_storage) };
-          auto const *wait = presentation ? &acquire : nullptr;
-          auto const *signal = presentation ? &finished : nullptr;
-          auto const reference = vkexec::test::reference_batch_sync(plan, handles, timeline, wait, signal);
-          auto const prepared = vkexec::detail::prepare_batch_sync(plan, handles, timeline, wait, signal);
-          CAPTURE(count, timeline, presentation);
-          REQUIRE(prepared.wait_offsets_ == reference.wait_offsets_);
-          REQUIRE(prepared.signal_offsets_ == reference.signal_offsets_);
-          for (std::size_t batch{}; batch < count; ++batch) {
-            require_entries(prepared.waits_for(batch), reference.waits_for(batch));
-            require_entries(prepared.signals_for(batch), reference.signals_for(batch));
-          }
+      auto const semaphore_count = vkexec::detail::graph_dependency_count(plan);
+      // Real, distinct host addresses make opaque test handles without Vulkan calls.
+      std::vector<VkSemaphore> handles(semaphore_count);
+      std::vector<std::uintptr_t> storage(semaphore_count);
+      for (std::size_t index{}; index < semaphore_count; ++index) {
+        handles.at(index) = fake_handle<VkSemaphore>(&storage.at(index));
+      }
+      for (bool const presentation : presentation_modes) {
+        std::uintptr_t acquire_storage{};
+        std::uintptr_t finished_storage{};
+        vkexec::semaphore_submit const acquire{ .semaphore_ = fake_handle<VkSemaphore>(&acquire_storage),
+          .stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT };
+        vkexec::semaphore_submit const finished{ .semaphore_ = fake_handle<VkSemaphore>(&finished_storage) };
+        auto const *wait = presentation ? &acquire : nullptr;
+        auto const *signal = presentation ? &finished : nullptr;
+        auto const reference = vkexec::test::reference_batch_sync(plan, handles, wait, signal);
+        auto const prepared = vkexec::detail::prepare_batch_sync(plan, handles, wait, signal);
+        CAPTURE(count, presentation);
+        REQUIRE(prepared.wait_offsets_ == reference.wait_offsets_);
+        REQUIRE(prepared.signal_offsets_ == reference.signal_offsets_);
+        for (std::size_t batch{}; batch < count; ++batch) {
+          require_entries(prepared.waits_for(batch), reference.waits_for(batch));
+          require_entries(prepared.signals_for(batch), reference.signals_for(batch));
         }
       }
     }

@@ -88,9 +88,6 @@ private:
 inline auto enable_capability(device_capabilities &caps, detail::capability_id capability) noexcept -> void
 {
   switch (capability) {
-  case detail::capability_id::timeline_semaphore:
-    caps.timeline_semaphore_ = true;
-    break;
   case detail::capability_id::buffer_device_address:
     caps.buffer_device_address_ = true;
     break;

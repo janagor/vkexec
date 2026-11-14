@@ -267,7 +267,7 @@ jobs:
         run: |
           cmake --build build-samples --target \
             vkexec_vs_triangle vkexec_vs_compute_nbody vkexec_vs_pipeline_barriers \
-            vkexec_vs_async_compute vkexec_vs_timeline_semaphore
+            vkexec_vs_async_compute
 
       - name: Run smoke tests with synchronization validation
         run: |
@@ -936,7 +936,7 @@ jobs:
           cmake -S . -B ./build-vma-off -G Ninja -DCMAKE_BUILD_TYPE:STRING=Debug -DBUILD_TESTING=ON -Dvkexec_BUILD_VMA=OFF -Dvkexec_BUILD_EXAMPLES=OFF -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF
 
       - name: Build core, graphics, extensions, and tests
-        run: cmake --build ./build-vma-off --target vkexec_core_tests vkexec_core_header_checks vkexec_features_header_checks vkexec_graphics_header_checks vkexec_descriptor_heap_header_checks vkexec_dynamic_rendering_header_checks vkexec_timeline_header_checks
+        run: cmake --build ./build-vma-off --target vkexec_core_tests vkexec_core_header_checks vkexec_features_header_checks vkexec_graphics_header_checks vkexec_descriptor_heap_header_checks vkexec_dynamic_rendering_header_checks
 
       - name: Test non-VMA allocator and module boundary
         working-directory: ./build-vma-off

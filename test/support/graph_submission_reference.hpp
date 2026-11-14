@@ -16,15 +16,13 @@ struct reference_submission_edge
 };
 
 [[nodiscard]] inline auto reference_submission_edges(detail::execution_plan const &plan,
-  std::span<VkSemaphore const> semaphores,
-  bool timeline) -> std::vector<reference_submission_edge>
+  std::span<VkSemaphore const> semaphores) -> std::vector<reference_submission_edge>
 {
   std::vector<reference_submission_edge> edges;
   for (std::size_t destination{}; destination < plan.batches_.size(); ++destination) {
     for (auto const source : plan.batches_.at(destination).predecessors_) {
-      edges.push_back(reference_submission_edge{ .source_ = source,
-        .destination_ = destination,
-        .semaphore_ = semaphores.subspan(timeline ? source : edges.size()).front() });
+      edges.push_back(reference_submission_edge{
+        .source_ = source, .destination_ = destination, .semaphore_ = semaphores.subspan(edges.size()).front() });
     }
   }
   return edges;
@@ -33,11 +31,10 @@ struct reference_submission_edge
 // Edge-scanning algorithm, retained only as a benchmark/test oracle.
 [[nodiscard]] inline auto reference_batch_sync(detail::execution_plan const &plan,
   std::span<VkSemaphore const> semaphores,
-  bool timeline,
   semaphore_submit const *presentation_wait = nullptr,
   semaphore_submit const *presentation_signal = nullptr) -> detail::prepared_batch_sync
 {
-  auto const edges = reference_submission_edges(plan, semaphores, timeline);
+  auto const edges = reference_submission_edges(plan, semaphores);
   detail::prepared_batch_sync result;
   for (std::size_t batch{}; batch < plan.batches_.size(); ++batch) {
     result.wait_offsets_.push_back(result.waits_.size());
@@ -46,18 +43,9 @@ struct reference_submission_edge
     std::vector<semaphore_submit> signals;
     for (auto const &dependency : edges) {
       if (dependency.destination_ == batch) {
-        waits.push_back(semaphore_submit{ .semaphore_ = dependency.semaphore_,
-          .value_ = timeline ? detail::graph_timeline_signal_value : std::uint64_t{} });
+        waits.push_back(semaphore_submit{ .semaphore_ = dependency.semaphore_ });
       }
-      if (!timeline && dependency.source_ == batch) {
-        signals.push_back(semaphore_submit{ .semaphore_ = dependency.semaphore_ });
-      }
-    }
-    if (timeline && std::ranges::any_of(edges, [batch](reference_submission_edge const &dependency) -> bool {
-          return dependency.source_ == batch;
-        })) {
-      signals.push_back(semaphore_submit{
-        .semaphore_ = semaphores.subspan(batch).front(), .value_ = detail::graph_timeline_signal_value });
+      if (dependency.source_ == batch) { signals.push_back(semaphore_submit{ .semaphore_ = dependency.semaphore_ }); }
     }
     if (batch + std::size_t{ 1 } == plan.batches_.size()) {
       if (presentation_wait != nullptr) { waits.push_back(*presentation_wait); }

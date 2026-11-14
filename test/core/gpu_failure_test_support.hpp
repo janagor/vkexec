@@ -221,6 +221,26 @@ struct failing_record_step
 }
 
 inline std::atomic<VkResult> injected_submit_result{ VK_ERROR_DEVICE_LOST };
+[[nodiscard]] inline auto event_blocked_scope(vkexec::context &ctx, VkEvent gate) -> vkexec::detail::submit_scope
+{
+  auto opened = vkexec::detail::submit_scope::open(ctx);
+  REQUIRE(opened.has_value());
+  auto scope = vkexec::expected_take(opened);
+  vkCmdWaitEvents(scope.cmd_,
+    1,
+    &gate,
+    VK_PIPELINE_STAGE_HOST_BIT,
+    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+    0,
+    nullptr,
+    0,
+    nullptr,
+    0,
+    nullptr);
+  REQUIRE(scope.end_recording());
+  return scope;
+}
+
 inline std::atomic<int> branch_submit_calls{ 0 };
 inline std::atomic<int> branch_accepted_submits{ 0 };
 inline std::atomic<int> branch_rejected_submits{ 0 };

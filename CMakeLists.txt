@@ -87,12 +87,6 @@ file(
   CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/include/vkexec_extensions/dynamic_rendering/*.hpp")
 list(APPEND VKEXEC_DYNAMIC_RENDERING_HEADERS "${PROJECT_SOURCE_DIR}/include/vkexec_extensions/dynamic_rendering.hpp")
-file(
-  GLOB_RECURSE
-  VKEXEC_TIMELINE_HEADERS
-  CONFIGURE_DEPENDS
-  "${PROJECT_SOURCE_DIR}/include/vkexec_extensions/timeline_semaphore/*.hpp")
-list(APPEND VKEXEC_TIMELINE_HEADERS "${PROJECT_SOURCE_DIR}/include/vkexec_extensions/timeline_semaphore.hpp")
 
 target_sources(
   vkexec
@@ -168,16 +162,6 @@ target_sources(
          "${PROJECT_SOURCE_DIR}/include"
          FILES
          ${VKEXEC_DYNAMIC_RENDERING_HEADERS})
-target_sources(
-  vkexec_ext_timeline_semaphore
-  PUBLIC FILE_SET
-         public_headers
-         TYPE
-         HEADERS
-         BASE_DIRS
-         "${PROJECT_SOURCE_DIR}/include"
-         FILES
-         ${VKEXEC_TIMELINE_HEADERS})
 
 if(vkexec_BUILD_EXAMPLES AND vkexec_BUILD_VMA)
   add_subdirectory(examples)
@@ -247,7 +231,6 @@ if(PROJECT_IS_TOP_LEVEL)
         vkexec_features
         vkexec_ext_descriptor_heap
         vkexec_ext_dynamic_rendering
-        vkexec_ext_timeline_semaphore
         vkexec_graphics)
     if(vkexec_BUILD_PROFILING)
       list(APPEND VKEXEC_INSTALL_TARGETS vkexec_profiling)

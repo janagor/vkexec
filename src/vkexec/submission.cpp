@@ -34,26 +34,20 @@ auto legacy_signal_stage(VkPipelineStageFlags stage) -> status
   return {};
 }
 
-auto lower_legacy_submit(queue_submit const &info, bool legacy_timeline_submit_info_available)
-  -> result<legacy_submission>
+auto lower_legacy_submit(queue_submit const &info) -> result<legacy_submission>
 {
   legacy_submission lowered{};
-  lowered.legacy_timeline_submit_info_available_ = legacy_timeline_submit_info_available;
   lowered.wait_semaphores_.reserve(info.waits_.size());
   lowered.wait_stages_.reserve(info.waits_.size());
-  lowered.wait_values_.reserve(info.waits_.size());
   lowered.signal_semaphores_.reserve(info.signals_.size());
-  lowered.signal_values_.reserve(info.signals_.size());
   for (semaphore_submit const &entry : info.waits_) {
     VKEXEC_TRY_ASSIGN(stage, legacy_wait_stage(entry.stage_));
     lowered.wait_semaphores_.push_back(entry.semaphore_);
     lowered.wait_stages_.push_back(stage);
-    lowered.wait_values_.push_back(entry.value_);
   }
   for (semaphore_submit const &entry : info.signals_) {
     VKEXEC_TRY(legacy_signal_stage(entry.stage_));
     lowered.signal_semaphores_.push_back(entry.semaphore_);
-    lowered.signal_values_.push_back(entry.value_);
   }
   return lowered;
 }
@@ -62,14 +56,8 @@ auto legacy_submission::make_submit_info(queue_submit const &info) const noexcep
 { return legacy_submission_view{ *this, info }; }
 
 legacy_submission_view::legacy_submission_view(legacy_submission const &lowered, queue_submit const &info) noexcept
-  : timeline_{ .sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
+  : submit_{ .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
       .pNext = nullptr,
-      .waitSemaphoreValueCount = static_cast<std::uint32_t>(lowered.wait_values_.size()),
-      .pWaitSemaphoreValues = lowered.wait_values_.empty() ? nullptr : lowered.wait_values_.data(),
-      .signalSemaphoreValueCount = static_cast<std::uint32_t>(lowered.signal_values_.size()),
-      .pSignalSemaphoreValues = lowered.signal_values_.empty() ? nullptr : lowered.signal_values_.data() },
-    submit_{ .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-      .pNext = lowered.legacy_timeline_submit_info_available_ ? &timeline_ : nullptr,
       .waitSemaphoreCount = static_cast<std::uint32_t>(lowered.wait_semaphores_.size()),
       .pWaitSemaphores = lowered.wait_semaphores_.empty() ? nullptr : lowered.wait_semaphores_.data(),
       .pWaitDstStageMask = lowered.wait_stages_.empty() ? nullptr : lowered.wait_stages_.data(),
@@ -79,10 +67,7 @@ legacy_submission_view::legacy_submission_view(legacy_submission const &lowered,
       .pSignalSemaphores = lowered.signal_semaphores_.empty() ? nullptr : lowered.signal_semaphores_.data() }
 {}
 
-auto submit(queue_submit const &info,
-  VkQueue queue,
-  bool legacy_timeline_submit_info_available,
-  queue_synchronization_state &queue_state) -> status
+auto submit(queue_submit const &info, VkQueue queue, queue_synchronization_state &queue_state) -> status
 {
   if (info.command_buffers_.empty()) {
     return fail(errc::invalid_argument, "queue_submit requires at least one command buffer");
@@ -97,7 +82,7 @@ auto submit(queue_submit const &info,
     return fail(errc::invalid_argument, "queue_submit signal semaphore is null");
   }
 
-  VKEXEC_TRY_ASSIGN(lowered, lower_legacy_submit(info, legacy_timeline_submit_info_available));
+  VKEXEC_TRY_ASSIGN(lowered, lower_legacy_submit(info));
   legacy_submission_view const view = lowered.make_submit_info(info);
   auto const guard = queue_state.lock();
   if (VkResult const result = dispatch_queue_submit(queue, 1, &view.submit_, info.fence_); result != VK_SUCCESS) {

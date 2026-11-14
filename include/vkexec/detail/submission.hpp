@@ -17,10 +17,7 @@ struct legacy_submission
 {
   std::vector<VkSemaphore> wait_semaphores_;
   std::vector<VkPipelineStageFlags> wait_stages_;
-  std::vector<std::uint64_t> wait_values_;
   std::vector<VkSemaphore> signal_semaphores_;
-  std::vector<std::uint64_t> signal_values_;
-  bool legacy_timeline_submit_info_available_{ false };
 
   [[nodiscard]] auto make_submit_info(queue_submit const &info) const noexcept -> legacy_submission_view;
 };
@@ -29,7 +26,6 @@ struct legacy_submission
 // and queue_submit; both must outlive this view.
 struct legacy_submission_view
 {
-  VkTimelineSemaphoreSubmitInfo timeline_{};
   VkSubmitInfo submit_{};
 
   legacy_submission_view(legacy_submission const &lowered, queue_submit const &info) noexcept;
@@ -40,14 +36,10 @@ struct legacy_submission_view
   auto operator=(legacy_submission_view &&) -> legacy_submission_view & = delete;
 };
 
-[[nodiscard]] auto lower_legacy_submit(queue_submit const &info, bool legacy_timeline_submit_info_available)
-  -> result<legacy_submission>;
+[[nodiscard]] auto lower_legacy_submit(queue_submit const &info) -> result<legacy_submission>;
 [[nodiscard]] auto legacy_wait_stage(VkPipelineStageFlags stage) -> result<VkPipelineStageFlags>;
 [[nodiscard]] auto legacy_signal_stage(VkPipelineStageFlags stage) -> status;
-[[nodiscard]] auto submit(queue_submit const &info,
-  VkQueue queue,
-  bool legacy_timeline_submit_info_available,
-  queue_synchronization_state &queue_state) -> status;
+[[nodiscard]] auto submit(queue_submit const &info, VkQueue queue, queue_synchronization_state &queue_state) -> status;
 
 }// namespace vkexec::detail
 

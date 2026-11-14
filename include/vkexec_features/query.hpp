@@ -10,10 +10,6 @@
 
 namespace vkexec::feat::detail {
 
-//! Returns whether timeline semaphores are supported for `api_version` on `physical_device`.
-[[nodiscard]] auto physical_device_timeline_semaphore(VkPhysicalDevice physical_device, std::uint32_t api_version)
-  -> bool;
-
 //! Returns whether buffer device address is supported for `api_version` on `physical_device`.
 [[nodiscard]] auto physical_device_buffer_device_address(VkPhysicalDevice physical_device, std::uint32_t api_version)
   -> bool;

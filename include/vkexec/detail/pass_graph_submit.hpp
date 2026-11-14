@@ -67,7 +67,6 @@ namespace detail {
       std::vector<VkSemaphore> semaphores_;
       prepared_batch_sync batch_sync_;
       std::vector<VkFence> fences_;
-      bool timeline_{};
       std::optional<graph_presentation> presentation_;
       bool presented_{};
 
@@ -90,8 +89,7 @@ namespace detail {
 
       [[nodiscard]] auto create_sync(context &facade) -> status
       {
-        timeline_ = facade.capabilities().timeline_semaphore_ && scopes_.size() > std::size_t{ 1 };
-        auto const semaphore_count = timeline_ ? scopes_.size() : graph_dependency_count(plan_);
+        auto const semaphore_count = graph_dependency_count(plan_);
         semaphores_.reserve(semaphore_count);
         fences_.reserve(scopes_.size());
         for (std::size_t index{}; index < scopes_.size(); ++index) {
@@ -110,12 +108,8 @@ namespace detail {
         }
         for (std::size_t index{}; index < semaphore_count; ++index) {
           VkSemaphore semaphore{ VK_NULL_HANDLE };
-          VkSemaphoreTypeCreateInfo type_info{};
-          type_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
-          type_info.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
           VkSemaphoreCreateInfo semaphore_info{};
           semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-          semaphore_info.pNext = timeline_ ? &type_info : nullptr;
           if (VkResult const created = vkCreateSemaphore(facade.device(), &semaphore_info, nullptr, &semaphore);
             created != VK_SUCCESS) {
             return fail(created, "vkCreateSemaphore failed");
@@ -168,7 +162,6 @@ namespace detail {
           }
           batch_sync_ = prepare_batch_sync(plan_,
             semaphores_,
-            timeline_,
             presentation_ ? &presentation_->sync_.image_available_wait_ : nullptr,
             presentation_ ? &presentation_->sync_.render_finished_signal_ : nullptr);
           for (std::size_t index{}; index < scopes_.size(); ++index) {
@@ -254,7 +247,6 @@ namespace detail {
         .semaphores_ = {},
         .batch_sync_ = {},
         .fences_ = {},
-        .timeline_ = false,
         .presentation_ = std::move(presentation_),
         .presented_ = false,
       };
