@@ -85,9 +85,9 @@ auto make_graph(vkexec::context &ctx,
   vkexec::compute_bind const &bind,
   std::size_t count,
   VkQueryPool queries = VK_NULL_HANDLE,
-  bool dag = false) -> vkexec::dynamic_pass_graph_sender
+  bool dag = false) -> vkexec::dynamic_graph_sender
 {
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx.get_scheduler()));
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx.get_scheduler() };
   for (std::size_t index{}; index < count; ++index) {
     auto pass = vkexec::make_pass_adaptor(
       compute_step{ .resources_ = vkexec::uses(vkexec::read_write(
@@ -99,11 +99,12 @@ auto make_graph(vkexec::context &ctx,
     if (dag) {
       std::vector<std::size_t> incoming;
       if (index != 0) { incoming.push_back(index - 1); }
-      (void)graph.append_after(incoming, std::move(pass));
+      (void)graph_builder.append_after(incoming, std::move(pass));
     } else {
-      graph.append(std::move(pass));
+      graph_builder.append(std::move(pass));
     }
   }
+  auto graph = std::move(graph_builder).build();
   return graph;
 }
 
@@ -162,7 +163,7 @@ auto timestamp_duration(recording_fixture const &fixture) -> double
 template<mode mode>
 auto record_commands(recording_fixture const &fixture,
   vkexec::detail::submit_scope &scope,
-  vkexec::dynamic_pass_graph_sender &input,
+  vkexec::dynamic_graph_sender &input,
   vkexec::result<vkexec::recorded_graph> &recorded) -> vkexec::status
 {
   if constexpr (mode == mode::manual) {
@@ -228,7 +229,7 @@ auto submit_recording(benchmark::State &state,
 template<mode mode>
 auto record_iteration(benchmark::State &state,
   recording_fixture const &fixture,
-  vkexec::dynamic_pass_graph_sender &input,
+  vkexec::dynamic_graph_sender &input,
   recording_metrics &metrics) -> bool
 {
   auto opened = vkexec::detail::submit_scope::open(*fixture.ctx_);
@@ -271,7 +272,7 @@ auto record_iteration(benchmark::State &state,
 
 auto execute_iteration(benchmark::State &state,
   recording_fixture const &fixture,
-  vkexec::dynamic_pass_graph_sender &input,
+  vkexec::dynamic_graph_sender &input,
   recording_metrics &metrics) -> bool
 {
   state.ResumeTiming();
@@ -315,7 +316,7 @@ template<mode mode> auto run_iterations(benchmark::State &state, recording_fixtu
       if (!record_iteration<mode>(state, fixture, input, metrics)) { break; }
     }
     state.PauseTiming();
-    input = vkexec::dynamic_pass_graph_sender{};
+    input = vkexec::dynamic_graph_sender{};
     state.ResumeTiming();
   }
   return metrics;

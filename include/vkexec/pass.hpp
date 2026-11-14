@@ -6,6 +6,9 @@
 
 #include <vkexec/detail/pass_graph_submit.hpp>
 
+#include <algorithm>
+#include <initializer_list>
+
 namespace vkexec {
 
 /**
@@ -49,7 +52,9 @@ template<detail::static_pass_step... Steps> struct pass_graph_sender
   template<class Receiver>
     requires(std::copy_constructible<Steps> && ...)
   [[nodiscard]] auto connect(Receiver receiver) const & noexcept(
-    std::is_nothrow_copy_constructible_v<step_storage_t> && std::is_nothrow_move_constructible_v<Receiver>)
+    std::is_nothrow_copy_constructible_v<step_storage_t> && std::is_nothrow_copy_constructible_v<decltype(step_queues_)>
+    && std::is_nothrow_copy_constructible_v<decltype(step_predecessors_)>
+    && std::is_nothrow_copy_constructible_v<decltype(presentation_)> && std::is_nothrow_move_constructible_v<Receiver>)
     -> op_state<Receiver>
   {
     return op_state<Receiver>{
@@ -80,7 +85,7 @@ template<detail::static_pass_step... Steps> struct pass_graph_sender
   }
 };
 
-struct dynamic_pass_graph_sender
+struct dynamic_graph_sender
 {
   using sender_concept = stdexec::sender_t;
   using completion_signatures = pass_graph_completion_signatures;
@@ -93,40 +98,13 @@ struct dynamic_pass_graph_sender
   std::optional<graph_presentation> presentation_;
   queue_affinity current_queue_;
 
-  dynamic_pass_graph_sender() = default;
-  explicit dynamic_pass_graph_sender(detail::context_handle graph_state) : state_(std::move(graph_state)) {}
-  ~dynamic_pass_graph_sender() = default;
-  dynamic_pass_graph_sender(dynamic_pass_graph_sender &&) noexcept = default;
-  auto operator=(dynamic_pass_graph_sender &&) noexcept -> dynamic_pass_graph_sender & = default;
-  dynamic_pass_graph_sender(dynamic_pass_graph_sender const &) = delete;
-  auto operator=(dynamic_pass_graph_sender const &) -> dynamic_pass_graph_sender & = delete;
-
-  auto reserve(std::size_t count) -> void { steps_.reserve(count); }
-
-  //! Sets the queue affinity of subsequently appended pass steps.
-  auto append_queue(queue_ref queue) -> dynamic_pass_graph_sender &
-  {
-    current_queue_ = queue;
-    return *this;
-  }
-
-  //! Lowers and appends one primitive semantic pass operation to this runtime graph.
-  template<class Tag, class Data>
-    requires requires(Tag tag, Data &&data, scheduler_env const &env) {
-      lower_vkexec_pass_step(tag, std::move(data), env);
-    }
-  auto append(detail::expr_closure<Tag, Data> operation) -> dynamic_pass_graph_sender &;
-
-  //! Adds a node after explicit predecessors. An empty span starts a branch.
-  template<class Tag, class Data>
-    requires requires(Tag tag, Data &&data, scheduler_env const &env) {
-      lower_vkexec_pass_step(tag, std::move(data), env);
-    }
-  [[nodiscard]] auto append_after(std::span<std::size_t const> predecessors, detail::expr_closure<Tag, Data> operation)
-    -> std::size_t;
-
-  auto append(detail::expr_closure<detail::on_queue_t, queue_ref> operation) -> dynamic_pass_graph_sender &
-  { return append_queue(operation.data_); }
+  dynamic_graph_sender() = default;
+  explicit dynamic_graph_sender(detail::context_handle graph_state) : state_(std::move(graph_state)) {}
+  ~dynamic_graph_sender() = default;
+  dynamic_graph_sender(dynamic_graph_sender &&) noexcept = default;
+  auto operator=(dynamic_graph_sender &&) noexcept -> dynamic_graph_sender & = default;
+  dynamic_graph_sender(dynamic_graph_sender const &) = delete;
+  auto operator=(dynamic_graph_sender const &) -> dynamic_graph_sender & = delete;
 
   [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return scheduler_env{ .state_ = state_ }; }
 
@@ -148,6 +126,12 @@ struct dynamic_pass_graph_sender
     };
   }
 };
+
+}// namespace vkexec
+
+#include <vkexec/detail/dynamic_graph_builder.hpp>
+
+namespace vkexec {
 
 /**
  * Builds a direct-dispatch compute pass with push constants `params`.
@@ -354,7 +338,7 @@ namespace detail {
   {
   };
 
-  template<> struct is_pass_graph_sender<dynamic_pass_graph_sender> : std::true_type
+  template<> struct is_pass_graph_sender<dynamic_graph_sender> : std::true_type
   {
   };
 
@@ -382,11 +366,11 @@ template<detail::sender_adaptor_closure... Branches>
   requires(sizeof...(Branches) >= detail::min_branch_count)
 // Branches are forwarded into the tuple below.
 // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
-[[nodiscard]] auto when_all(Branches &&...branches)
-  -> detail::expr_closure<detail::when_all_t, detail::when_all_data<std::decay_t<Branches>...>>
+[[nodiscard]] auto parallel(Branches &&...branches)
+  -> detail::expr_closure<detail::parallel_t, detail::parallel_data<std::decay_t<Branches>...>>
 {
-  return detail::make_expr_closure(detail::when_all_t{},
-    detail::when_all_data<std::decay_t<Branches>...>{
+  return detail::make_expr_closure(detail::parallel_t{},
+    detail::parallel_data<std::decay_t<Branches>...>{
       .branches_ = std::tuple<std::decay_t<Branches>...>{ std::forward<Branches>(branches)... } });
 }
 
@@ -428,8 +412,6 @@ template<detail::static_pass_step Step>
     detail::raw_pass_step_t{}, detail::raw_pass_step_data<Step>{ .step_ = std::move(step) });
 }
 
-[[nodiscard]] inline auto make_dynamic_pass_graph(schedule_sender snd) -> dynamic_pass_graph_sender
-{ return dynamic_pass_graph_sender{ std::move(snd.state_) }; }
 
 template<detail::push_constant_type Params>
 // NOLINTNEXTLINE(performance-unnecessary-value-param)
@@ -494,16 +476,16 @@ template<class Tag, class Data>
   requires requires(Tag tag, Data &&data, scheduler_env const &env) {
     lower_vkexec_pass_step(tag, std::move(data), env);
   }
-auto dynamic_pass_graph_sender::append(detail::expr_closure<Tag, Data> operation) -> dynamic_pass_graph_sender &
+auto dynamic_graph_builder::append(detail::expr_closure<Tag, Data> operation) -> dynamic_graph_builder &
 {
-  assert(step_queues_.empty() || step_queues_.size() == steps_.size());
-  if (step_queues_.empty()) { step_queues_.resize(steps_.size()); }
-  if (!step_predecessors_.empty()) {
-    std::vector<std::size_t> predecessors;
-    if (!steps_.empty()) { predecessors.push_back(steps_.size() - std::size_t{ 1 }); }
-    step_predecessors_.push_back(std::move(predecessors));
-  }
-  steps_.emplace_back(lower_vkexec_pass_step(std::move(operation.tag_), std::move(operation.data_), get_env()));
+  detail::dynamic_pass_step step{ lower_vkexec_pass_step(
+    std::move(operation.tag_), std::move(operation.data_), get_env()) };
+  std::vector<std::size_t> predecessors;
+  if (!step_predecessors_.empty() && !steps_.empty()) { predecessors.push_back(steps_.size() - std::size_t{ 1 }); }
+  // Complete potentially throwing construction before changing node counts.
+  reserve_for_append();
+  if (!step_predecessors_.empty()) { step_predecessors_.push_back(std::move(predecessors)); }
+  steps_.push_back(std::move(step));
   step_queues_.push_back(current_queue_);
   return *this;
 }
@@ -512,19 +494,26 @@ template<class Tag, class Data>
   requires requires(Tag tag, Data &&data, scheduler_env const &env) {
     lower_vkexec_pass_step(tag, std::move(data), env);
   }
-auto dynamic_pass_graph_sender::append_after(std::span<std::size_t const> predecessors,
+auto dynamic_graph_builder::append_after(std::span<std::size_t const> predecessors,
   detail::expr_closure<Tag, Data> operation) -> std::size_t
 {
+  detail::dynamic_pass_step step{ lower_vkexec_pass_step(
+    std::move(operation.tag_), std::move(operation.data_), get_env()) };
+  std::vector<std::size_t> incoming(predecessors.begin(), predecessors.end());
+  std::vector<std::vector<std::size_t>> sequential;
   if (step_predecessors_.empty()) {
-    step_predecessors_.resize(steps_.size());
+    sequential.resize(steps_.size());
     for (auto index = std::size_t{ 1 }; index < steps_.size(); ++index) {
-      step_predecessors_.at(index).push_back(index - std::size_t{ 1 });
+      sequential.at(index).push_back(index - std::size_t{ 1 });
     }
+    sequential.reserve(steps_.size() + 1);
   }
   auto const node = steps_.size();
-  steps_.emplace_back(lower_vkexec_pass_step(std::move(operation.tag_), std::move(operation.data_), get_env()));
+  reserve_for_append();
+  if (step_predecessors_.empty()) { step_predecessors_ = std::move(sequential); }
+  steps_.push_back(std::move(step));
   step_queues_.push_back(current_queue_);
-  step_predecessors_.emplace_back(predecessors.begin(), predecessors.end());
+  step_predecessors_.push_back(std::move(incoming));
   return node;
 }
 

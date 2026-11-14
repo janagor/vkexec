@@ -64,8 +64,9 @@ TEST_CASE("null static pass graph reports invalid argument", "[vkexec][scheduler
 
 TEST_CASE("null dynamic pass graph reports invalid argument", "[vkexec][scheduler][pass]")
 {
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(vkexec::scheduler{ nullptr }));
-  graph.append(vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 }));
+  auto graph_builder = vkexec::dynamic_graph_builder{ vkexec::scheduler{ nullptr } };
+  graph_builder.append(vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 }));
+  auto graph = std::move(graph_builder).build();
   auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(outcome.failed());
   REQUIRE(outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
@@ -165,9 +166,10 @@ TEST_CASE("static pass graph runs after context destruction", "[vkexec][schedule
 TEST_CASE("dynamic pass graph runs after context destruction", "[vkexec][scheduler][pass][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.append(vkexec::make_pass_adaptor(make_empty_pass_step([]() noexcept -> void {})));
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.append(vkexec::make_pass_adaptor(make_empty_pass_step([]() noexcept -> void {})));
   ctx.reset();
+  auto graph = std::move(graph_builder).build();
   auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(outcome));
 }
@@ -452,7 +454,7 @@ TEST_CASE("throwing dynamic after_gpu completes with sender error", "[vkexec][sc
 {
   auto ctx = vkexec::test::require_context();
   std::thread::id after_gpu_thread{};
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()))
+  auto graph = vkexec::dynamic_graph_builder{ ctx->get_scheduler() }.build()
                | vkexec::make_pass_adaptor(make_empty_pass_step([&]() -> void {
                    after_gpu_thread = std::this_thread::get_id();
                    throw std::runtime_error("after_gpu failed");

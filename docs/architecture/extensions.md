@@ -62,4 +62,4 @@ Put extension-specific public APIs, capability negotiation, procedure loading, a
 
 ## When type erasure is appropriate
 
-Use `dynamic_pass_graph_sender` when the graph's structure genuinely depends on runtime construction. A statically composed pipeline should keep `pass_graph_sender<Steps...>` and its concrete step types.
+Use `dynamic_graph_builder` and consume it with `build()` to obtain a `dynamic_graph_sender` when the graph's structure genuinely depends on runtime construction. A statically composed pipeline should keep `pass_graph_sender<Steps...>` and its concrete step types.

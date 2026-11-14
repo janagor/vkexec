@@ -137,9 +137,9 @@ template<bool reference> auto prepare_submission(benchmark::State &state) -> voi
 auto bm_prepare_submission(benchmark::State &state) -> void { prepare_submission<false>(state); }
 auto bm_prepare_submission_reference(benchmark::State &state) -> void { prepare_submission<true>(state); }
 
-[[nodiscard]] auto benchmark_options(bool timeline) -> vkexec::scheduler_options
+[[nodiscard]] auto benchmark_options(bool timeline) -> vkexec::context_options
 {
-  vkexec::scheduler_options options;
+  vkexec::context_options options;
   if (timeline) { vkexec::feat::feature_traits<vkexec::feat::timeline_semaphore>::configure(options.requirements_); }
   return options;
 }

@@ -181,7 +181,7 @@ TEST_CASE("dynamic pass graph start returns before GPU completion", "[vkexec][sc
   std::promise<void> receiver_completed;
   auto receiver_done = receiver_completed.get_future();
 
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()))
+  auto graph = vkexec::dynamic_graph_builder{ ctx->get_scheduler() }.build()
                | vkexec::make_pass_adaptor(make_empty_pass_step([&]() noexcept -> void {
                    signal_promise(after_gpu_entered);
                    allow_completion.wait(false, std::memory_order_acquire);
@@ -238,9 +238,8 @@ TEST_CASE("dynamic pass graph executes multiple runtime steps", "[vkexec][pass][
     },
     [&]() -> void { ++second_after_gpu; });
 
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()))
-               | vkexec::make_pass_adaptor(first) | vkexec::barrier::compute_to_compute()
-               | vkexec::make_pass_adaptor(second);
+  auto graph = vkexec::dynamic_graph_builder{ ctx->get_scheduler() }.build() | vkexec::make_pass_adaptor(first)
+               | vkexec::barrier::compute_to_compute() | vkexec::make_pass_adaptor(second);
 
   auto result = vkexec::test::sync_wait_sender(std::move(graph));
 
@@ -254,23 +253,24 @@ TEST_CASE("dynamic pass graph executes multiple runtime steps", "[vkexec][pass][
 TEST_CASE("DAG fan-out and fan-in completes all submitted branches", "[vkexec][pass][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
   auto const compute = ctx->compute_queue_ref();
   auto const graphics = ctx->graphics_queue_ref();
   auto make_empty_node = []() -> decltype(auto) {
     return vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*unused*/) -> void {});
   };
 
-  graph.append_queue(compute);
-  auto const root = graph.append_after({}, make_empty_node());
+  graph_builder.append_queue(compute);
+  auto const root = graph_builder.append_after({}, make_empty_node());
   std::array const root_dependency{ root };
-  auto const left = graph.append_after(root_dependency, make_empty_node());
-  if (graphics.queue_ != VK_NULL_HANDLE) { graph.append_queue(graphics); }
-  auto const right = graph.append_after(root_dependency, make_empty_node());
+  auto const left = graph_builder.append_after(root_dependency, make_empty_node());
+  if (graphics.queue_ != VK_NULL_HANDLE) { graph_builder.append_queue(graphics); }
+  auto const right = graph_builder.append_after(root_dependency, make_empty_node());
   std::array const join_dependencies{ left, right };
-  graph.append_queue(compute);
-  (void)graph.append_after(join_dependencies, make_empty_node());
+  graph_builder.append_queue(compute);
+  (void)graph_builder.append_after(join_dependencies, make_empty_node());
 
+  auto graph = std::move(graph_builder).build();
   auto const result = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(result));
 }
@@ -284,15 +284,16 @@ TEST_CASE("DAG terminal join waits for independent queue branches", "[vkexec][pa
     SKIP("Distinct graphics and compute queues are unavailable");
   }
 
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.append_queue(compute);
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.append_queue(compute);
   auto const compute_branch =
-    graph.append_after({}, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*unused*/) -> void {}));
-  graph.append_queue(graphics);
+    graph_builder.append_after({}, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*unused*/) -> void {}));
+  graph_builder.append_queue(graphics);
   auto const graphics_branch =
-    graph.append_after({}, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*unused*/) -> void {}));
+    graph_builder.append_after({}, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*unused*/) -> void {}));
   REQUIRE(compute_branch != graphics_branch);
 
+  auto graph = std::move(graph_builder).build();
   auto const result = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(result));
 }
@@ -313,7 +314,7 @@ TEST_CASE("typed DAG executes branches and their join", "[vkexec][pass][gpu]")
     return vkexec::custom_pass(vkexec::uses(), [&count](VkCommandBuffer /*unused*/) -> void { ++count; });
   };
   auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::on_queue(compute) | make_step(root_recorded)
-               | vkexec::when_all(vkexec::on_queue(compute) | make_step(left_recorded),
+               | vkexec::parallel(vkexec::on_queue(compute) | make_step(left_recorded),
                  vkexec::on_queue(right_queue) | make_step(right_recorded))
                | make_step(joined_recorded);
 
@@ -428,7 +429,7 @@ TEST_CASE("typed graph appended after materialization joins branch sinks", "[vke
   };
 
   auto branched = stdexec::transform_sender(
-    stdexec::schedule(sched) | make_step() | vkexec::when_all(make_step(), make_step()), stdexec::env<>{});
+    stdexec::schedule(sched) | make_step() | vkexec::parallel(make_step(), make_step()), stdexec::env<>{});
   STATIC_REQUIRE(vkexec::detail::is_pass_graph_sender_v<decltype(branched)>);
   REQUIRE(branched.step_predecessors_ == std::vector<std::vector<std::size_t>>{ {}, { root }, { root } });
 
@@ -443,29 +444,22 @@ TEST_CASE("dynamic pass graph keeps one sender type", "[vkexec][pass]")
   constexpr std::uint32_t queue_family = 2U;
   constexpr std::uint32_t next_queue_family = 3U;
   vkexec::scheduler const sched{ nullptr };
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(sched));
+  auto graph_builder = vkexec::dynamic_graph_builder{ sched };
   auto const queue = vkexec::queue_ref{ .queue_ = VK_NULL_HANDLE, .family_ = queue_family };
   auto const next_queue = vkexec::queue_ref{ .queue_ = VK_NULL_HANDLE, .family_ = next_queue_family };
 
-  graph.append(vkexec::on_queue(queue));
-  REQUIRE(graph.steps_.empty());
-
-  graph.append(vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 }));
-  STATIC_REQUIRE(std::same_as<decltype(graph), vkexec::dynamic_pass_graph_sender>);
-  REQUIRE(graph.steps_.size() == 1);
-  REQUIRE(graph.step_queues_.at(0).has_value());
-  REQUIRE(graph.step_queues_.at(0)->family_ == queue.family_);
-
-  graph.append(vkexec::barrier::compute_to_compute());
-  REQUIRE(graph.steps_.size() == 2);
-
-  graph.append(vkexec::on_queue(next_queue));
-  graph.append(vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 }));
+  STATIC_REQUIRE_FALSE(stdexec::sender<vkexec::dynamic_graph_builder>);
+  graph_builder.append(vkexec::on_queue(queue));
+  (void)graph_builder.add(vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 }));
+  graph_builder.append(vkexec::barrier::compute_to_compute());
+  graph_builder.append(vkexec::on_queue(next_queue));
+  (void)graph_builder.add(vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 }));
+  auto graph = std::move(graph_builder).build();
+  STATIC_REQUIRE(std::same_as<decltype(graph), vkexec::dynamic_graph_sender>);
   REQUIRE(graph.steps_.size() == 3);
   REQUIRE(graph.step_queues_.size() == graph.steps_.size());
-  REQUIRE(graph.step_queues_.at(1).has_value());
+  REQUIRE(graph.step_queues_.at(0)->family_ == queue.family_);
   REQUIRE(graph.step_queues_.at(1)->family_ == queue.family_);
-  REQUIRE(graph.step_queues_.at(2).has_value());
   REQUIRE(graph.step_queues_.at(2)->family_ == next_queue.family_);
 }
 

@@ -377,7 +377,7 @@ TEST_CASE("partial compute metadata fails static and dynamic planning", "[vkexec
   REQUIRE_FALSE(vkexec::detail::plan_resource_sync(execution, dynamic_steps));
 }
 
-TEST_CASE("when_all opaque branches require declarations and order conflicts", "[vkexec][pass]")
+TEST_CASE("parallel opaque branches require declarations and order conflicts", "[vkexec][pass]")
 {
   char storage{};
   auto *const buffer = fake_buffer(&storage);
@@ -393,7 +393,7 @@ TEST_CASE("when_all opaque branches require declarations and order conflicts", "
       [](vkexec::context &, VkCommandBuffer, vkexec::detail::pass_cleanup &) -> vkexec::status { return {}; }));
   };
   auto expression = vkexec::detail::pass_fragment_root{} | make_root()
-                    | vkexec::when_all(vkexec::compute_pass(writer, vkexec::dispatch{}),
+                    | vkexec::parallel(vkexec::compute_pass(writer, vkexec::dispatch{}),
                       vkexec::compute_pass(reader, vkexec::dispatch{}));
   auto chain = vkexec::detail::collect_pass_chain(std::move(expression), vkexec::scheduler_env{});
   vkexec::queue_ref const queue{ .family_ = default_family };
@@ -405,7 +405,7 @@ TEST_CASE("when_all opaque branches require declarations and order conflicts", "
           != synchronization->dependencies_.end());
 
   auto missing_expression = vkexec::detail::pass_fragment_root{} | make_root()
-                            | vkexec::when_all(vkexec::compute_pass(opaque, vkexec::dispatch{}),
+                            | vkexec::parallel(vkexec::compute_pass(opaque, vkexec::dispatch{}),
                               vkexec::compute_pass(reader, vkexec::dispatch{}));
   auto missing_chain = vkexec::detail::collect_pass_chain(std::move(missing_expression), vkexec::scheduler_env{});
   auto missing_execution =
@@ -614,15 +614,16 @@ TEST_CASE("resource planning keeps disjoint dynamic graph branches independent",
 {
   char storage{};
   auto *const buffer = fake_buffer(&storage);
-  vkexec::dynamic_pass_graph_sender graph{};
+  vkexec::dynamic_graph_builder builder{ vkexec::scheduler{ nullptr } };
   auto const record = [](VkCommandBuffer) -> void {};
-  auto const first = graph.append_after({},
+  auto const first = builder.add_after({},
     vkexec::custom_pass(
       vkexec::uses(vkexec::write(buffer, 0, byte_size, vkexec::buffer_usage::storage_compute)), record));
-  auto const second = graph.append_after({},
+  auto const second = builder.add_after({},
     vkexec::custom_pass(
       vkexec::uses(vkexec::write(buffer, byte_size, byte_size, vkexec::buffer_usage::storage_compute)), record));
   vkexec::queue_ref const queue{ .family_ = default_family };
+  auto graph = std::move(builder).build();
   auto execution = vkexec::detail::plan_dag(graph.step_queues_, graph.step_predecessors_, queue);
   REQUIRE(execution);
   auto synchronization = vkexec::detail::plan_resource_sync(*execution, graph.steps_);

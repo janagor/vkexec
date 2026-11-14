@@ -125,7 +125,7 @@ template<class Sender, class Env>
 // Expand composite semantic operations before collecting primitive pass steps,
 // so a composite cannot become a submission boundary inside a larger chain.
 template<class Tag, class Data, class Child, class Env>
-  requires(std::same_as<Tag, on_queue_t> || std::same_as<Tag, when_all_t>
+  requires(std::same_as<Tag, on_queue_t> || std::same_as<Tag, parallel_t>
             || requires(Tag tag, Data &&data, Env const &env) { lower_vkexec_pass_step(tag, std::move(data), env); })
           && (!requires(Tag tag, Data &&data, Child &&child, Env const &env) {
                lower_vkexec_expression(tag, std::move(data), std::move(child), env);
@@ -176,7 +176,7 @@ template<std::size_t index = 0, class Chain, class Branches, class Env>
   collect_pass_branches(Chain chain, Branches &branches, std::vector<std::size_t> const &incoming, Env const &env);
 
 template<class Tag, class Data, class Child, class Env>
-  requires(std::same_as<Tag, on_queue_t> || std::same_as<Tag, when_all_t>
+  requires(std::same_as<Tag, on_queue_t> || std::same_as<Tag, parallel_t>
            || requires(Tag tag, Data &&data, Env const &env) { lower_vkexec_pass_step(tag, std::move(data), env); })
 // NOLINTNEXTLINE(performance-unnecessary-value-param) -- child and data may be move-only
 [[nodiscard]] auto collect_pass_chain(sender_expr<Tag, Data, Child> expr, Env const &env)
@@ -185,7 +185,7 @@ template<class Tag, class Data, class Child, class Env>
   if constexpr (std::same_as<Tag, on_queue_t>) {
     chain.current_queue_ = expr.data_;
     return chain;
-  } else if constexpr (std::same_as<Tag, when_all_t>) {
+  } else if constexpr (std::same_as<Tag, parallel_t>) {
     if (!chain.dag_mode_) {
       for (std::size_t index{}; index < std::tuple_size_v<decltype(chain.steps_)>; ++index) {
         std::vector<std::size_t> incoming;
@@ -207,7 +207,7 @@ template<class Pred, static_pass_step... Existing, static_pass_step... Added>
 [[nodiscard]] auto merge_pass_branch(pass_chain<Pred, Existing...> chain,
   pass_chain<pass_fragment_root, Added...> branch) -> pass_chain<Pred, Existing..., Added...>
 {
-  static_assert(sizeof...(Added) != 0, "when_all branches must contain at least one pass");
+  static_assert(sizeof...(Added) != 0, "parallel branches must contain at least one pass");
   chain.step_queues_.insert(chain.step_queues_.end(), branch.step_queues_.begin(), branch.step_queues_.end());
   chain.step_predecessors_.insert(chain.step_predecessors_.end(),
     std::make_move_iterator(branch.step_predecessors_.begin()),
@@ -319,8 +319,7 @@ template<static_pass_step... Old, static_pass_step... Steps>
 
 template<static_pass_step... Steps>
 // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
-[[nodiscard]] auto materialize_pass_chain(pass_chain<dynamic_pass_graph_sender, Steps...> &&chain)
-  -> dynamic_pass_graph_sender
+[[nodiscard]] auto materialize_pass_chain(pass_chain<dynamic_graph_sender, Steps...> &&chain) -> dynamic_graph_sender
 {
   assert(chain.pred_.step_queues_.empty() || chain.pred_.step_queues_.size() == chain.pred_.steps_.size());
   if (chain.pred_.step_queues_.empty()) { chain.pred_.step_queues_.resize(chain.pred_.steps_.size()); }

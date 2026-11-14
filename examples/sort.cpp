@@ -98,15 +98,16 @@ static auto run() -> int
     return vkexec::compute_pass(bound, params, static_cast<std::uint32_t>(element_count / 2));
   };
 
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.reserve((2 * element_count) - 1);
-  graph.append(make_phase(0));
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.reserve((2 * element_count) - 1);
+  graph_builder.append(make_phase(0));
 
   for (std::size_t phase = 1; phase < element_count; ++phase) {
-    graph.append(vkexec::barrier::compute_to_compute());
-    graph.append(make_phase(phase));
+    graph_builder.append(vkexec::barrier::compute_to_compute());
+    graph_builder.append(make_phase(phase));
   }
 
+  auto graph = std::move(graph_builder).build();
   vkexec::examples::sync_wait_graph(std::move(graph));
 
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)

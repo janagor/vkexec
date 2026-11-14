@@ -189,18 +189,19 @@ TEST_CASE("partial graph fence creation retains ownership of internal fences", "
 
 TEST_CASE("dynamic pass graph records branch predecessors", "[vkexec][pass]")
 {
-  vkexec::dynamic_pass_graph_sender graph{};
+  vkexec::dynamic_graph_builder builder{ vkexec::scheduler{ nullptr } };
   auto make_step = []() -> decltype(auto) {
     return vkexec::make_pass_adaptor(vkexec::detail::make_callback_pass_step(
       [](vkexec::context &, VkCommandBuffer, vkexec::detail::pass_cleanup &) -> vkexec::status { return {}; }));
   };
-  auto const root = graph.append_after({}, make_step());
+  auto const root = builder.add_after({}, make_step());
   std::array const root_dependency{ root };
-  auto const left = graph.append_after(root_dependency, make_step());
-  auto const right = graph.append_after(root_dependency, make_step());
+  auto const left = builder.add_after(root_dependency, make_step());
+  auto const right = builder.add_after(root_dependency, make_step());
   std::array const join_dependencies{ left, right };
-  auto const joined = graph.append_after(join_dependencies, make_step());
+  auto const joined = builder.add_after(join_dependencies, make_step());
 
+  auto graph = std::move(builder).build();
   REQUIRE(joined == dag_step_count - std::size_t{ 1 });
   REQUIRE(graph.step_predecessors_.at(left) == std::vector<std::size_t>{ root });
   REQUIRE(graph.step_predecessors_.at(right) == std::vector<std::size_t>{ root });
@@ -222,7 +223,7 @@ TEST_CASE("typed branches join at the next pass", "[vkexec][pass]")
       [](vkexec::context &, VkCommandBuffer, vkexec::detail::pass_cleanup &) -> vkexec::status { return {}; }));
   };
   auto expression = vkexec::detail::pass_fragment_root{} | make_step()
-                    | vkexec::when_all(make_step() | make_step(), make_step()) | make_step();
+                    | vkexec::parallel(make_step() | make_step(), make_step()) | make_step();
   auto chain = vkexec::detail::collect_pass_chain(std::move(expression), vkexec::scheduler_env{});
   REQUIRE(chain.step_predecessors_
           == std::vector<std::vector<std::size_t>>{ {}, { root }, { left_first }, { root }, { left_last, right } });
@@ -251,8 +252,8 @@ TEST_CASE("nested typed branches keep queue affinity scoped", "[vkexec][pass]")
   };
   auto expression =
     vkexec::detail::pass_fragment_root{} | vkexec::on_queue(graphics) | make_step()
-    | vkexec::when_all(
-      vkexec::on_queue(compute) | make_step() | vkexec::when_all(make_step(), make_step()) | make_step(), make_step())
+    | vkexec::parallel(
+      vkexec::on_queue(compute) | make_step() | vkexec::parallel(make_step(), make_step()) | make_step(), make_step())
     | make_step();
   auto chain = vkexec::detail::collect_pass_chain(std::move(expression), vkexec::scheduler_env{});
   REQUIRE(chain.step_predecessors_
@@ -278,7 +279,7 @@ TEST_CASE("typed branch lowering materializes a static graph with terminal sinks
     return vkexec::make_pass_adaptor(vkexec::detail::make_callback_pass_step(
       [](vkexec::context &, VkCommandBuffer, vkexec::detail::pass_cleanup &) -> vkexec::status { return {}; }));
   };
-  auto expression = vkexec::schedule_sender{} | make_step() | vkexec::when_all(make_step(), make_step());
+  auto expression = vkexec::schedule_sender{} | make_step() | vkexec::parallel(make_step(), make_step());
   auto chain = vkexec::detail::collect_pass_chain(std::move(expression), vkexec::scheduler_env{});
   auto graph = vkexec::detail::materialize_pass_chain(std::move(chain));
   STATIC_REQUIRE(vkexec::detail::is_pass_graph_sender_v<decltype(graph)>);

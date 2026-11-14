@@ -2,7 +2,7 @@
 
 A pass graph is a collection of GPU pass steps with explicit dependencies. Static composition keeps the concrete step types in `pass_graph_sender<Steps...>`; this lets several adjacent operations lower into one graph without an accidental submission boundary. A dynamic pass graph is available when the graph structure is genuinely chosen at runtime.
 
-Compute and graphics bindings must have complete resource metadata before graph planning. A binding built from a complete `resource_table` supplies it automatically. For a raw `VkDescriptorSet` or descriptor heap, call `with_resources(images, buffers)` on the binding with `image_use` and `buffer_use` values built with `read()`, `write()`, or `read_write()`. An empty pair is valid only when the shader genuinely accesses no tracked resources. Missing or partial metadata fails planning before command recording and submission, including in dynamic graphs and `when_all()` branches. Indirect dispatch buffers are tracked separately from descriptors.
+Compute and graphics bindings must have complete resource metadata before graph planning. A binding built from a complete `resource_table` supplies it automatically. For a raw `VkDescriptorSet` or descriptor heap, call `with_resources(images, buffers)` on the binding with `image_use` and `buffer_use` values built with `read()`, `write()`, or `read_write()`. An empty pair is valid only when the shader genuinely accesses no tracked resources. Missing or partial metadata fails planning before command recording and submission, including in dynamic graphs and `parallel()` branches. Indirect dispatch buffers are tracked separately from descriptors.
 
 The caller is responsible for declaring every shader-accessed resource, including every potentially accessed entry of a bindless range and resources reached through device addresses or GPU-generated indices. The heap's backing buffer is separate from the resources its descriptors reference. Keep descriptor contents and referenced resources valid while GPU work is in flight. vkexec cannot verify declaration completeness without shader reflection or descriptor-content tracking.
 
@@ -16,24 +16,32 @@ The compiled [multi-pass program](../examples/multi-pass.md) shows this sequence
 
 ## Typed branches
 
-`vkexec::when_all()` composes a GPU graph and is distinct from `stdexec::when_all`, which combines sender completions and values. It accepts two or more pass adaptor closures, and each branch must contain at least one pass. Each branch starts after the same incoming frontier. Its final pass becomes a frontier node; the next ordinary pass depends on every branch's frontier. The adaptor adds no GPU join submission. Nested branches work the same way, and `on_queue()` inside a branch applies only to that branch. A pass after `when_all()` keeps the queue selected before the branches.
+`vkexec::parallel()` composes a GPU graph and is distinct from `stdexec::when_all`, which combines sender completions and values. It accepts two or more pass adaptor closures, and each branch must contain at least one pass. Each branch starts after the same incoming frontier. Its final pass becomes a frontier node; the next ordinary pass depends on every branch's frontier. The adaptor adds no GPU join submission. Nested branches work the same way, and `on_queue()` inside a branch applies only to that branch. A pass after `parallel()` keeps the queue selected before the branches.
 
 ```cpp
 auto graph = stdexec::schedule(ctx.get_scheduler())
              | root_pass()
-             | vkexec::when_all(
+             | vkexec::parallel(
                  vkexec::on_queue(compute) | compute_pass_a() | compute_pass_b(),
                  vkexec::on_queue(graphics) | graphics_pass())
              | composite_pass();
 ```
 
-Here `composite_pass()` depends on both `compute_pass_b()` and `graphics_pass()`. If the graph ends at `when_all()`, the existing terminal join waits for both branches. Presentation remains an outer graph boundary; place `present()` after the branches and any final graphics pass.
+Here `composite_pass()` depends on both `compute_pass_b()` and `graphics_pass()`. If the graph ends at `parallel()`, the existing terminal join waits for both branches. Presentation remains an outer graph boundary; place `present()` after the branches and any final graphics pass.
 
 ## Runtime branches
 
-Use `dynamic_pass_graph_sender::append_after()` when passes form a DAG. Nodes are added in topological order. The method returns a node index; pass the indices of required predecessors to later nodes. An empty predecessor list starts an independent branch. A node with multiple predecessors joins branches. `append()` and pipe composition retain their usual sequential dependency when used after DAG nodes.
+Use `dynamic_graph_builder::add_after()` when passes form a DAG. Nodes are added in topological order. The method returns a node index; pass the indices of required predecessors to later nodes. An empty predecessor list starts an independent branch. A node with multiple predecessors joins branches. The builder’s `append()` and sender pipe composition retain their usual sequential dependency when used after DAG nodes.
 
-Set queue affinity with `append_queue()` before adding each node. Resource declarations on passes let the planner add missing dependencies for conflicting uses, including queue ownership transfers. The executor submits batches without a host wait. When several branches remain terminal, an internal join submission waits for all of them before the sender completes. With presentation, the final graphics batch serves as that join.
+```cpp
+vkexec::dynamic_graph_builder builder{scheduler};
+auto first = builder.add(vkexec::compute_pass(bind_a, vkexec::dispatch{}));
+auto second = builder.add_after({first}, vkexec::compute_pass(bind_b, vkexec::dispatch{}));
+auto graph = std::move(builder).build();
+stdexec::sync_wait(std::move(graph));
+```
+
+Set queue affinity with `builder.append_queue()` before adding each node. Resource declarations on passes let the planner add missing dependencies for conflicting uses, including queue ownership transfers. The executor submits batches without a host wait. When several branches remain terminal, an internal join submission waits for all of them before the sender completes. With presentation, the final graphics batch serves as that join.
 
 Compatible read-only uses can run on different queues in the same family when they preserve the resource layout. A later write waits for every reader in the frontier. Layout transitions and queue-family ownership changes establish a new ordered access; ownership transfers use one reader as the release handoff.
 

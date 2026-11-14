@@ -271,6 +271,11 @@ static_assert(std::same_as<vkexec::detail::submit_and_wait_sender::completion_si
   stdexec::
     completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(vkexec::error), stdexec::set_stopped_t()>>);
 
+// Copying graph metadata can allocate even when the step tuple is empty.
+static_assert(
+  !noexcept(std::declval<vkexec::pass_graph_sender<> const &>().connect(std::declval<completion_probe_receiver>())));
+static_assert(!stdexec::sender<vkexec::dynamic_graph_builder>);
+
 static_assert(advertises_completion_scheduler<vkexec::pass_graph_sender<>, stdexec::set_value_t>);
 static_assert(!advertises_completion_scheduler<vkexec::pass_graph_sender<>, stdexec::set_error_t>);
 
@@ -280,9 +285,9 @@ static_assert(!advertises_completion_scheduler<vkexec::detail::submit_fence_send
 
 static_assert(vkexec::vkexec_predecessor<vkexec::schedule_sender>);
 static_assert(vkexec::vkexec_predecessor<vkexec::pass_graph_sender<>>);
-static_assert(std::move_constructible<vkexec::dynamic_pass_graph_sender>);
-static_assert(!std::copy_constructible<vkexec::dynamic_pass_graph_sender>);
-static_assert(vkexec::detail::is_pass_graph_sender_v<vkexec::dynamic_pass_graph_sender>);
-static_assert(vkexec::vkexec_predecessor<vkexec::dynamic_pass_graph_sender>);
+static_assert(std::move_constructible<vkexec::dynamic_graph_sender>);
+static_assert(!std::copy_constructible<vkexec::dynamic_graph_sender>);
+static_assert(vkexec::detail::is_pass_graph_sender_v<vkexec::dynamic_graph_sender>);
+static_assert(vkexec::vkexec_predecessor<vkexec::dynamic_graph_sender>);
 
 #endif// VKEXEC_TEST_SCHEDULER_TEST_SUPPORT_HPP

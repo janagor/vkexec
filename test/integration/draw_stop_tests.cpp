@@ -381,7 +381,7 @@ TEST_CASE("typed branches join before the final presentation pass", "[vkexec][dr
   auto const compute = fixture.win_.ctx().compute_queue_ref();
   auto graph =
     stdexec::schedule(fixture.win_.ctx().get_scheduler()) | vkexec::on_queue(graphics) | make_empty_pass()
-    | vkexec::when_all(vkexec::on_queue(compute) | make_empty_pass(), vkexec::on_queue(graphics) | make_empty_pass())
+    | vkexec::parallel(vkexec::on_queue(compute) | make_empty_pass(), vkexec::on_queue(graphics) | make_empty_pass())
     | vkexec::on_queue(graphics)
     | vkexec::custom_pass(vkexec::uses(color_use),
       [&](VkCommandBuffer cmd) -> void {

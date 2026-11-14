@@ -97,8 +97,7 @@ struct fixture
   auto initialize() -> vkexec::status
   {
     for (std::size_t index{}; index < buffer_count; ++index) {
-      auto buffer = vkexec::bench::compute_buffer::make(
-        ctx_, bytes());
+      auto buffer = vkexec::bench::compute_buffer::make(ctx_, bytes());
       if (!buffer) { return vkexec::fail(buffer); }
       buffers_[index] = std::move(*buffer);
       if (vkMapMemory(ctx_.device(), buffers_[index]->memory_, 0, bytes(), 0, &mapped_[index]) != VK_SUCCESS) {
@@ -113,9 +112,11 @@ struct fixture
     pipeline_ = std::move(*pipeline);
     for (std::uint32_t index{}; index < buffer_count; ++index) {
       std::array const bindings{
-        vkexec::storage_binding{ .buffer_ = buffers_[index]->buffer_, .byte_size_ = bytes(), .binding_ = input_binding },
-        vkexec::storage_binding{ .buffer_ = buffers_[(index + 1) % buffer_count]->buffer_,
-          .byte_size_ = bytes(), .binding_ = output_binding } };
+        vkexec::storage_binding{
+          .buffer_ = buffers_[index]->buffer_, .byte_size_ = bytes(), .binding_ = input_binding },
+        vkexec::storage_binding{
+          .buffer_ = buffers_[(index + 1) % buffer_count]->buffer_, .byte_size_ = bytes(), .binding_ = output_binding }
+      };
       auto bound = vkexec::bind_storage(ctx_, pipeline_, bindings);
       if (!bound) { return vkexec::fail(bound); }
       sets_[index] = bound->set_;
@@ -179,8 +180,14 @@ struct fixture
   auto dispatch(VkCommandBuffer cmd, std::uint32_t index) const -> void
   {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_.pipeline_);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_.pipeline_layout_,
-      0, unit_extent, &sets_[index % buffer_count], 0, nullptr);
+    vkCmdBindDescriptorSets(cmd,
+      VK_PIPELINE_BIND_POINT_COMPUTE,
+      pipeline_.pipeline_layout_,
+      0,
+      unit_extent,
+      &sets_[index % buffer_count],
+      0,
+      nullptr);
     vkCmdDispatch(cmd, elements_ / workgroup_size, unit_extent, unit_extent);
   }
   auto boundary(VkCommandBuffer cmd, bool begin) const -> void
@@ -194,8 +201,16 @@ struct fixture
       barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
       barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
       barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-      vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-        0, unit_extent, &barrier, 0, nullptr, 0, nullptr);
+      vkCmdPipelineBarrier(cmd,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_HOST_BIT,
+        0,
+        unit_extent,
+        &barrier,
+        0,
+        nullptr,
+        0,
+        nullptr);
       if (queries_ != VK_NULL_HANDLE) {
         vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queries_, end_query);
       }
@@ -205,8 +220,17 @@ struct fixture
   {
     if (queries_ == VK_NULL_HANDLE) { return {}; }
     std::array<std::uint64_t, query_count> ticks{};
-    if (vkGetQueryPoolResults(ctx_.device(), queries_, start_query, query_count, sizeof(ticks), ticks.data(),
-          sizeof(ticks.front()), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) { return -1.0; }
+    if (vkGetQueryPoolResults(ctx_.device(),
+          queries_,
+          start_query,
+          query_count,
+          sizeof(ticks),
+          ticks.data(),
+          sizeof(ticks.front()),
+          VK_QUERY_RESULT_64_BIT)
+        != VK_SUCCESS) {
+      return -1.0;
+    }
     constexpr auto full_width = std::numeric_limits<std::uint64_t>::digits;
     auto const mask = timestamp_bits_ == full_width ? ~std::uint64_t{} : (std::uint64_t{ 1 } << timestamp_bits_) - 1;
     return static_cast<double>((ticks.back() - ticks.front()) & mask) * static_cast<double>(timestamp_period_);
@@ -237,18 +261,24 @@ struct boundary_step
   }
 };
 
-auto make_graph(fixture const &fixture, bool owned = false) -> vkexec::dynamic_pass_graph_sender
+auto make_graph(fixture const &fixture, bool owned = false) -> vkexec::dynamic_graph_sender
 {
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(fixture.ctx_.get_scheduler()));
-  if (owned) { graph.append(vkexec::make_pass_adaptor(boundary_step{ {}, &fixture, true })); }
+  auto graph_builder = vkexec::dynamic_graph_builder{ fixture.ctx_.get_scheduler() };
+  if (owned) { graph_builder.append(vkexec::make_pass_adaptor(boundary_step{ {}, &fixture, true })); }
   for (std::uint32_t index{}; index < fixture.passes_; ++index) {
-    graph.append(vkexec::make_pass_adaptor(compute_step{
+    graph_builder.append(vkexec::make_pass_adaptor(compute_step{
       .resources_ = vkexec::uses(
-        vkexec::read(fixture.buffers_[index % buffer_count]->buffer_, 0, fixture.bytes(), vkexec::buffer_usage::storage_compute),
-        vkexec::write(fixture.buffers_[(index + 1) % buffer_count]->buffer_, 0, fixture.bytes(), vkexec::buffer_usage::storage_compute)),
-      .fixture_ = &fixture, .index_ = index }));
+        vkexec::read(
+          fixture.buffers_[index % buffer_count]->buffer_, 0, fixture.bytes(), vkexec::buffer_usage::storage_compute),
+        vkexec::write(fixture.buffers_[(index + 1) % buffer_count]->buffer_,
+          0,
+          fixture.bytes(),
+          vkexec::buffer_usage::storage_compute)),
+      .fixture_ = &fixture,
+      .index_ = index }));
   }
-  if (owned) { graph.append(vkexec::make_pass_adaptor(boundary_step{ {}, &fixture, false })); }
+  if (owned) { graph_builder.append(vkexec::make_pass_adaptor(boundary_step{ {}, &fixture, false })); }
+  auto graph = std::move(graph_builder).build();
   return graph;
 }
 
@@ -321,8 +351,16 @@ template<mode mode> auto raw_record(fixture const &fixture, matched_steps const 
           dependency.pBufferMemoryBarriers = &barrier.sync2_;
           fixture.ctx_.procs().cmd_pipeline_barrier2_(fixture.cmd_, &dependency);
         } else {
-          vkCmdPipelineBarrier(fixture.cmd_, barrier.src_stage_, barrier.dst_stage_,
-            0, 0, nullptr, unit_extent, &barrier.legacy_, 0, nullptr);
+          vkCmdPipelineBarrier(fixture.cmd_,
+            barrier.src_stage_,
+            barrier.dst_stage_,
+            0,
+            0,
+            nullptr,
+            unit_extent,
+            &barrier.legacy_,
+            0,
+            nullptr);
         }
       }
     } else if (index != 0) {
@@ -332,8 +370,16 @@ template<mode mode> auto raw_record(fixture const &fixture, matched_steps const 
       barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
       barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
       barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-      vkCmdPipelineBarrier(fixture.cmd_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, unit_extent, &barrier, 0, nullptr, 0, nullptr);
+      vkCmdPipelineBarrier(fixture.cmd_,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        0,
+        unit_extent,
+        &barrier,
+        0,
+        nullptr,
+        0,
+        nullptr);
     }
     fixture.dispatch(fixture.cmd_, index);
   }
@@ -350,33 +396,49 @@ auto submit(fixture const &fixture) -> bool
     if (vkQueueSubmit(fixture.ctx_.compute_queue(), unit_extent, &info, fixture.fence_) != VK_SUCCESS) { return false; }
   }
   // Failure after acceptance cannot safely release resources still in use.
-  if (vkWaitForFences(fixture.ctx_.device(), unit_extent, &fixture.fence_, VK_TRUE,
-        std::numeric_limits<std::uint64_t>::max()) != VK_SUCCESS) { std::terminate(); }
+  if (vkWaitForFences(
+        fixture.ctx_.device(), unit_extent, &fixture.fence_, VK_TRUE, std::numeric_limits<std::uint64_t>::max())
+      != VK_SUCCESS) {
+    std::terminate();
+  }
   return true;
 }
 
 template<mode mode, bool recording_only = false> auto comparison(benchmark::State &state) -> void
 {
   auto made = vkexec::try_sync_wait_value(vkexec::factory::make_context({ .validation_layers_ = false }));
-  if (!made) { state.SkipWithError(made.error().message()); return; }
+  if (!made) {
+    state.SkipWithError(made.error().message());
+    return;
+  }
   auto ctx = std::move(*made);
   fixture fixture{ *ctx, static_cast<std::uint32_t>(state.range(0)), static_cast<std::uint32_t>(state.range(1)) };
   auto initialized = fixture.initialize();
-  if (!initialized) { state.SkipWithError(initialized.error().message()); return; }
+  if (!initialized) {
+    state.SkipWithError(initialized.error().message());
+    return;
+  }
   VkPhysicalDeviceProperties properties{};
   vkGetPhysicalDeviceProperties(ctx->physical_device(), &properties);
   state.SetLabel(static_cast<char const *>(properties.deviceName));
   auto setup_graph = make_graph(fixture, mode == mode::owned);
   auto plan = vkexec::detail::prepare_graph(
     *ctx, setup_graph.steps_, setup_graph.step_queues_, setup_graph.step_predecessors_, ctx->compute_queue_ref());
-  if (!plan) { state.SkipWithError(plan.error().message()); return; }
+  if (!plan) {
+    state.SkipWithError(plan.error().message());
+    return;
+  }
   // Owned marker passes enclose every generated synchronization command only
   // when all steps stay in one queue batch. Refuse a different execution shape.
   if (plan->execution_.batches_.size() != unit_extent) {
-    state.SkipWithError("compute comparison requires one execution batch"); return;
+    state.SkipWithError("compute comparison requires one execution batch");
+    return;
   }
   auto matched = prepare_matched(*plan);
-  if (!matched) { state.SkipWithError(matched.error().message()); return; }
+  if (!matched) {
+    state.SkipWithError(matched.error().message());
+    return;
+  }
   std::size_t planned_barriers{};
   for (auto const &point : *matched) { planned_barriers += point.size(); }
   auto const planned_batches = plan->execution_.batches_.size();
@@ -394,8 +456,10 @@ template<mode mode, bool recording_only = false> auto comparison(benchmark::Stat
     if constexpr (!recording_only) { state.ResumeTiming(); }
     recording_allocations::begin();
     auto start = clock_type::now();
-    vkexec::dynamic_pass_graph_sender graph;
-    if constexpr (mode == mode::record_into || mode == mode::owned) { graph = make_graph(fixture, mode == mode::owned); }
+    vkexec::dynamic_graph_sender graph;
+    if constexpr (mode == mode::record_into || mode == mode::owned) {
+      graph = make_graph(fixture, mode == mode::owned);
+    }
     construction_ns += nanoseconds(start);
     construction_allocations += recording_allocations::end();
     bool success{};
@@ -411,15 +475,18 @@ template<mode mode, bool recording_only = false> auto comparison(benchmark::Stat
       recording_allocations::begin();
       start = clock_type::now();
       if (vkResetCommandBuffer(fixture.cmd_, 0) != VK_SUCCESS
-          || vkResetFences(ctx->device(), unit_extent, &fixture.fence_) != VK_SUCCESS) { std::terminate(); }
+          || vkResetFences(ctx->device(), unit_extent, &fixture.fence_) != VK_SUCCESS) {
+        std::terminate();
+      }
       VkCommandBufferBeginInfo begin{};
       begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
       begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
       if (vkBeginCommandBuffer(fixture.cmd_, &begin) != VK_SUCCESS) { std::terminate(); }
       vkexec::result<vkexec::recorded_graph> recorded = vkexec::fail(vkexec::errc::empty_result);
       fixture.boundary(fixture.cmd_, true);
-      if constexpr (mode == mode::raw_matched || mode == mode::raw_optimized) { raw_record<mode>(fixture, *matched); }
-      else {
+      if constexpr (mode == mode::raw_matched || mode == mode::raw_optimized) {
+        raw_record<mode>(fixture, *matched);
+      } else {
         recorded = vkexec::record_into(*ctx, fixture.cmd_, std::move(graph), { ctx->compute_queue_ref() });
         if (!recorded) {
           (void)vkResetCommandBuffer(fixture.cmd_, 0);
@@ -451,7 +518,10 @@ template<mode mode, bool recording_only = false> auto comparison(benchmark::Stat
     bool const valid = success && duration >= 0.0 && fixture.validate();
     gpu_ns += duration;
     state.ResumeTiming();
-    if (!valid) { state.SkipWithError("execution, timestamp retrieval, or output validation failed"); break; }
+    if (!valid) {
+      state.SkipWithError("execution, timestamp retrieval, or output validation failed");
+      break;
+    }
   }
   auto const iterations = static_cast<double>(state.iterations());
   if (iterations == 0.0) { return; }
@@ -483,11 +553,17 @@ template<mode mode, bool recording_only = false> auto comparison(benchmark::Stat
 auto planning(benchmark::State &state) -> void
 {
   auto made = vkexec::try_sync_wait_value(vkexec::factory::make_context({ .validation_layers_ = false }));
-  if (!made) { state.SkipWithError(made.error().message()); return; }
+  if (!made) {
+    state.SkipWithError(made.error().message());
+    return;
+  }
   auto ctx = std::move(*made);
   fixture fixture{ *ctx, static_cast<std::uint32_t>(state.range(0)), static_cast<std::uint32_t>(state.range(1)) };
   auto initialized = fixture.initialize();
-  if (!initialized) { state.SkipWithError(initialized.error().message()); return; }
+  if (!initialized) {
+    state.SkipWithError(initialized.error().message());
+    return;
+  }
   std::size_t allocations{};
   for (auto const iteration : state) {
     (void)iteration;
@@ -502,29 +578,57 @@ auto planning(benchmark::State &state) -> void
     state.PauseTiming();
     bool const valid = plan.has_value();
     plan = vkexec::fail(vkexec::errc::empty_result);
-    graph = vkexec::dynamic_pass_graph_sender{};
+    graph = vkexec::dynamic_graph_sender{};
     state.ResumeTiming();
-    if (!valid) { state.SkipWithError("compute graph planning failed"); break; }
+    if (!valid) {
+      state.SkipWithError("compute graph planning failed");
+      break;
+    }
   }
   if (state.iterations() != 0) {
-    state.counters["planning_cpp_allocations"] = static_cast<double>(allocations) / static_cast<double>(state.iterations());
+    state.counters["planning_cpp_allocations"] =
+      static_cast<double>(allocations) / static_cast<double>(state.iterations());
   }
 }
 
-BENCHMARK(planning)->Name("ComputePlanning/Vkexec")->UseRealTime()
-  ->ArgsProduct({ { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
-BENCHMARK_TEMPLATE(comparison, mode::raw_matched)->Name("Compute/RawVulkanMatched")->UseRealTime()
-  ->ArgsProduct({ { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
-BENCHMARK_TEMPLATE(comparison, mode::raw_optimized)->Name("Compute/RawVulkanOptimized")->UseRealTime()
-  ->ArgsProduct({ { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
-BENCHMARK_TEMPLATE(comparison, mode::record_into)->Name("Compute/VkexecRecordInto")->UseRealTime()
-  ->ArgsProduct({ { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
-BENCHMARK_TEMPLATE(comparison, mode::owned)->Name("Compute/VkexecOwned")->UseRealTime()
-  ->ArgsProduct({ { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
-BENCHMARK_TEMPLATE(comparison, mode::raw_matched, true)->Name("ComputeRecording/RawVulkanMatched")->UseRealTime()
-  ->ArgsProduct({ { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
-BENCHMARK_TEMPLATE(comparison, mode::raw_optimized, true)->Name("ComputeRecording/RawVulkanOptimized")->UseRealTime()
-  ->ArgsProduct({ { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
-BENCHMARK_TEMPLATE(comparison, mode::record_into, true)->Name("ComputeRecording/VkexecRecordInto")->UseRealTime()
-  ->ArgsProduct({ { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
+BENCHMARK(planning)
+  ->Name("ComputePlanning/Vkexec")
+  ->UseRealTime()
+  ->ArgsProduct(
+    { { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
+BENCHMARK_TEMPLATE(comparison, mode::raw_matched)
+  ->Name("Compute/RawVulkanMatched")
+  ->UseRealTime()
+  ->ArgsProduct(
+    { { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
+BENCHMARK_TEMPLATE(comparison, mode::raw_optimized)
+  ->Name("Compute/RawVulkanOptimized")
+  ->UseRealTime()
+  ->ArgsProduct(
+    { { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
+BENCHMARK_TEMPLATE(comparison, mode::record_into)
+  ->Name("Compute/VkexecRecordInto")
+  ->UseRealTime()
+  ->ArgsProduct(
+    { { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
+BENCHMARK_TEMPLATE(comparison, mode::owned)
+  ->Name("Compute/VkexecOwned")
+  ->UseRealTime()
+  ->ArgsProduct(
+    { { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
+BENCHMARK_TEMPLATE(comparison, mode::raw_matched, true)
+  ->Name("ComputeRecording/RawVulkanMatched")
+  ->UseRealTime()
+  ->ArgsProduct(
+    { { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
+BENCHMARK_TEMPLATE(comparison, mode::raw_optimized, true)
+  ->Name("ComputeRecording/RawVulkanOptimized")
+  ->UseRealTime()
+  ->ArgsProduct(
+    { { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
+BENCHMARK_TEMPLATE(comparison, mode::record_into, true)
+  ->Name("ComputeRecording/VkexecRecordInto")
+  ->UseRealTime()
+  ->ArgsProduct(
+    { { small_elements, medium_elements, large_elements }, { single_pass, few_passes, many_passes, dense_passes } });
 }// namespace

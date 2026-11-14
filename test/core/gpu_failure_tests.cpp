@@ -415,12 +415,13 @@ TEST_CASE("external graph recording performs no submissions or waits", "[vkexec]
 TEST_CASE("single queue owned DAG submits one scope per prepared batch", "[vkexec][gpu][record_into]")
 {
   auto ctx = vkexec::test::require_context();
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
   std::vector<std::size_t> incoming;
   for (std::size_t index{}; index < 3; ++index) {
-    auto node = graph.append_after(incoming, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer) {}));
+    auto node = graph_builder.append_after(incoming, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer) {}));
     incoming = { node };
   }
+  auto graph = std::move(graph_builder).build();
   auto prepared = vkexec::detail::prepare_graph(
     *ctx, graph.steps_, graph.step_queues_, graph.step_predecessors_, ctx->compute_queue_ref());
   REQUIRE(prepared);

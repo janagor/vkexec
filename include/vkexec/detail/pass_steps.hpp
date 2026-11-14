@@ -13,13 +13,13 @@ struct on_queue_t
 {
 };
 
-struct when_all_t
+struct parallel_t
 {
 };
 
 inline constexpr std::size_t min_branch_count = 2;
 
-template<class... Branches> struct when_all_data
+template<class... Branches> struct parallel_data
 {
   std::tuple<Branches...> branches_;
 };

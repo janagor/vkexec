@@ -185,12 +185,13 @@ TEST_CASE("dynamic pass graph reports a recording failure once and skips later s
   int first = 0;
   int failing = 0;
   int skipped = 0;
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.append(vkexec::make_pass_adaptor(failing_record_step{ .recorded_ = &first }));
-  graph.append(vkexec::make_pass_adaptor(failing_record_step{ .recorded_ = &failing, .fail_ = true }));
-  graph.append(vkexec::make_pass_adaptor(failing_record_step{ .recorded_ = &skipped }));
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.append(vkexec::make_pass_adaptor(failing_record_step{ .recorded_ = &first }));
+  graph_builder.append(vkexec::make_pass_adaptor(failing_record_step{ .recorded_ = &failing, .fail_ = true }));
+  graph_builder.append(vkexec::make_pass_adaptor(failing_record_step{ .recorded_ = &skipped }));
   stdexec::inplace_stop_source source;
   terminal_counts counts;
+  auto graph = std::move(graph_builder).build();
   auto operation =
     stdexec::connect(std::move(graph), recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
   stdexec::start(operation);
@@ -219,15 +220,16 @@ TEST_CASE("dynamic DAG retires an accepted branch when another submit fails", "[
     second_queue = graphics;
   }
 
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.append_queue(compute);
-  (void)graph.append_after({}, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
-  graph.append_queue(second_queue);
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.append_queue(compute);
+  (void)graph_builder.append_after({}, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
+  graph_builder.append_queue(second_queue);
   auto const failing_branch =
-    graph.append_after({}, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
+    graph_builder.append_after({}, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
   std::array const dependency{ failing_branch };
-  graph.append_queue(compute);
-  (void)graph.append_after(dependency, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
+  graph_builder.append_queue(compute);
+  (void)graph_builder.append_after(
+    dependency, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
 
   branch_submit_calls.store(0, std::memory_order_relaxed);
   branch_accepted_submits.store(0, std::memory_order_relaxed);
@@ -239,6 +241,7 @@ TEST_CASE("dynamic DAG retires an accepted branch when another submit fails", "[
   dispatch_reset const installed{ dispatch, *ctx };
   stdexec::inplace_stop_source source;
   terminal_counts counts;
+  auto graph = std::move(graph_builder).build();
   auto operation =
     stdexec::connect(std::move(graph), recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
   stdexec::start(operation);

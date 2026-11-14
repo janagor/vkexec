@@ -214,9 +214,10 @@ TEST_CASE("profiled primitive passes work in dynamic graphs", "[vkexec][profilin
   REQUIRE(profiler);
   if (!profiler->supported(ctx->compute_queue_ref())) { SKIP("compute queue has no timestamp support"); }
 
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.append(vkexec::profiling::profiled(
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.append(vkexec::profiling::profiled(
     *profiler, "dynamic", vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {})));
+  auto graph = std::move(graph_builder).build();
   auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(outcome));
   auto events = profiler->take_completed();
@@ -255,15 +256,16 @@ TEST_CASE("profiling keeps resource hazards visible to graph planning", "[vkexec
   char storage{};
   auto *const buffer = reinterpret_cast<VkBuffer>(&storage);// NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   constexpr VkDeviceSize buffer_size = 64;
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.append(vkexec::profiling::profiled(*profiler,
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.append(vkexec::profiling::profiled(*profiler,
     "write",
     vkexec::custom_pass(vkexec::uses(vkexec::write(buffer, 0, buffer_size, vkexec::buffer_usage::storage_compute)),
       [](VkCommandBuffer /*cmd*/) -> void {})));
-  graph.append(vkexec::profiling::profiled(*profiler,
+  graph_builder.append(vkexec::profiling::profiled(*profiler,
     "read",
     vkexec::custom_pass(vkexec::uses(vkexec::read(buffer, 0, buffer_size, vkexec::buffer_usage::storage_compute)),
       [](VkCommandBuffer /*cmd*/) -> void {})));
+  auto graph = std::move(graph_builder).build();
   auto execution = vkexec::detail::plan_execution(graph.steps_.size(), graph.step_queues_, ctx->compute_queue_ref());
   REQUIRE(execution);
   auto synchronization = vkexec::detail::plan_resource_sync(*execution, graph.steps_);
@@ -280,10 +282,11 @@ TEST_CASE("mutable-only resource declarations survive profiling", "[vkexec][prof
   char storage{};
   auto *const buffer = reinterpret_cast<VkBuffer>(&storage);// NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   int declarations = 0;
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.append(vkexec::profiling::profiled(*profiler,
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.append(vkexec::profiling::profiled(*profiler,
     "mutable",
     vkexec::make_pass_adaptor(mutable_declaration_step{ .buffer_ = buffer, .declarations_ = &declarations })));
+  auto graph = std::move(graph_builder).build();
   auto execution = vkexec::detail::plan_execution(graph.steps_.size(), graph.step_queues_, ctx->compute_queue_ref());
   REQUIRE(execution);
   auto synchronization = vkexec::detail::plan_resource_sync(*execution, graph.steps_);
@@ -314,17 +317,19 @@ TEST_CASE("cross-family synchronization plan is unchanged by profiling", "[vkexe
       vkexec::uses(vkexec::read(buffer, 0, buffer_size, vkexec::buffer_usage::storage_compute)),
       [](VkCommandBuffer /*cmd*/) -> void {});
   };
-  auto plain = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  plain.append_queue(compute);
-  plain.append(make_write());
-  plain.append_queue(graphics);
-  plain.append(make_read());
-  auto measured = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  measured.append_queue(compute);
-  measured.append(vkexec::profiling::profiled(*profiler, "write", make_write()));
-  measured.append_queue(graphics);
-  measured.append(vkexec::profiling::profiled(*profiler, "read", make_read()));
+  auto plain_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  plain_builder.append_queue(compute);
+  plain_builder.append(make_write());
+  plain_builder.append_queue(graphics);
+  plain_builder.append(make_read());
+  auto measured_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  measured_builder.append_queue(compute);
+  measured_builder.append(vkexec::profiling::profiled(*profiler, "write", make_write()));
+  measured_builder.append_queue(graphics);
+  measured_builder.append(vkexec::profiling::profiled(*profiler, "read", make_read()));
+  auto plain = std::move(plain_builder).build();
   auto plain_execution = vkexec::detail::plan_execution(plain.steps_.size(), plain.step_queues_, compute);
+  auto measured = std::move(measured_builder).build();
   auto measured_execution = vkexec::detail::plan_execution(measured.steps_.size(), measured.step_queues_, compute);
   REQUIRE(plain_execution);
   REQUIRE(measured_execution);
@@ -480,12 +485,14 @@ TEST_CASE("profiled DAG branches retain their execution queue", "[vkexec][profil
     SKIP("distinct timestamp-capable queues are unavailable");
   }
   auto pass = []() -> auto { return vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}); };
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.append_queue(compute);
-  auto const compute_index = graph.append_after({}, vkexec::profiling::profiled(*profiler, "compute", pass()));
-  graph.append_queue(graphics);
-  auto const graphics_index = graph.append_after({}, vkexec::profiling::profiled(*profiler, "graphics", pass()));
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.append_queue(compute);
+  auto const compute_index = graph_builder.append_after({}, vkexec::profiling::profiled(*profiler, "compute", pass()));
+  graph_builder.append_queue(graphics);
+  auto const graphics_index =
+    graph_builder.append_after({}, vkexec::profiling::profiled(*profiler, "graphics", pass()));
   REQUIRE(compute_index != graphics_index);
+  auto graph = std::move(graph_builder).build();
   auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(outcome));
   auto events = profiler->take_completed();

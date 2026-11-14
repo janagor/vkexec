@@ -116,12 +116,13 @@ TEST_CASE("external static expressions and move only dynamic graphs", "[vkexec][
                       });
   auto first = vkexec::record_into(*ctx, scope.cmd_, std::move(expression), { scope.queue_ });
   REQUIRE(first);
-  auto dynamic = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  dynamic.append(vkexec::custom_pass(
+  auto dynamic_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  dynamic_builder.append(vkexec::custom_pass(
     vkexec::uses(), [owned = std::make_unique<int>(1), &calls](VkCommandBuffer command_buffer) -> void {
       (void)command_buffer;
       calls += *owned;
     }));
+  auto dynamic = std::move(dynamic_builder).build();
   auto second = vkexec::record_into(*ctx, scope.cmd_, std::move(dynamic), { scope.queue_ });
   REQUIRE(second);
   CHECK(calls == 2);
@@ -205,17 +206,18 @@ TEST_CASE("external recording synchronizes transfer hazards between surrounding 
     .dst_access_ = VK_ACCESS_2_TRANSFER_WRITE_BIT };
   vkCmdFillBuffer(scope.cmd_, buffer->buffer_, 0, buffer->byte_size, 0);
   REQUIRE(vkexec::buffer_barrier(*ctx, scope.cmd_, boundary));
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
   for (std::uint32_t value = 1; value <= 3; ++value) {
     VkDeviceSize const offset = value < 3 ? (value - 1) * 32 : 0;
     VkDeviceSize const size = value < 3 ? 32 : 64;
     auto const use = vkexec::write(buffer->buffer_, offset, size, vkexec::buffer_usage::transfer_destination);
-    (void)graph.append_after({},
+    (void)graph_builder.append_after({},
       vkexec::custom_pass(
         vkexec::uses(use), [handle = buffer->buffer_, value, offset, size](VkCommandBuffer cmd) -> void {
           vkCmdFillBuffer(cmd, handle, offset, size, value);
         }));
   }
+  auto graph = std::move(graph_builder).build();
   auto recorded = vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { scope.queue_ });
   if (!recorded) {
     INFO(recorded.error().message());
@@ -238,11 +240,12 @@ TEST_CASE("external recording rejects queue affinity and invalid topology before
   auto scope = vkexec::expected_take(opened);
   int calls{};
   auto make_graph = [&]() -> auto {
-    auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-    graph.append(vkexec::custom_pass(vkexec::uses(), [&calls](VkCommandBuffer command_buffer) -> void {
+    auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+    graph_builder.append(vkexec::custom_pass(vkexec::uses(), [&calls](VkCommandBuffer command_buffer) -> void {
       (void)command_buffer;
       ++calls;
     }));
+    auto graph = std::move(graph_builder).build();
     return graph;
   };
   auto graph = make_graph();
@@ -304,10 +307,11 @@ TEST_CASE("shared preparation generates declared buffer hazard barriers", "[vkex
         [](VkCommandBuffer command_buffer) -> void { (void)command_buffer; });
     };
     for (bool const overlap : { false, true }) {
-      auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-      (void)graph.append_after({}, make_step(hazard.source_usage_, hazard.source_, 0));
-      (void)graph.append_after(
+      auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+      (void)graph_builder.append_after({}, make_step(hazard.source_usage_, hazard.source_, 0));
+      (void)graph_builder.append_after(
         {}, make_step(hazard.destination_usage_, hazard.destination_, overlap ? overlapping_offset : disjoint_offset));
+      auto graph = std::move(graph_builder).build();
       auto prepared = vkexec::detail::prepare_graph(
         *ctx, graph.steps_, graph.step_queues_, graph.step_predecessors_, ctx->compute_queue_ref());
       REQUIRE(prepared);

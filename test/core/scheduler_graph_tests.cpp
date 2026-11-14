@@ -72,8 +72,9 @@ TEST_CASE("dynamic pass graph accepts move-only steps", "[vkexec][pass]")
 {
   constexpr int initial_value = 42;
   vkexec::scheduler sched{ nullptr };
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(sched));
-  graph.append(vkexec::make_pass_adaptor(move_only_pass_step{ initial_value }));
+  auto graph_builder = vkexec::dynamic_graph_builder{ sched };
+  graph_builder.append(vkexec::make_pass_adaptor(move_only_pass_step{ initial_value }));
+  auto graph = std::move(graph_builder).build();
   REQUIRE(graph.steps_.size() == 1);
 }
 
@@ -174,13 +175,14 @@ TEST_CASE("dynamic graph forwards batch identity and explicit queue affinity", "
   vkexec::pass_recording_info first{};
   vkexec::pass_recording_info second{};
   vkexec::pass_recording_info third{};
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.append_queue(compute);
-  graph.append(vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &first }));
-  graph.append(vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &second }));
-  graph.append_queue(other);
-  graph.append(vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &third }));
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.append_queue(compute);
+  graph_builder.append(vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &first }));
+  graph_builder.append(vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &second }));
+  graph_builder.append_queue(other);
+  graph_builder.append(vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &third }));
 
+  auto graph = std::move(graph_builder).build();
   auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(outcome));
   REQUIRE(first.submission_id_ >= vkexec::detail::first_submission_id);
@@ -201,11 +203,12 @@ TEST_CASE("independent DAG nodes receive distinct recording identities", "[vkexe
   auto ctx = vkexec::test::require_context();
   vkexec::pass_recording_info first{};
   vkexec::pass_recording_info second{};
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.append_queue(ctx->compute_queue_ref());
-  (void)graph.append_after({}, vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &first }));
-  (void)graph.append_after({}, vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &second }));
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.append_queue(ctx->compute_queue_ref());
+  (void)graph_builder.append_after({}, vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &first }));
+  (void)graph_builder.append_after({}, vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &second }));
 
+  auto graph = std::move(graph_builder).build();
   auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(outcome));
   REQUIRE(first.submission_id_ >= vkexec::detail::first_submission_id);
@@ -277,12 +280,16 @@ TEST_CASE("dynamic pass recording stops at first failure", "[vkexec][pass][gpu]"
   int failing_count = 0;
   int skipped_count = 0;
 
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.append(vkexec::make_pass_adaptor(counting_pass_step{ .record_count_ = &first_count, .should_fail_ = false }));
-  graph.append(vkexec::make_pass_adaptor(counting_pass_step{ .record_count_ = &failing_count, .should_fail_ = true }));
-  graph.append(vkexec::make_pass_adaptor(counting_pass_step{ .record_count_ = &skipped_count, .should_fail_ = false }));
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.append(
+    vkexec::make_pass_adaptor(counting_pass_step{ .record_count_ = &first_count, .should_fail_ = false }));
+  graph_builder.append(
+    vkexec::make_pass_adaptor(counting_pass_step{ .record_count_ = &failing_count, .should_fail_ = true }));
+  graph_builder.append(
+    vkexec::make_pass_adaptor(counting_pass_step{ .record_count_ = &skipped_count, .should_fail_ = false }));
 
   vkexec::detail::pass_cleanup cleanup{};
+  auto graph = std::move(graph_builder).build();
   auto recorded = vkexec::detail::record_dynamic_steps(
     *ctx, VK_NULL_HANDLE, cleanup, graph.steps_, vkexec::detail::recording_info(ctx->compute_queue_ref()));
 
@@ -302,21 +309,22 @@ TEST_CASE("DAG dependencies complete across distinct queue handles", "[vkexec][p
     SKIP("default context has no distinct graphics queue; multi-queue GPU coverage unavailable");
   }
 
-  auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx->get_scheduler()));
-  graph.append_queue(compute);
+  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
+  graph_builder.append_queue(compute);
   auto const source =
-    graph.append_after({}, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
+    graph_builder.append_after({}, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
   std::array const source_dependency{ source };
-  graph.append_queue(graphics);
-  auto const first_branch =
-    graph.append_after(source_dependency, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
-  auto const second_branch =
-    graph.append_after(source_dependency, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
+  graph_builder.append_queue(graphics);
+  auto const first_branch = graph_builder.append_after(
+    source_dependency, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
+  auto const second_branch = graph_builder.append_after(
+    source_dependency, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
   std::array const branch_dependencies{ first_branch, second_branch };
-  graph.append_queue(compute);
-  (void)graph.append_after(
+  graph_builder.append_queue(compute);
+  (void)graph_builder.append_after(
     branch_dependencies, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
 
+  auto graph = std::move(graph_builder).build();
   auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(outcome));
 }

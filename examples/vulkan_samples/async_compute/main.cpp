@@ -70,7 +70,7 @@ namespace {
   };
 
   using frame_sender =
-    decltype(std::declval<vkexec::dynamic_pass_graph_sender>()
+    decltype(std::declval<vkexec::dynamic_graph_sender>()
              | vkexec::present(std::declval<vkexec::owned::presenter &>(), std::declval<vkexec::acquired_frame>()));
 
   struct frame_execution
@@ -146,9 +146,9 @@ namespace {
     vkexec::examples::glfw_presenter &win,
     vkexec::queue_ref compute_queue) -> frame_sender
   {
-    auto graph = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx.get_scheduler()));
-    graph.append(vkexec::on_queue(ctx.graphics_queue_ref()));
-    graph.append(vkexec::custom_pass(
+    auto graph_builder = vkexec::dynamic_graph_builder{ ctx.get_scheduler() };
+    graph_builder.append(vkexec::on_queue(ctx.graphics_queue_ref()));
+    graph_builder.append(vkexec::custom_pass(
       vkexec::uses(vkexec::write(frame.shadow_.depth_image(),
                      depth_range(),
                      vkexec::image_usage::depth_attachment,
@@ -167,7 +167,7 @@ namespace {
         }
         vkCmdEndRenderPass(cmd);
       }));
-    graph.append(vkexec::custom_pass(
+    graph_builder.append(vkexec::custom_pass(
       vkexec::uses(vkexec::read(frame.shadow_.depth_image(), depth_range(), vkexec::image_usage::sampled_fragment),
         vkexec::write(frame.hdr_.color_image(0),
           color_range(),
@@ -197,13 +197,13 @@ namespace {
       }));
     if (frame.initialized_) {
       // Establish the previous frame's graphics ownership before compute writes this image again.
-      graph.append(vkexec::custom_pass(vkexec::uses(vkexec::read(frame.bloom_.back().image_.handle(),
-                                         color_range(),
-                                         vkexec::image_usage::sampled_fragment,
-                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)),
+      graph_builder.append(vkexec::custom_pass(vkexec::uses(vkexec::read(frame.bloom_.back().image_.handle(),
+                                                 color_range(),
+                                                 vkexec::image_usage::sampled_fragment,
+                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)),
         [](VkCommandBuffer /*cmd*/) -> void {}));
     }
-    graph.append(vkexec::on_queue(compute_queue));
+    graph_builder.append(vkexec::on_queue(compute_queue));
     for (bloom_pass const &pass : frame.passes_) {
       bloom_image const &output = frame.bloom_.at(pass.output_index_);
       bloom_params const params{
@@ -213,16 +213,16 @@ namespace {
         .inv_input_resolution_ = { 1.0F / static_cast<float>(pass.input_extent_.width),
           1.0F / static_cast<float>(pass.input_extent_.height) },
       };
-      graph.append(vkexec::compute_pass(pass.pipeline_->bind(pass.set_, pass.resources_),
+      graph_builder.append(vkexec::compute_pass(pass.pipeline_->bind(pass.set_, pass.resources_),
         params,
         vkexec::dispatch{ .x_ = (output.extent_.width + local_size - 1) / local_size,
           .y_ = (output.extent_.height + local_size - 1) / local_size,
           .z_ = 1 }));
     }
-    graph.append(vkexec::on_queue(ctx.graphics_queue_ref()));
+    graph_builder.append(vkexec::on_queue(ctx.graphics_queue_ref()));
     auto present_use = vkexec::write(present_frame.image_, color_range(), vkexec::image_usage::color_attachment);
     present_use.final_layout_ = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    graph.append(vkexec::custom_pass(
+    graph_builder.append(vkexec::custom_pass(
       vkexec::uses(vkexec::read(frame.hdr_.color_image(0), color_range(), vkexec::image_usage::sampled_fragment),
         vkexec::read(frame.bloom_.back().image_.handle(), color_range(), vkexec::image_usage::sampled_fragment),
         present_use),
@@ -230,6 +230,7 @@ namespace {
         frame.composite_.record_pass(
           cmd, win.render_pass(), present_frame.framebuffer_, present_frame.extent_, fullscreen_vertices);
       }));
+    auto graph = std::move(graph_builder).build();
     return std::move(graph) | vkexec::present(win.target(), present_frame);
   }
 
@@ -385,8 +386,8 @@ namespace {
       textures.push_back(vkexec::examples::load_ktx_texture(
         ctx, allocator, asset_dir / "bonza" / texture_path, frames_to_run.uncompressed()));
     }
-    auto uploads = vkexec::make_dynamic_pass_graph(stdexec::schedule(ctx.get_scheduler()));
-    uploads.append(vkexec::on_queue(ctx.graphics_queue_ref()));
+    auto uploads_builder = vkexec::dynamic_graph_builder{ ctx.get_scheduler() };
+    uploads_builder.append(vkexec::on_queue(ctx.graphics_queue_ref()));
     for (vkexec::examples::ktx_texture const &texture : textures) {
       VkImageSubresourceRange const range{
         .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
@@ -395,12 +396,13 @@ namespace {
         .baseArrayLayer = 0,
         .layerCount = 1,
       };
-      uploads.append(
+      uploads_builder.append(
         vkexec::custom_pass(vkexec::uses(vkexec::read(texture.staging_.handle(), vkexec::buffer_usage::transfer_source),
                               vkexec::write(texture.image_.handle(), range, vkexec::image_usage::transfer_destination)),
           [&ctx, &texture](
             VkCommandBuffer cmd) -> void { vkexec::examples::record_ktx_texture_upload(ctx, cmd, texture); }));
     }
+    auto uploads = std::move(uploads_builder).build();
     vkexec::examples::sync_wait_graph(std::move(uploads));
     std::filesystem::path const shader_dir{ VKEXEC_SAMPLE_SHADER_DIR };
     auto compute = make_compute_pipelines(ctx, shader_dir);
