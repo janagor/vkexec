@@ -10,6 +10,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../../examples/triangle_shaders.hpp"
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_submit.hpp>
@@ -23,7 +24,6 @@
 #include <vkexec_graphics/graphics_pipeline_resources.hpp>
 #include <vkexec_graphics/present.hpp>
 #include <vkexec_graphics/presenter.hpp>
-#include <vkexec_graphics/triangle_shaders.hpp>
 #include <vkexec_vma/graphics.hpp>
 
 #include <stdexec/execution.hpp>

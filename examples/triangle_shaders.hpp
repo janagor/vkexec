@@ -1,5 +1,5 @@
-#ifndef VKEXEC_GRAPHICS_TRIANGLE_SHADERS_HPP
-#define VKEXEC_GRAPHICS_TRIANGLE_SHADERS_HPP
+#ifndef VKEXEC_EXAMPLES_TRIANGLE_SHADERS_HPP
+#define VKEXEC_EXAMPLES_TRIANGLE_SHADERS_HPP
 
 //! \file
 //! Embedded SPIR-V shaders for a simple colored triangle (examples / smoke tests).
@@ -16,4 +16,4 @@ namespace vkexec::shaders {
 
 }// namespace vkexec::shaders
 
-#endif// VKEXEC_GRAPHICS_TRIANGLE_SHADERS_HPP
+#endif// VKEXEC_EXAMPLES_TRIANGLE_SHADERS_HPP

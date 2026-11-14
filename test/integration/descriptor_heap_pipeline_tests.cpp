@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../../examples/triangle_shaders.hpp"
 #include <vkexec/bind_resources.hpp>
 #include <vkexec/compute_pipeline.hpp>
 #include <vkexec/context.hpp>
@@ -27,7 +28,6 @@
 #include <vkexec_extensions/descriptor_heap/strategy.hpp>
 #include <vkexec_extensions/extension.hpp>
 #include <vkexec_graphics/graphics.hpp>
-#include <vkexec_graphics/triangle_shaders.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>
 
 #include <stdexec/execution.hpp>

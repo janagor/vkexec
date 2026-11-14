@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-for base in (root / 'examples', root / 'test', root / 'benchmark', root / 'include/vkexec_graphics'):
+for base in (root / 'examples', root / 'test', root / 'benchmark'):
     for shader in sorted(base.rglob('*')):
         if shader.suffix not in ('.comp', '.vert', '.frag') or shader.parent.parent.name != 'shaders':
             continue

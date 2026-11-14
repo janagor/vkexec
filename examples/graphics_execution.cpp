@@ -1,3 +1,4 @@
+#include "triangle_shaders.hpp"
 #include <cstdint>
 #include <iostream>
 #include <stdexec/execution.hpp>
@@ -5,7 +6,6 @@
 #include <vkexec_graphics/draw.hpp>
 #include <vkexec_graphics/draw_basic.hpp>
 #include <vkexec_graphics/graphics_pipeline_resources.hpp>
-#include <vkexec_graphics/triangle_shaders.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include "glfw_presenter.hpp"
