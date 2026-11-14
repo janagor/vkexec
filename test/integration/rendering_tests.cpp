@@ -10,7 +10,6 @@
 #include <vkexec/image_view.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/resource_allocator.hpp>
-#include <vkexec/resource_use.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/vulkan_requirements.hpp>
 #include <vkexec_extensions/dynamic_rendering/rendering.hpp>
@@ -140,19 +139,25 @@ TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[v
   auto *const handle = image.handle();
   auto *const output = readback.handle();
   auto *const target_view = view.handle();
-  auto whole = base;
-  whole.levelCount = mip_count;
   auto graph =
     stdexec::schedule(ctx->get_scheduler())
-    | vkexec::custom_pass(
-      vkexec::uses(vkexec::image_extent{ .image_ = handle, .mip_levels_ = mip_count, .array_layers_ = one },
-        vkexec::write(handle, base, vkexec::image_usage::transfer_destination)),
-      [handle, base](VkCommandBuffer cmd) -> void {
+    | vkexec::barrier::image({ .image_ = handle,
+      .range_ = base,
+      .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+      .new_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+      .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+      .dst_access_ = VK_ACCESS_TRANSFER_WRITE_BIT })
+    | vkexec::barrier::image({ .image_ = handle,
+      .range_ = target,
+      .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+      .new_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+      .dst_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+      .dst_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT })
+    | vkexec::custom_pass([handle, base](VkCommandBuffer cmd) -> void {
         VkClearColorValue const color{ .float32 = { 0.0F, 1.0F, 0.0F, 1.0F } };
         vkCmdClearColorImage(cmd, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, one, &base);
       })
-    | vkexec::custom_pass(vkexec::uses(vkexec::write(handle, target, vkexec::image_usage::color_attachment)),
-      [target_view](VkCommandBuffer cmd) -> vkexec::status {
+    | vkexec::custom_pass([target_view](VkCommandBuffer cmd) -> vkexec::status {
         vkexec::color_attachment color{ .view_ = target_view };
         color.clear_.color = { { 1.0F, 0.0F, 0.0F, 1.0F } };
         std::array const colors{ color };
@@ -160,9 +165,23 @@ TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[v
           vkexec::rendering_info{ .extent_ = { .width = target_extent, .height = target_extent }, .color_ = colors }));
         return vkexec::cmd_end_rendering(cmd);
       })
-    | vkexec::custom_pass(vkexec::uses(vkexec::read(handle, whole, vkexec::image_usage::transfer_source),
-                            vkexec::write(output, vkexec::buffer_usage::transfer_destination)),
-      [handle, output](VkCommandBuffer cmd) -> void {
+    | vkexec::barrier::image({ .image_ = handle,
+      .range_ = base,
+      .old_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+      .new_layout_ = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+      .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+      .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
+      .dst_access_ = VK_ACCESS_TRANSFER_READ_BIT })
+    | vkexec::barrier::image({ .image_ = handle,
+      .range_ = target,
+      .old_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+      .new_layout_ = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      .src_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+      .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+      .src_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+      .dst_access_ = VK_ACCESS_TRANSFER_READ_BIT })
+    | vkexec::custom_pass([handle, output](VkCommandBuffer cmd) -> void {
         std::array<VkBufferImageCopy, mip_count> const copies{
           VkBufferImageCopy{ .bufferOffset = 0,
             .bufferRowLength = 0,

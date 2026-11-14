@@ -249,8 +249,7 @@ TEST_CASE("cancelled presentation graph releases its acquired frame", "[vkexec][
     REQUIRE(acquired->has_value());
     vkexec::acquired_frame const frame = acquired->value_or(vkexec::acquired_frame{});
     auto graph = stdexec::schedule(win.ctx().get_scheduler()) | vkexec::on_queue(win.ctx().graphics_queue_ref())
-                 | vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {})
-                 | vkexec::present(win, frame);
+                 | vkexec::custom_pass([](VkCommandBuffer /*cmd*/) -> void {}) | vkexec::present(win, frame);
     auto stopped = stdexec::write_env(std::move(graph), stdexec::prop{ stdexec::get_stop_token, source.get_token() });
     auto const outcome = vkexec::test::sync_wait_sender(std::move(stopped));
     REQUIRE(vkexec::test::sync_wait_stopped(outcome));
@@ -272,8 +271,7 @@ TEST_CASE("invalid presentation graph releases its acquired frame", "[vkexec][dr
   vkexec::acquired_frame const frame = acquired->value_or(vkexec::acquired_frame{});
 
   auto graph = stdexec::schedule(win.ctx().get_scheduler()) | vkexec::on_queue(vkexec::queue_ref{})
-               | vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {})
-               | vkexec::present(win, frame);
+               | vkexec::custom_pass([](VkCommandBuffer /*cmd*/) -> void {}) | vkexec::present(win, frame);
   auto const outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(outcome.failed());
 
@@ -292,16 +290,8 @@ TEST_CASE("recording failure releases an acquired presentation frame", "[vkexec]
   REQUIRE(acquired->has_value());
   vkexec::acquired_frame const frame = acquired->value_or(vkexec::acquired_frame{});
 
-  VkImageSubresourceRange const color_range{ .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-    .baseMipLevel = 0,
-    .levelCount = single_subresource,
-    .baseArrayLayer = 0,
-    .layerCount = single_subresource };
-  auto color_use = vkexec::write(frame.image_, color_range, vkexec::image_usage::color_attachment);
-  color_use.final_layout_ = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
   auto graph = stdexec::schedule(win.ctx().get_scheduler()) | vkexec::on_queue(win.ctx().graphics_queue_ref())
-               | vkexec::custom_pass(vkexec::uses(color_use),
-                 [](VkCommandBuffer /*cmd*/) -> vkexec::status {
+               | vkexec::custom_pass([](VkCommandBuffer /*cmd*/) -> vkexec::status {
                    return vkexec::fail(vkexec::errc::invalid_argument, "intentional recording failure");
                  })
                | vkexec::present(win, frame);
@@ -342,21 +332,13 @@ TEST_CASE("presentation graph submits and presents an acquired frame", "[vkexec]
   REQUIRE(acquired.has_value());
   REQUIRE(acquired->has_value());
   vkexec::acquired_frame const frame = acquired->value_or(vkexec::acquired_frame{});
-  VkImageSubresourceRange const color_range{ .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-    .baseMipLevel = 0,
-    .levelCount = single_subresource,
-    .baseArrayLayer = 0,
-    .layerCount = single_subresource };
-  auto color_use = vkexec::write(frame.image_, color_range, vkexec::image_usage::color_attachment);
-  color_use.final_layout_ = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
   auto sync = fixture.win_.submission_sync(frame);
   REQUIRE(sync.has_value());
   VkFence fence = sync->fence_;
 
   auto graph = stdexec::schedule(fixture.win_.ctx().get_scheduler())
                | vkexec::on_queue(fixture.win_.ctx().graphics_queue_ref())
-               | vkexec::custom_pass(vkexec::uses(color_use),
-                 [&](VkCommandBuffer cmd) -> void {
+               | vkexec::custom_pass([&](VkCommandBuffer cmd) -> void {
                    fixture.pipeline_.record_pass(
                      cmd, fixture.win_.render_pass(), frame.framebuffer_, frame.extent_, triangle_vertices);
                  })
@@ -372,44 +354,6 @@ TEST_CASE("presentation graph submits and presents an acquired frame", "[vkexec]
   REQUIRE(fixture.win_.abandon_frame(retry_frame));
 }
 
-TEST_CASE("typed branches join before the final presentation pass", "[vkexec][draw][gpu]")
-{
-  presentation_fixture fixture;
-  auto acquired = fixture.win_.acquire_frame();
-  REQUIRE(acquired.has_value());
-  REQUIRE(acquired->has_value());
-  vkexec::acquired_frame const frame = acquired->value_or(vkexec::acquired_frame{});
-  VkImageSubresourceRange const color_range{ .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-    .baseMipLevel = 0,
-    .levelCount = single_subresource,
-    .baseArrayLayer = 0,
-    .layerCount = single_subresource };
-  auto color_use = vkexec::write(frame.image_, color_range, vkexec::image_usage::color_attachment);
-  color_use.final_layout_ = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-  auto sync = fixture.win_.submission_sync(frame);
-  REQUIRE(sync.has_value());
-  VkFence fence = sync->fence_;
-
-  auto make_empty_pass = []() -> decltype(auto) {
-    return vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {});
-  };
-  auto const graphics = fixture.win_.ctx().graphics_queue_ref();
-  auto const compute = fixture.win_.ctx().compute_queue_ref();
-  auto graph =
-    stdexec::schedule(fixture.win_.ctx().get_scheduler()) | vkexec::on_queue(graphics) | make_empty_pass()
-    | vkexec::parallel(vkexec::on_queue(compute) | make_empty_pass(), vkexec::on_queue(graphics) | make_empty_pass())
-    | vkexec::on_queue(graphics)
-    | vkexec::custom_pass(vkexec::uses(color_use),
-      [&](VkCommandBuffer cmd) -> void {
-        fixture.pipeline_.record_pass(
-          cmd, fixture.win_.render_pass(), frame.framebuffer_, frame.extent_, triangle_vertices);
-      })
-    | vkexec::present(fixture.win_, frame);
-
-  auto const outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(outcome));
-  REQUIRE(vkGetFenceStatus(fixture.win_.ctx().device(), fence) == VK_SUCCESS);
-}
 
 TEST_CASE("draw_layers presents with presenter-owned recording", "[vkexec][draw][gpu]")
 {
@@ -634,5 +578,68 @@ TEST_CASE("draw slot reuse preserves fences while completion is delayed", "[vkex
   REQUIRE(four_submissions.has_value());
   REQUIRE(four_submissions->count_ == 4);
   REQUIRE(four_submissions->fences_[3] != four_submissions->fences_[1]);
+}
+
+TEST_CASE("present slot reuse preserves fences while completion is delayed", "[vkexec][present][gpu][failure]")
+{
+  presentation_fixture fixture;
+  draw_slot_delay delay;
+  draw_slot_delay_scope delay_scope{ delay };
+  vkexec::detail::test_vulkan_dispatch dispatch;
+  dispatch.queue_submit_ = draw_slot_submit;
+  dispatch.wait_for_fences_ = draw_slot_wait;
+  draw_dispatch_install installed{ dispatch, fixture.win_.ctx() };
+
+  std::array<std::shared_ptr<draw_slot_outcome>, 3> outcomes;
+  std::array<std::future<bool>, 3> completed;
+  for (std::size_t index{}; index < outcomes.size(); ++index) {
+    outcomes[index] = std::make_shared<draw_slot_outcome>();
+    completed[index] = outcomes[index]->completed_.get_future();
+  }
+  auto connect_present = [&](std::shared_ptr<draw_slot_outcome> const &outcome) {
+    auto acquired = fixture.win_.acquire_frame();
+    REQUIRE(acquired.has_value());
+    REQUIRE(acquired->has_value());
+    vkexec::acquired_frame const frame = acquired->value_or(vkexec::acquired_frame{});
+    // The presenter's render pass leaves the swapchain image in PRESENT_SRC_KHR.
+    return stdexec::connect(
+      stdexec::schedule(fixture.win_.ctx().get_scheduler()) | vkexec::on_queue(fixture.win_.ctx().graphics_queue_ref())
+        | vkexec::custom_pass([&, frame](VkCommandBuffer cmd) {
+            fixture.pipeline_.record_pass(
+              cmd, fixture.win_.render_pass(), frame.framebuffer_, frame.extent_, triangle_vertices);
+          })
+        | vkexec::present(fixture.win_, frame),
+      draw_slot_receiver{ outcome });
+  };
+
+  // Acquire is serialized by the presenter; connect/start each frame only after the
+  // previous present_submitted advanced the slot. The delayed worker still owns A.
+  auto a = connect_present(outcomes[0]);
+  draw_completion_guard guard_a{ completed[0] };
+  stdexec::start(a);
+  REQUIRE(delay.entered_.try_acquire_for(std::chrono::seconds(5)));
+  auto const first_fence = delay.first_.load();
+  REQUIRE(first_fence != VK_NULL_HANDLE);
+  REQUIRE(vkGetFenceStatus(fixture.win_.ctx().device(), first_fence) == VK_SUCCESS);
+  REQUIRE(outcomes[0]->terminals_.load() == 0);
+  auto b = connect_present(outcomes[1]);
+  draw_completion_guard guard_b{ completed[1] };
+  stdexec::start(b);
+  auto c = connect_present(outcomes[2]);
+  draw_completion_guard guard_c{ completed[2] };
+  stdexec::start(c);
+  auto const three_submissions = delay.wait_for_submissions(3);
+  REQUIRE(three_submissions.has_value());
+  REQUIRE(three_submissions->count_ == 3);
+  REQUIRE(three_submissions->fences_[2] != first_fence);
+  REQUIRE(vkGetFenceStatus(fixture.win_.ctx().device(), first_fence) == VK_SUCCESS);
+  REQUIRE(outcomes[0]->terminals_.load() == 0);
+  delay.release_.release();
+  for (std::size_t index{}; index < completed.size(); ++index) {
+    REQUIRE(completed[index].wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+    REQUIRE(completed[index].get());
+    REQUIRE(outcomes[index]->terminals_.load() == 1);
+    REQUIRE(outcomes[index]->values_.load() == 1);
+  }
 }
 #endif

@@ -18,7 +18,6 @@
 #include <vkexec/pipeline.hpp>
 #include <vkexec/resource_allocator.hpp>
 #include <vkexec/resource_table.hpp>
-#include <vkexec/resource_use.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/sampler.hpp>
 #include <vkexec/schema_pass.hpp>
@@ -204,7 +203,7 @@ TEST_CASE("classic resource_table lowers image and sampler entries", "[vkexec][g
     vkexec::sampler_resource(image_sampler.handle()));
 
   auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::bind_resources(resources, table)
-               | vkexec::compute_pass(vkexec::bind_compute(resources).with_resources({}, {}), vkexec::dispatch{});
+               | vkexec::compute_pass(vkexec::bind_compute(resources), vkexec::dispatch{});
   auto waited = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(waited));
 
@@ -238,14 +237,12 @@ TEST_CASE("chained compute passes reuse descriptor sets safely", "[vkexec][gpu]"
   REQUIRE(add_pipe.update_set(set, std::span{ &binding, 1 }));
   REQUIRE(scale_pipe.update_set(set, std::span{ &binding, 1 }));
 
-  auto const access =
-    vkexec::read_write(binding.buffer_, VkDeviceSize{}, binding.byte_size_, vkexec::buffer_usage::storage_compute);
 
-  auto graph = stdexec::schedule(ctx->get_scheduler())
-               | vkexec::compute_pass(
-                 add_pipe, set, {}, { access }, pass_params{ .value_ = add }, static_cast<std::uint32_t>(count))
-               | vkexec::compute_pass(
-                 scale_pipe, set, {}, { access }, pass_params{ .value_ = scale }, static_cast<std::uint32_t>(count));
+  auto graph =
+    stdexec::schedule(ctx->get_scheduler())
+    | vkexec::compute_pass(add_pipe, set, pass_params{ .value_ = add }, static_cast<std::uint32_t>(count))
+    | vkexec::barrier::compute_to_compute()
+    | vkexec::compute_pass(scale_pipe, set, pass_params{ .value_ = scale }, static_cast<std::uint32_t>(count));
   auto waited = vkexec::test::sync_wait_sender(graph);
   REQUIRE(vkexec::test::sync_wait_completed(waited));
 
@@ -257,7 +254,7 @@ TEST_CASE("chained compute passes reuse descriptor sets safely", "[vkexec][gpu]"
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 }
 
-TEST_CASE("chained compute_pass graph completes asynchronously", "[vkexec][gpu]")
+TEST_CASE("chained compute_pass sequence completes asynchronously", "[vkexec][gpu]")
 {
   constexpr std::size_t count = 64;
   constexpr float initial = 1.0F;
@@ -304,23 +301,5 @@ TEST_CASE("chained compute_pass graph completes asynchronously", "[vkexec][gpu]"
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 }
 
-TEST_CASE("pass graph completes with set_stopped when stop is already requested", "[vkexec][pass]")
-{
-  // A direct pass sender verifies its own boundary independently of schedule().
-  stdexec::inplace_stop_source source;
-  source.request_stop();
-  vkexec::pass_graph_sender<> sender{
-    .state_ = {},
-    .steps_ = {},
-    .step_queues_ = {},
-    .step_predecessors_ = {},
-    .presentation_ = {},
-    .current_queue_ = {},
-  };
-
-  auto const waited = vkexec::test::sync_wait_sender(
-    stdexec::write_env(sender, stdexec::prop{ stdexec::get_stop_token, source.get_token() }));
-  REQUIRE(vkexec::test::sync_wait_stopped(waited));
-}
 
 // NOLINTEND(readability-function-cognitive-complexity)

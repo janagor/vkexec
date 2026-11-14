@@ -11,9 +11,8 @@
 [[nodiscard]] auto make_profiled_graph(vkexec::context &ctx, vkexec::profiling::profiler profiler) -> auto
 {
   return stdexec::schedule(ctx.get_scheduler())
-         | vkexec::profiling::profiled(std::move(profiler),
-           "installed",
-           vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
+         | vkexec::profiling::profiled(
+           std::move(profiler), "installed", vkexec::custom_pass([](VkCommandBuffer /*cmd*/) -> void {}));
 }
 
 auto main() -> int

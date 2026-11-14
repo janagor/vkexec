@@ -10,7 +10,6 @@
 #include "vkexec/pass.hpp"
 #include "vkexec/pipeline.hpp"
 #include "vkexec/queue_submit.hpp"
-#include "vkexec/resource_use.hpp"
 #include "vkexec/scheduler.hpp"
 #include "vkexec/submit_scope.hpp"
 #include <array>
@@ -37,71 +36,8 @@ TEST_CASE("queue affinity survives static graph composition", "[vkexec][pass]")
     std::move(first) | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{}), stdexec::env<>{});
 
   STATIC_REQUIRE(std::tuple_size_v<decltype(second.steps_)> == 2);
-  REQUIRE(second.step_queues_.size() == std::tuple_size_v<decltype(second.steps_)>);
-  REQUIRE(second.step_queues_.at(0).has_value());
-  REQUIRE(second.step_queues_.at(1).has_value());
-  REQUIRE(second.step_queues_.at(0)->family_ == queue.family_);
-  REQUIRE(second.step_queues_.at(1)->family_ == queue.family_);
-}
-
-TEST_CASE("on_queue marks subsequent static pass steps", "[vkexec][pass]")
-{
-  constexpr std::uint32_t graphics_family = 1U;
-  constexpr std::uint32_t compute_family = 2U;
-  vkexec::scheduler sched{ nullptr };
-  auto const graphics = vkexec::queue_ref{ .queue_ = VK_NULL_HANDLE, .family_ = graphics_family };
-  auto const compute = vkexec::queue_ref{ .queue_ = VK_NULL_HANDLE, .family_ = compute_family };
-
-  auto graph = stdexec::transform_sender(stdexec::schedule(sched) | vkexec::on_queue(graphics)
-                                           | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{})
-                                           | vkexec::on_queue(compute)
-                                           | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{}),
-    stdexec::env<>{});
-
-  STATIC_REQUIRE(std::tuple_size_v<decltype(graph.steps_)> == 2);
-  REQUIRE(graph.step_queues_.size() == std::tuple_size_v<decltype(graph.steps_)>);
-  REQUIRE(graph.step_queues_.at(0).has_value());
-  REQUIRE(graph.step_queues_.at(1).has_value());
-  REQUIRE(graph.step_queues_.at(0)->family_ == graphics.family_);
-  REQUIRE(graph.step_queues_.at(1)->family_ == compute.family_);
-  REQUIRE(graph.current_queue_.has_value());
-  REQUIRE(graph.current_queue_->family_ == compute.family_);
-}
-
-TEST_CASE("dynamic pass graph accepts move-only steps", "[vkexec][pass]")
-{
-  constexpr int initial_value = 42;
-  vkexec::scheduler sched{ nullptr };
-  auto graph_builder = vkexec::dynamic_graph_builder{ sched };
-  graph_builder.append(vkexec::make_pass_adaptor(move_only_pass_step{ initial_value }));
-  auto graph = std::move(graph_builder).build();
-  REQUIRE(graph.steps_.size() == 1);
-}
-
-TEST_CASE("pass recording forwards queue and batch identity through static and dynamic steps", "[vkexec][pass][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto const queue = ctx->compute_queue_ref();
-  auto const info = vkexec::detail::recording_info(queue);
-  auto const other_info = vkexec::detail::recording_info(queue);
-  REQUIRE(info.submission_id_ == 0);
-  REQUIRE(other_info.submission_id_ == 0);
-  vkexec::pass_recording_info static_observed{};
-  vkexec::pass_recording_info dynamic_observed{};
-  auto static_steps = std::tuple{ informed_pass_step{ .observed_ = &static_observed } };
-  std::vector<vkexec::detail::dynamic_pass_step> dynamic_steps;
-  dynamic_steps.emplace_back(informed_pass_step{ .observed_ = &dynamic_observed });
-  vkexec::detail::pass_cleanup cleanup{};
-
-  REQUIRE(vkexec::detail::record_static_steps(*ctx, VK_NULL_HANDLE, cleanup, static_steps, info));
-  REQUIRE(vkexec::detail::record_dynamic_steps(*ctx, VK_NULL_HANDLE, cleanup, dynamic_steps, info));
-  REQUIRE(static_observed.queue_.queue_ == queue.queue_);
-  REQUIRE(dynamic_observed.queue_.queue_ == queue.queue_);
-  REQUIRE(static_observed.queue_.family_ == queue.family_);
-  REQUIRE(dynamic_observed.queue_.family_ == queue.family_);
-  REQUIRE(static_observed.submission_id_ == info.submission_id_);
-  REQUIRE(dynamic_observed.submission_id_ == info.submission_id_);
-  REQUIRE(info.ensure_submission_id() != other_info.ensure_submission_id());
+  REQUIRE(second.queue_.has_value());
+  REQUIRE(second.queue_->family_ == queue.family_);
 }
 
 TEST_CASE("ordinary pass completion commit runs only after success", "[vkexec][pass][gpu]")
@@ -166,55 +102,6 @@ TEST_CASE("static graph shares recording identity within a batch and changes it 
   REQUIRE(first.submission_id_ == second.submission_id_);
 }
 
-TEST_CASE("dynamic graph forwards batch identity and explicit queue affinity", "[vkexec][pass][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto const compute = ctx->compute_queue_ref();
-  auto const graphics = ctx->graphics_queue_ref();
-  auto const other = graphics.queue_ == VK_NULL_HANDLE ? compute : graphics;
-  vkexec::pass_recording_info first{};
-  vkexec::pass_recording_info second{};
-  vkexec::pass_recording_info third{};
-  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
-  graph_builder.append_queue(compute);
-  graph_builder.append(vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &first }));
-  graph_builder.append(vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &second }));
-  graph_builder.append_queue(other);
-  graph_builder.append(vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &third }));
-
-  auto graph = std::move(graph_builder).build();
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(outcome));
-  REQUIRE(first.submission_id_ >= vkexec::detail::first_submission_id);
-  REQUIRE(first.submission_id_ == second.submission_id_);
-  if (vkexec::detail::same_queue(compute, other)) {
-    REQUIRE(first.submission_id_ == third.submission_id_);
-  } else {
-    REQUIRE(first.submission_id_ != third.submission_id_);
-  }
-  REQUIRE(first.queue_.queue_ == compute.queue_);
-  REQUIRE(first.queue_.family_ == compute.family_);
-  REQUIRE(third.queue_.queue_ == other.queue_);
-  REQUIRE(third.queue_.family_ == other.family_);
-}
-
-TEST_CASE("independent DAG nodes receive distinct recording identities", "[vkexec][pass][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  vkexec::pass_recording_info first{};
-  vkexec::pass_recording_info second{};
-  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
-  graph_builder.append_queue(ctx->compute_queue_ref());
-  (void)graph_builder.append_after({}, vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &first }));
-  (void)graph_builder.append_after({}, vkexec::make_pass_adaptor(informed_pass_step{ .observed_ = &second }));
-
-  auto graph = std::move(graph_builder).build();
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(outcome));
-  REQUIRE(first.submission_id_ >= vkexec::detail::first_submission_id);
-  REQUIRE(second.submission_id_ >= vkexec::detail::first_submission_id);
-  REQUIRE(first.submission_id_ != second.submission_id_);
-}
 
 TEST_CASE("four-argument recording failure propagates from a graph", "[vkexec][pass][gpu]")
 {
@@ -273,60 +160,5 @@ TEST_CASE("static pass recording stops at the first failure", "[vkexec][pass][gp
   REQUIRE(skipped_count == 0);
 }
 
-TEST_CASE("dynamic pass recording stops at first failure", "[vkexec][pass][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  int first_count = 0;
-  int failing_count = 0;
-  int skipped_count = 0;
-
-  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
-  graph_builder.append(
-    vkexec::make_pass_adaptor(counting_pass_step{ .record_count_ = &first_count, .should_fail_ = false }));
-  graph_builder.append(
-    vkexec::make_pass_adaptor(counting_pass_step{ .record_count_ = &failing_count, .should_fail_ = true }));
-  graph_builder.append(
-    vkexec::make_pass_adaptor(counting_pass_step{ .record_count_ = &skipped_count, .should_fail_ = false }));
-
-  vkexec::detail::pass_cleanup cleanup{};
-  auto graph = std::move(graph_builder).build();
-  auto recorded = vkexec::detail::record_dynamic_steps(
-    *ctx, VK_NULL_HANDLE, cleanup, graph.steps_, vkexec::detail::recording_info(ctx->compute_queue_ref()));
-
-  REQUIRE_FALSE(recorded);
-  REQUIRE(first_count == 1);
-  REQUIRE(failing_count == 1);
-  REQUIRE(skipped_count == 0);
-}
-
-
-TEST_CASE("DAG dependencies complete across distinct queue handles", "[vkexec][pass][gpu][sync]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto const compute = ctx->compute_queue_ref();
-  auto const graphics = ctx->graphics_queue_ref();
-  if (graphics.queue_ == VK_NULL_HANDLE || graphics.queue_ == compute.queue_) {
-    SKIP("default context has no distinct graphics queue; multi-queue GPU coverage unavailable");
-  }
-
-  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
-  graph_builder.append_queue(compute);
-  auto const source =
-    graph_builder.append_after({}, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
-  std::array const source_dependency{ source };
-  graph_builder.append_queue(graphics);
-  auto const first_branch = graph_builder.append_after(
-    source_dependency, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
-  auto const second_branch = graph_builder.append_after(
-    source_dependency, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
-  std::array const branch_dependencies{ first_branch, second_branch };
-  graph_builder.append_queue(compute);
-  (void)graph_builder.append_after(
-    branch_dependencies, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer /*cmd*/) -> void {}));
-
-  auto graph = std::move(graph_builder).build();
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(outcome));
-}
 
 // NOLINTEND(readability-function-cognitive-complexity)

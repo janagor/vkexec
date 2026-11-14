@@ -244,13 +244,7 @@ struct recording_compute
     auto bound = bind_storage(ctx, fixture->pipeline_, bindings);
     if (!bound) { return fail(bound); }
     fixture->set_ = bound->set_;
-    fixture->bind_ = bind_compute(fixture->pipeline_, fixture->set_)
-                       .with_resources({},
-                         { buffer_use{ .buffer_ = buffer,
-                           .offset_ = 0,
-                           .size_ = size,
-                           .usage_ = buffer_usage::storage_compute,
-                           .access_ = resource_access::read_write } });
+    fixture->bind_ = bind_compute(fixture->pipeline_, fixture->set_);
     return fixture;
   }
 };

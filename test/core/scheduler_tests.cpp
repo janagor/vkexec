@@ -53,7 +53,7 @@ TEST_CASE("null schedule reports invalid argument", "[vkexec][scheduler]")
   REQUIRE(outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
 }
 
-TEST_CASE("null static pass graph reports invalid argument", "[vkexec][scheduler][pass]")
+TEST_CASE("null static pass sequence reports invalid argument", "[vkexec][scheduler][pass]")
 {
   auto graph = stdexec::schedule(vkexec::scheduler{ nullptr })
                | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 });
@@ -62,15 +62,6 @@ TEST_CASE("null static pass graph reports invalid argument", "[vkexec][scheduler
   REQUIRE(outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
 }
 
-TEST_CASE("null dynamic pass graph reports invalid argument", "[vkexec][scheduler][pass]")
-{
-  auto graph_builder = vkexec::dynamic_graph_builder{ vkexec::scheduler{ nullptr } };
-  graph_builder.append(vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 }));
-  auto graph = std::move(graph_builder).build();
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(outcome.failed());
-  REQUIRE(outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
-}
 
 TEST_CASE("null submit scope reports invalid argument", "[vkexec][scheduler][pass]")
 {
@@ -155,7 +146,7 @@ TEST_CASE("final runtime release on completion agent joins safely", "[vkexec][sc
   REQUIRE(retired.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
 }
 
-TEST_CASE("static pass graph runs after context destruction", "[vkexec][scheduler][pass][gpu]")
+TEST_CASE("static pass sequence runs after context destruction", "[vkexec][scheduler][pass][gpu]")
 {
   auto ctx = vkexec::test::require_context();
   auto graph =
@@ -165,16 +156,6 @@ TEST_CASE("static pass graph runs after context destruction", "[vkexec][schedule
   REQUIRE(vkexec::test::sync_wait_completed(outcome));
 }
 
-TEST_CASE("dynamic pass graph runs after context destruction", "[vkexec][scheduler][pass][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
-  graph_builder.append(vkexec::make_pass_adaptor(make_empty_pass_step([]() noexcept -> void {})));
-  ctx.reset();
-  auto graph = std::move(graph_builder).build();
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(outcome));
-}
 
 TEST_CASE("submit scope releases resources after context destruction", "[vkexec][scheduler][pass][gpu]")
 {
@@ -421,85 +402,10 @@ TEST_CASE("noexcept host task and nested enqueue run on the host agent", "[vkexe
   REQUIRE(inner_thread == agent);
 }
 
-TEST_CASE("dynamic after_gpu status failure completes the sender with set_error", "[vkexec][scheduler][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  int callbacks{};
-  bool skipped_callback = false;
-  bool success_continuation = false;
-  vkexec::dynamic_graph_builder builder{ ctx->get_scheduler() };
-  builder.append(vkexec::make_pass_adaptor(make_empty_pass_step([&]() -> vkexec::status {
-    ++callbacks;
-    return vkexec::fail(vkexec::errc::unsupported, "dynamic readback failed");
-  })));
-  builder.append(vkexec::make_pass_adaptor(make_empty_pass_step([&]() -> void { skipped_callback = true; })));
-  auto work = std::move(builder).build() | stdexec::then([&]() noexcept -> void { success_continuation = true; });
-
-  REQUIRE(callbacks == 0);
-  auto outcome = vkexec::wait_outcome(std::move(work));
-  REQUIRE(outcome.failed());
-  REQUIRE_FALSE(outcome.stopped_);
-  REQUIRE_FALSE(outcome.has_value());
-  REQUIRE(outcome.error_->code_ == vkexec::make_error_code(vkexec::errc::unsupported));
-  REQUIRE(outcome.error_->detail_ == "dynamic readback failed");
-  REQUIRE(callbacks == 1);
-  REQUIRE_FALSE(skipped_callback);
-  REQUIRE_FALSE(success_continuation);
-}
 
 #if VKEXEC_HAS_EXCEPTIONS
-TEST_CASE("throwing after_gpu completes with sender error", "[vkexec][scheduler][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  std::thread::id after_gpu_thread{};
-  auto step = make_empty_pass_step([&]() -> void {
-    after_gpu_thread = std::this_thread::get_id();
-    throw std::runtime_error("after_gpu failed");
-  });
-  vkexec::pass_graph_sender<decltype(step)> graph{
-    .state_ = vkexec::detail::context_access::state(*ctx),
-    .steps_ = { step },
-    .step_queues_ = {},
-    .step_predecessors_ = {},
-    .presentation_ = {},
-    .current_queue_ = {},
-  };
 
-  auto outcome = vkexec::test::sync_wait_sender(graph);
-  REQUIRE(outcome.failed());
-  REQUIRE(
-    outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::unexpected_exception));
-  REQUIRE(after_gpu_thread == ctx->host_agent_thread_id());
-  auto opened = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(opened.has_value());
-  auto scope = vkexec::expected_take(opened);
-  REQUIRE(scope.end_recording().has_value());
-  auto retry = vkexec::test::sync_wait_sender(vkexec::detail::submit_and_wait(std::move(scope)));
-  REQUIRE(vkexec::test::sync_wait_completed(retry));
-}
 
-TEST_CASE("throwing dynamic after_gpu completes with sender error", "[vkexec][scheduler][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  std::thread::id after_gpu_thread{};
-  auto graph = vkexec::dynamic_graph_builder{ ctx->get_scheduler() }.build()
-               | vkexec::make_pass_adaptor(make_empty_pass_step([&]() -> void {
-                   after_gpu_thread = std::this_thread::get_id();
-                   throw std::runtime_error("after_gpu failed");
-                 }));
-
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(outcome.failed());
-  REQUIRE(
-    outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::unexpected_exception));
-  REQUIRE(after_gpu_thread == ctx->host_agent_thread_id());
-  auto opened = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(opened.has_value());
-  auto scope = vkexec::expected_take(opened);
-  REQUIRE(scope.end_recording().has_value());
-  auto retry = vkexec::test::sync_wait_sender(vkexec::detail::submit_and_wait(std::move(scope)));
-  REQUIRE(vkexec::test::sync_wait_completed(retry));
-}
 #endif
 
 TEST_CASE("starts_on runs the child on the context host agent", "[vkexec][scheduler][gpu]")
