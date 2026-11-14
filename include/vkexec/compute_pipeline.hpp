@@ -106,7 +106,9 @@ namespace factory {
     template<class Strategy, class Desc>
     [[nodiscard]] auto
       operator()(Strategy strategy, context &ctx, std::span<std::uint32_t const> spirv, Desc const &desc) const
-    { return create_compute_pipeline(strategy, ctx, spirv, desc); }
+    {
+      return create_compute_pipeline(strategy, ctx, spirv, desc);
+    }
   };
 
   inline constexpr make_compute_pipeline_t make_compute_pipeline{};
@@ -130,7 +132,9 @@ namespace owned {
     //! Adopts an owned pipeline resource bag.
     [[nodiscard]] static auto make(context &ctx, std::unique_ptr<handles::compute_pipeline> resources)
       -> compute_pipeline
-    { return compute_pipeline{ &ctx, std::move(resources) }; }
+    {
+      return compute_pipeline{ &ctx, std::move(resources) };
+    }
 
     compute_pipeline(compute_pipeline const &) = delete;
     auto operator=(compute_pipeline const &) -> compute_pipeline & = delete;
@@ -158,23 +162,31 @@ namespace owned {
 
     //! Builds a `compute_bind` for recording with optional descriptor set.
     [[nodiscard]] auto bind(VkDescriptorSet set = VK_NULL_HANDLE) const -> compute_bind
-    { return bind_compute(*resources_, set); }
+    {
+      return bind_compute(*resources_, set);
+    }
 
     //! Retains descriptor resource metadata for automatic compute-pass synchronization.
     //! The table must describe the resources currently written into `set`.
     [[nodiscard]] auto bind(VkDescriptorSet set, resource_table const &table) const -> compute_bind
-    { return bind_compute(*resources_, set, table); }
+    {
+      return bind_compute(*resources_, set, table);
+    }
 
     //! Returns the specialized local workgroup size as a `dispatch`.
     [[nodiscard]] auto local_size() const noexcept -> dispatch { return vkexec::local_size(*resources_); }
 
     //! Returns workgroup counts covering `work_count` invocations along X.
     [[nodiscard]] auto groups_for(std::uint32_t work_count) const noexcept -> dispatch
-    { return vkexec::groups_for(*resources_, work_count); }
+    {
+      return vkexec::groups_for(*resources_, work_count);
+    }
 
     //! Sender that allocates an empty descriptor set from this pipeline's pool.
     [[nodiscard]] auto allocate_set_sender() const
-    { return ::vkexec::detail::defer_result(detail::allocate_set_factory{ .pipe_ = this }); }
+    {
+      return ::vkexec::detail::defer_result(detail::allocate_set_factory{ .pipe_ = this });
+    }
     //! Sender that writes `buffers` into `set`.
     [[nodiscard]] auto update_set_sender(VkDescriptorSet set, std::span<storage_binding const> buffers) const
     {
@@ -223,8 +235,7 @@ struct bound_compute_pipeline
   VkDescriptorSet set_{ VK_NULL_HANDLE };
   resource_table resources_;
 
-  //! Retains the table's resource uses in the resulting compute binding.
-  //! Images need an underlying VkImage and subresource range for graph tracking.
+  //! Binds the descriptor set. Resource synchronization is explicit.
   [[nodiscard]] auto bind() const -> compute_bind { return bind_compute(pipe_->resources(), set_, resources_); }
 };
 
@@ -251,7 +262,9 @@ struct bound_compute_pipeline
 //! Uploads push constants using `pipe.resources().pipeline_layout_`.
 template<typename T>
 auto upload_push_constants(VkCommandBuffer cmd, owned::compute_pipeline const &pipe, T const &params) -> void
-{ upload_push_constants(cmd, pipe.resources().pipeline_layout_, params); }
+{
+  upload_push_constants(cmd, pipe.resources().pipeline_layout_, params);
+}
 
 }// namespace vkexec
 

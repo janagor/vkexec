@@ -115,31 +115,6 @@ public:
     }
   }
 
-  [[nodiscard]] auto has_resource_declarations() const noexcept -> bool
-  { return vkexec::detail::step_has_resource_declarations(inner_); }
-
-  [[nodiscard]] auto requires_complete_metadata() const noexcept -> bool
-  { return vkexec::detail::step_requires_complete_metadata(inner_); }
-
-  auto declare_resources(vkexec::detail::resource_state_tracker &tracker, std::size_t index, queue_ref queue) -> status
-  { return vkexec::detail::declare_step_resources(inner_, tracker, index, queue, false); }
-
-  auto declare_resources(vkexec::detail::resource_state_tracker &tracker, std::size_t index, queue_ref queue) const
-    -> status
-  { return vkexec::detail::declare_step_resources(inner_, tracker, index, queue, false); }
-
-  auto declare_resources(vkexec::detail::resource_state_tracker &tracker,
-    std::size_t index,
-    queue_ref queue,
-    bool crosses_families) -> status
-  { return vkexec::detail::declare_step_resources(inner_, tracker, index, queue, crosses_families); }
-
-  auto declare_resources(vkexec::detail::resource_state_tracker &tracker,
-    std::size_t index,
-    queue_ref queue,
-    bool crosses_families) const -> status
-  { return vkexec::detail::declare_step_resources(inner_, tracker, index, queue, crosses_families); }
-
 private:
   Step inner_;
   std::string name_;

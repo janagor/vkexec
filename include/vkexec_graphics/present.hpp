@@ -2,11 +2,12 @@
 #define VKEXEC_GRAPHICS_PRESENT_HPP
 
 //! \file
-//! Swapchain acquisition and presentation for a pass graph.
+//! Swapchain acquisition and presentation for a pass sequence.
 
 #include <vkexec/pass.hpp>
 #include <vkexec_graphics/presenter.hpp>
 
+#include <memory>
 #include <utility>
 
 namespace vkexec {
@@ -25,18 +26,24 @@ namespace detail {
   };
 
   template<class Graph>
-    requires is_pass_graph_sender_v<Graph>
+    requires is_pass_sequence_sender_v<Graph>
   auto attach_presentation(Graph &graph, present_graph_data const &data) -> void
   {
-    graph_presentation boundary{
+    sequence_presentation boundary{
       .queue_ = data.win_->ctx().graphics_queue_ref(),
       .image_ = data.frame_.image_,
-      .prepare_ = [win = data.win_, frame = data.frame_]() -> result<graph_presentation_sync> {
+      .prepare_ = [win = data.win_, frame = data.frame_]() -> result<sequence_presentation_sync> {
         auto sync = win->submission_sync(frame);
         if (!sync) { return fail(sync); }
-        return graph_presentation_sync{ .image_available_wait_ = sync->image_available_wait_,
+        auto registration =
+          std::make_shared<detail::draw_fence_registration>(detail::context_access::state(win->ctx()));
+        win->track_draw_completion(registration);
+        return sequence_presentation_sync{ .image_available_wait_ = sync->image_available_wait_,
           .render_finished_signal_ = sync->render_finished_signal_,
-          .fence_ = sync->fence_ };
+          .fence_ = sync->fence_,
+          .release_fence_generation_ = [registration]() noexcept {
+            registration->released_.store(true, std::memory_order_release);
+          } };
       },
       .present_ = [win = data.win_, frame = data.frame_, options = data.options_]() -> status {
         auto presented = win->present_submitted(frame, options);
@@ -66,16 +73,11 @@ namespace detail {
 }// namespace detail
 
 /**
- * Presents an acquired frame after all graph batches have been submitted.
- * The final graph batch must run on the presenter's graphics queue and record
- * `frame.image_` only as a color attachment in that final batch. No earlier
- * batch may access that image. The graph waits for image acquisition at the
- * color-attachment stage on that batch, signals presentation when it finishes,
- * and completes after its fence. The final render pass must leave the image
- * in `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR`.
- *
- * Acquire with `win.acquire_frame()` and pipe the resulting graph into
- * `present(win, *frame)`. The presenter must outlive the graph operation.
+ * Attach presentation synchronization to a sequence's single graphics-queue submission.
+ * The acquire semaphore is waited at the color-attachment stage and the render-finished
+ * semaphore is signaled for presentation. Recording must leave the swapchain image in
+ * VK_IMAGE_LAYOUT_PRESENT_SRC_KHR using a render pass or an explicit image barrier.
+ * The presenter must outlive the operation. Completion follows GPU retirement.
  */
 [[nodiscard]] inline auto present(owned::presenter &win, acquired_frame frame, present_options options = {})
   -> detail::expr_closure<detail::present_graph_t, detail::present_graph_data>

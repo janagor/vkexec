@@ -1,3 +1,4 @@
+#include "vkexec/detail/test_vulkan_dispatch.hpp"
 #include <vkexec/barrier.hpp>
 #include <vkexec/barrier_params.hpp>
 
@@ -29,7 +30,7 @@ namespace detail {
 
 }// namespace detail
 
-auto memory_barrier(context & /*ctx*/, VkCommandBuffer cmd, memory_barrier_params const &params) -> status
+auto memory_barrier(context &ctx, VkCommandBuffer cmd, memory_barrier_params const &params) -> status
 {
   VKEXEC_TRY(detail::validate_scope(params.src_stage_, params.src_access_));
   VKEXEC_TRY(detail::validate_scope(params.dst_stage_, params.dst_access_));
@@ -39,11 +40,11 @@ auto memory_barrier(context & /*ctx*/, VkCommandBuffer cmd, memory_barrier_param
   barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
   barrier.srcAccessMask = params.src_access_;
   barrier.dstAccessMask = params.dst_access_;
-  vkCmdPipelineBarrier(cmd, src_stage, dst_stage, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+  detail::dispatch_pipeline_barrier(ctx.device(), cmd, src_stage, dst_stage, 0, 1, &barrier, 0, nullptr, 0, nullptr);
   return {};
 }
 
-auto buffer_barrier(context & /*ctx*/, VkCommandBuffer cmd, buffer_barrier_params const &params) -> status
+auto buffer_barrier(context &ctx, VkCommandBuffer cmd, buffer_barrier_params const &params) -> status
 {
   if (params.buffer_ == VK_NULL_HANDLE || params.size_ == 0) {
     return fail(errc::invalid_argument, "buffer_barrier requires a buffer and nonzero size");
@@ -61,11 +62,11 @@ auto buffer_barrier(context & /*ctx*/, VkCommandBuffer cmd, buffer_barrier_param
   barrier.buffer = params.buffer_;
   barrier.offset = params.offset_;
   barrier.size = params.size_;
-  vkCmdPipelineBarrier(cmd, src_stage, dst_stage, 0, 0, nullptr, 1, &barrier, 0, nullptr);
+  detail::dispatch_pipeline_barrier(ctx.device(), cmd, src_stage, dst_stage, 0, 0, nullptr, 1, &barrier, 0, nullptr);
   return {};
 }
 
-auto image_barrier(context & /*ctx*/, VkCommandBuffer cmd, image_barrier_params const &params) -> status
+auto image_barrier(context &ctx, VkCommandBuffer cmd, image_barrier_params const &params) -> status
 {
   if (params.image_ == VK_NULL_HANDLE || params.range_.aspectMask == 0 || params.range_.levelCount == 0
       || params.range_.layerCount == 0) {
@@ -85,7 +86,7 @@ auto image_barrier(context & /*ctx*/, VkCommandBuffer cmd, image_barrier_params 
   barrier.dstQueueFamilyIndex = params.dst_queue_family_;
   barrier.image = params.image_;
   barrier.subresourceRange = params.range_;
-  vkCmdPipelineBarrier(cmd, src_stage, dst_stage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+  detail::dispatch_pipeline_barrier(ctx.device(), cmd, src_stage, dst_stage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
   return {};
 }
 

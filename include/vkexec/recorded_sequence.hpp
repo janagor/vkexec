@@ -1,5 +1,5 @@
-#ifndef VKEXEC_RECORDED_GRAPH_HPP
-#define VKEXEC_RECORDED_GRAPH_HPP
+#ifndef VKEXEC_RECORDED_SEQUENCE_HPP
+#define VKEXEC_RECORDED_SEQUENCE_HPP
 
 #include <vkexec/detail/pass_execution.hpp>
 
@@ -8,7 +8,7 @@
 namespace vkexec {
 
 //! Owns recording resources until explicit retirement. Does not own Vulkan commands.
-class recorded_graph
+class recorded_sequence
 {
   struct storage
   {
@@ -51,13 +51,13 @@ class recorded_graph
   lifecycle lifecycle_{ lifecycle::retired };
 
 public:
-  recorded_graph() = default;
-  recorded_graph(recorded_graph const &) = delete;
-  auto operator=(recorded_graph const &) -> recorded_graph & = delete;
-  recorded_graph(recorded_graph &&other) noexcept
+  recorded_sequence() = default;
+  recorded_sequence(recorded_sequence const &) = delete;
+  auto operator=(recorded_sequence const &) -> recorded_sequence & = delete;
+  recorded_sequence(recorded_sequence &&other) noexcept
     : storage_(std::move(other.storage_)), lifecycle_(std::exchange(other.lifecycle_, lifecycle::retired))
   {}
-  auto operator=(recorded_graph &&other) noexcept -> recorded_graph &
+  auto operator=(recorded_sequence &&other) noexcept -> recorded_sequence &
   {
     if (this != &other) {
       require_retired();
@@ -66,7 +66,7 @@ public:
     }
     return *this;
   }
-  ~recorded_graph() { require_retired(); }
+  ~recorded_sequence() { require_retired(); }
 
   //! Required after successful submission, including synchronous submit-and-wait.
   //! Prevents abandon(); the caller must subsequently confirm completion.
@@ -118,16 +118,15 @@ public:
   }
 
   template<class Steps>
-  [[nodiscard]] static auto
-    record(context &ctx, VkCommandBuffer cmd, queue_ref queue, detail::prepared_graph const &plan, Steps steps)
-      -> result<recorded_graph>
+  [[nodiscard]] static auto record(context &ctx, VkCommandBuffer cmd, queue_ref queue, Steps steps)
+    -> result<recorded_sequence>
   {
     auto owned = std::make_unique<model<Steps>>(detail::context_access::state(ctx), std::move(steps));
     status recorded;
 #if VKEXEC_HAS_EXCEPTIONS
     try {
 #endif
-      recorded = detail::record_external(ctx, cmd, queue, plan, owned->steps_, owned->cleanup_);
+      recorded = detail::record_external(ctx, cmd, queue, owned->steps_, owned->cleanup_);
 #if VKEXEC_HAS_EXCEPTIONS
     } catch (...) {
       owned->release();
@@ -138,7 +137,7 @@ public:
       owned->release();
       return fail(recorded);
     }
-    recorded_graph result;
+    recorded_sequence result;
     result.storage_ = std::move(owned);
     result.lifecycle_ = lifecycle::recorded;
     return result;
@@ -147,7 +146,7 @@ public:
 private:
   auto require_retired() const noexcept -> void
   {
-    assert(!storage_ && "recorded_graph requires complete() or abandon() before destruction/assignment");
+    assert(!storage_ && "recorded_sequence requires complete() or abandon() before destruction/assignment");
     if (storage_) { std::terminate(); }
   }
 };

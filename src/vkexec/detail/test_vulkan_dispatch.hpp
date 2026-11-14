@@ -16,6 +16,7 @@ struct test_vulkan_dispatch
 {
   VkDevice device_{ VK_NULL_HANDLE };
   std::array<VkQueue, 3> queues_{};
+  PFN_vkCmdPipelineBarrier cmd_pipeline_barrier_{ vkCmdPipelineBarrier };
   PFN_vkQueueSubmit queue_submit_{ vkQueueSubmit };
   PFN_vkGetFenceStatus get_fence_status_{ vkGetFenceStatus };
   PFN_vkWaitForFences wait_for_fences_{ vkWaitForFences };
@@ -41,6 +42,31 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
   return false;
 }
 #endif
+
+inline auto dispatch_pipeline_barrier(VkDevice device,
+  VkCommandBuffer cmd,
+  VkPipelineStageFlags source,
+  VkPipelineStageFlags destination,
+  VkDependencyFlags flags,
+  std::uint32_t memory_count,
+  VkMemoryBarrier const *memory,
+  std::uint32_t buffer_count,
+  VkBufferMemoryBarrier const *buffers,
+  std::uint32_t image_count,
+  VkImageMemoryBarrier const *images) -> void
+{
+#ifdef VKEXEC_TEST_VULKAN_DISPATCH
+  if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device_ == device) {
+    dispatch->cmd_pipeline_barrier_(
+      cmd, source, destination, flags, memory_count, memory, buffer_count, buffers, image_count, images);
+    return;
+  }
+#else
+  (void)device;
+#endif
+  vkCmdPipelineBarrier(
+    cmd, source, destination, flags, memory_count, memory, buffer_count, buffers, image_count, images);
+}
 
 [[nodiscard]] inline auto
   dispatch_queue_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo const *submits, VkFence fence) -> VkResult

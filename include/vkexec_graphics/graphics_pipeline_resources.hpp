@@ -8,7 +8,6 @@
 #include <vkexec/context.hpp>
 #include <vkexec/pipeline.hpp>
 #include <vkexec/resource_table.hpp>
-#include <vkexec/resource_use.hpp>
 #include <vkexec/result.hpp>
 
 #include <vulkan/vulkan.h>
@@ -178,89 +177,23 @@ struct graphics_bind
   VkPipelineLayout layout_{ VK_NULL_HANDLE };
   VkDescriptorSet set_{ VK_NULL_HANDLE };
   graphics_pipeline_config config_{};
-  std::vector<image_use> images_;
-  std::vector<buffer_use> buffers_;
-  resource_metadata_state metadata_{ resource_metadata_state::none };
-
-  //! Supply every shader-accessed resource, including all possible bindless entries.
-  //! Descriptors and resources must remain valid until GPU use completes.
-  [[nodiscard]] auto with_resources(std::vector<image_use> declared_images,
-    std::vector<buffer_use> declared_buffers) const -> graphics_bind
-  {
-    auto result = *this;
-    result.images_ = std::move(declared_images);
-    result.buffers_ = std::move(declared_buffers);
-    result.metadata_ = resource_metadata_state::complete;
-    return result;
-  }
 };
 
 //! Builds a `graphics_bind` from pipeline resources and an optional set.
 [[nodiscard]] inline auto bind_graphics(handles::graphics_pipeline const &pipe, VkDescriptorSet set = VK_NULL_HANDLE)
   -> graphics_bind
 {
-  return graphics_bind{ .pipeline_ = pipe.pipeline_,
-    .layout_ = pipe.pipeline_layout_,
-    .set_ = set,
-    .config_ = pipe.cfg_,
-    .images_ = {},
-    .buffers_ = {},
-    .metadata_ = !pipe.opaque_descriptors_ && pipe.binding_count_ == 0 ? resource_metadata_state::complete
-                                                                       : resource_metadata_state::none };
+  return graphics_bind{
+    .pipeline_ = pipe.pipeline_, .layout_ = pipe.pipeline_layout_, .set_ = set, .config_ = pipe.cfg_
+  };
 }
 
-//! Builds a graphics binding with descriptor resources retained for graph planning.
+//! Builds a graphics binding for an existing descriptor set.
 [[nodiscard]] inline auto bind_graphics(handles::graphics_pipeline const &pipe,
   VkDescriptorSet set,
-  resource_table const &table) -> graphics_bind
+  resource_table const & /*table*/) -> graphics_bind
 {
-  auto bind = bind_graphics(pipe, set);
-  bind.metadata_ = !pipe.opaque_descriptors_ && table.size() == pipe.binding_count_
-                       && pipe.binding_slots_.size() == pipe.binding_count_
-                       && pipe.binding_kinds_.size() == pipe.binding_count_
-                     ? resource_metadata_state::complete
-                     : resource_metadata_state::partial;
-  std::vector<bool> seen(pipe.binding_count_);
-  for (auto const &entry : table.entries()) {
-    auto const &resource = entry.resource_;
-    auto const found = std::ranges::find(pipe.binding_slots_, entry.slot_);
-    if (found == pipe.binding_slots_.end()) {
-      bind.metadata_ = resource_metadata_state::partial;
-      continue;
-    }
-    auto const index = static_cast<std::size_t>(found - pipe.binding_slots_.begin());
-    if (index >= seen.size() || seen.at(index) || index >= pipe.binding_kinds_.size()
-        || resource.kind_ != pipe.binding_kinds_.at(index)) {
-      bind.metadata_ = resource_metadata_state::partial;
-      continue;
-    }
-    seen.at(index) = true;
-    if (resource.kind_ == resource_kind::sampler) { continue; }
-    if (resource.kind_ == resource_kind::storage_buffer) {
-      if (resource.buffer_ == VK_NULL_HANDLE || resource.byte_size_ == 0) {
-        bind.metadata_ = resource_metadata_state::partial;
-        continue;
-      }
-      bind.buffers_.push_back(buffer_use{ .buffer_ = resource.buffer_,
-        .size_ = resource.byte_size_,
-        .usage_ = buffer_usage::storage_graphics,
-        .access_ = resource_access::read_write });
-      continue;
-    }
-    if (resource.image_ == VK_NULL_HANDLE || resource.image_range_.aspectMask == 0) {
-      bind.metadata_ = resource_metadata_state::partial;
-      continue;
-    }
-    bind.images_.push_back(image_use{ .image_ = resource.image_,
-      .range_ = resource.image_range_,
-      .usage_ =
-        resource.kind_ == resource_kind::sampled_image ? image_usage::sampled_graphics : image_usage::storage_graphics,
-      .access_ = resource.kind_ == resource_kind::sampled_image ? resource_access::read : resource_access::read_write,
-      .initial_layout_ = resource.initial_layout_,
-      .layout_ = resource.image_layout_ });
-  }
-  if (std::ranges::find(seen, false) != seen.end()) { bind.metadata_ = resource_metadata_state::partial; }
-  return bind;
+  return bind_graphics(pipe, set);
 }
 
 //! Vertex/index buffer handles for an indexed mesh draw.
