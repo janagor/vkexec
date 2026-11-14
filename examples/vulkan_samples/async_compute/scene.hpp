@@ -20,7 +20,6 @@
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/resource_allocator.hpp>
 #include <vkexec/resource_table.hpp>
-#include <vkexec/resource_use.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec_graphics/graphics.hpp>
 #include <vkexec_graphics/graphics_pipeline_resources.hpp>
@@ -76,7 +75,6 @@ constexpr std::array<float, 4> light_color{ 3.5F, 3.0F, 2.5F, 0.0F };
 constexpr VkFormat hdr_format = VK_FORMAT_R16G16B16A16_SFLOAT;
 constexpr VkFormat depth_format = VK_FORMAT_D32_SFLOAT;
 
-enum class queue_mode : std::uint8_t { single, async };
 
 struct scene_bounds
 {
@@ -132,6 +130,8 @@ struct frame_resources
   std::vector<vkexec::owned::graphics_pipeline> forward_;
   vkexec::owned::graphics_pipeline composite_;
   std::vector<bloom_pass> passes_;
+  VkSemaphore graphics_done_{ VK_NULL_HANDLE };
+  VkSemaphore compute_done_{ VK_NULL_HANDLE };
   bool initialized_{ false };
 };
 
@@ -202,10 +202,14 @@ inline auto check(vkexec::status result) -> void
 }
 
 [[nodiscard]] inline auto scaled_extent(VkExtent2D extent) -> VkExtent2D
-{ return VkExtent2D{ .width = extent.width * hdr_scale, .height = extent.height * hdr_scale }; }
+{
+  return VkExtent2D{ .width = extent.width * hdr_scale, .height = extent.height * hdr_scale };
+}
 
 [[nodiscard]] inline auto half_extent(VkExtent2D extent) -> VkExtent2D
-{ return VkExtent2D{ .width = std::max(1U, extent.width / 2), .height = std::max(1U, extent.height / 2) }; }
+{
+  return VkExtent2D{ .width = std::max(1U, extent.width / 2), .height = std::max(1U, extent.height / 2) };
+}
 
 [[nodiscard]] inline auto make_bloom_image(vkexec::context &ctx, vkexec::vma::allocator &allocator, VkExtent2D extent)
   -> bloom_image
@@ -404,6 +408,16 @@ inline auto check(vkexec::status result) -> void
       frame.bloom_.at(output - 1).extent_,
       output);
   }
+  VkSemaphoreCreateInfo semaphore_info{};
+  semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+  if (vkCreateSemaphore(ctx.device(), &semaphore_info, nullptr, &frame.graphics_done_) != VK_SUCCESS) {
+    vkexec::examples::fail_check("graphics semaphore creation failed");
+  }
+  if (vkCreateSemaphore(ctx.device(), &semaphore_info, nullptr, &frame.compute_done_) != VK_SUCCESS) {
+    vkDestroySemaphore(ctx.device(), frame.graphics_done_, nullptr);
+    frame.graphics_done_ = VK_NULL_HANDLE;
+    vkexec::examples::fail_check("compute semaphore creation failed");
+  }
   return frame;
 }
 
@@ -412,6 +426,10 @@ inline auto destroy_frame(vkexec::context &ctx, frame_resources &frame) -> void
   for (bloom_pass const &pass : frame.passes_) {
     vkexec::free_compute_set(ctx, pass.pipeline_->resources(), pass.set_);
   }
+  if (frame.graphics_done_ != VK_NULL_HANDLE) { vkDestroySemaphore(ctx.device(), frame.graphics_done_, nullptr); }
+  if (frame.compute_done_ != VK_NULL_HANDLE) { vkDestroySemaphore(ctx.device(), frame.compute_done_, nullptr); }
+  frame.graphics_done_ = VK_NULL_HANDLE;
+  frame.compute_done_ = VK_NULL_HANDLE;
 }
 
 [[nodiscard]] constexpr auto depth_range() -> VkImageSubresourceRange

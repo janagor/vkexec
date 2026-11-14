@@ -1,4 +1,4 @@
-add_executable(vkexec_vs_async_compute main.cpp "${PROJECT_SOURCE_DIR}/examples/load_gltf_mesh.cpp")
+add_executable(vkexec_vs_async_compute main.cpp frame.cpp record.cpp "${PROJECT_SOURCE_DIR}/examples/load_gltf_mesh.cpp")
 target_link_libraries(
   vkexec_vs_async_compute
   PRIVATE vkexec::vkexec_options

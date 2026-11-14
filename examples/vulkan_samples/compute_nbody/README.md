@@ -15,7 +15,7 @@ integrates velocity and position, then renders the particles as points:
 position -> calculate acceleration -> integrate -> render -> present
 ```
 
-The two compute passes are in one vkexec pass graph with an explicit
+The two compute passes are in one vkexec pass sequence with an explicit
 `compute_to_compute` barrier. The graph completes before the graphics sender
 starts. Graphics reads the position buffers through storage descriptors.
 
