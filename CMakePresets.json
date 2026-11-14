@@ -173,6 +173,30 @@
         "CMAKE_CXX_COMPILER_RANLIB": "llvm-ranlib",
         "vkexec_USER_LINKER_OPTION": "LLD"
       }
+    },
+    {
+      "name": "unixlike-clang-benchmark",
+      "displayName": "clang benchmark Release",
+      "inherits": "unixlike-clang-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "vkexec_BUILD_BENCHMARKS": "ON",
+        "vkexec_BUILD_TOOLS": "ON",
+        "vkexec_BUILD_EXAMPLES": "OFF",
+        "BUILD_TESTING": "OFF",
+        "vkexec_ENABLE_HARDENING": "OFF",
+        "vkexec_ENABLE_GLOBAL_HARDENING": "OFF",
+        "vkexec_ENABLE_COVERAGE": "OFF",
+        "vkexec_ENABLE_CLANG_TIDY": "OFF",
+        "vkexec_ENABLE_CPPCHECK": "OFF",
+        "vkexec_ENABLE_SANITIZER_ADDRESS": "OFF",
+        "vkexec_ENABLE_SANITIZER_LEAK": "OFF",
+        "vkexec_ENABLE_SANITIZER_UNDEFINED": "OFF",
+        "vkexec_ENABLE_SANITIZER_THREAD": "OFF",
+        "vkexec_ENABLE_SANITIZER_MEMORY": "OFF"
+      }
     }
   ],
   "testPresets": [
