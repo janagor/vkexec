@@ -49,7 +49,7 @@ namespace factory {
      * @param info Filter and addressing parameters.
      */
     [[nodiscard]] auto operator()(context &ctx, sampler_create_info info = {}) const
-    { return make_sender(detail::make_sampler_factory{ .ctx_ = &ctx, .info_ = info }); }
+    { return ::vkexec::detail::defer_result(detail::make_sampler_factory{ .ctx_ = &ctx, .info_ = info }); }
   };
 
   inline constexpr make_sampler_t make_sampler{};

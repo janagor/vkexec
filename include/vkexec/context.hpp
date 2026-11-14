@@ -89,7 +89,7 @@ namespace detail {
  *
  * @see factory::make_context, vulkan_requirements
  */
-struct scheduler_options
+struct context_options
 {
   //! When true, enables Vulkan validation layers if available.
   bool validation_layers_{ false };
@@ -134,7 +134,7 @@ namespace detail {
 
   struct make_context_factory
   {
-    scheduler_options opts_;
+    context_options opts_;
 
     [[nodiscard]] auto operator()() const -> result<std::unique_ptr<context>>;
   };
@@ -161,8 +161,8 @@ namespace factory {
    */
   struct make_context_t
   {
-    [[nodiscard]] auto operator()(scheduler_options const &opts = {}) const
-    { return make_sender(detail::make_context_factory{ .opts_ = opts }); }
+    [[nodiscard]] auto operator()(context_options const &opts = {}) const
+    { return ::vkexec::detail::defer_result(detail::make_context_factory{ .opts_ = opts }); }
   };
 
   inline constexpr make_context_t make_context{};
@@ -176,7 +176,7 @@ namespace factory {
   struct adopt_context_t
   {
     [[nodiscard]] auto operator()(context_adopt_info const &info) const
-    { return make_sender(detail::adopt_context_factory{ .info_ = info }); }
+    { return ::vkexec::detail::defer_result(detail::adopt_context_factory{ .info_ = info }); }
   };
 
   inline constexpr adopt_context_t adopt_context{};
@@ -434,11 +434,11 @@ public:
   explicit context(factory_access /*access*/, uninitialized_tag tag);
   explicit context(factory_access /*access*/,
     instance_only_tag tag,
-    scheduler_options const &opts,
+    context_options const &opts,
     std::vector<char const *> const &instance_extensions);
 
 private:
-  auto init_headless(scheduler_options const &opts) -> status;
+  auto init_headless(context_options const &opts) -> status;
   auto init_adopted(context_adopt_info const &info) -> status;
   auto init_common_resources() -> status;
   auto complete_for_surface(VkSurfaceKHR surface) -> status;

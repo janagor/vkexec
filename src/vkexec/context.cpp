@@ -96,14 +96,14 @@ auto context::init_common_resources() -> status
   return {};
 }
 
-auto context::init_headless(scheduler_options const &opts) -> status
+auto context::init_headless(context_options const &opts) -> status
 {
   impl_->creation_requirements_ = opts.requirements_;
   impl_->capabilities_.api_version_ = context_bootstrap::resolve_api_version(impl_->creation_requirements_);
   context_bootstrap::configure_optional_synchronization2(
     impl_->creation_requirements_, impl_->capabilities_.api_version_);
 
-  scheduler_options effective_opts = opts;
+  context_options effective_opts = opts;
   effective_opts.requirements_ = impl_->creation_requirements_;
   VKEXEC_TRY_ASSIGN(built_instance, context_bootstrap::build_headless_instance(effective_opts, api_version()));
   impl_->instance_ = built_instance;
@@ -172,7 +172,7 @@ auto context::init_adopted(context_adopt_info const &info) -> status
 
 context::context(factory_access /*access*/,
   instance_only_tag tag,
-  scheduler_options const &opts,
+  context_options const &opts,
   std::vector<char const *> const &instance_extensions)
   : impl_(context_bootstrap::make_context_state())
 {
@@ -180,7 +180,7 @@ context::context(factory_access /*access*/,
   impl_->creation_requirements_ = opts.requirements_;
   impl_->capabilities_.api_version_ = context_bootstrap::resolve_api_version(impl_->creation_requirements_);
   context_bootstrap::configure_optional_synchronization2(impl_->creation_requirements_, api_version());
-  scheduler_options effective_opts = opts;
+  context_options effective_opts = opts;
   effective_opts.requirements_ = impl_->creation_requirements_;
   auto built_instance =
     context_bootstrap::build_instance_with_extensions(effective_opts, api_version(), instance_extensions);

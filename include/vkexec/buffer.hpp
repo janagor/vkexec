@@ -85,7 +85,7 @@ namespace factory {
     [[nodiscard]] auto operator()(A &allocator, std::size_t count, T fill) const
     {
       using resource_type = A::buffer_type;
-      auto request = make_sender([count]() -> result<VkDeviceSize> {
+      auto request = ::vkexec::detail::defer_result([count]() -> result<VkDeviceSize> {
         if (count == 0 || count > std::numeric_limits<VkDeviceSize>::max() / sizeof(T)) {
           return fail(errc::invalid_argument, "buffer element count is invalid");
         }
@@ -102,7 +102,7 @@ namespace factory {
                        .alignment_ = alignof(T),
                      })
                    | stdexec::let_value([count, fill = std::move(fill)](resource_type &resource) mutable -> auto {
-                       return make_sender(
+                       return ::vkexec::detail::defer_result(
                          [&resource, count, fill = std::move(fill)]() mutable -> result<buffer<T, resource_type>> {
                            return buffer<T, resource_type>::make_initialized(
                              std::move(resource), count, std::move(fill));

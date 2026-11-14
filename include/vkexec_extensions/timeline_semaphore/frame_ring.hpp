@@ -72,7 +72,7 @@ namespace factory {
      * @param info Slot count and initial image count.
      */
     [[nodiscard]] auto operator()(context &ctx, frame_ring_create_info info) const
-    { return make_sender(::vkexec::detail::make_frame_ring_factory{ .ctx_ = &ctx, .info_ = info }); }
+    { return ::vkexec::detail::defer_result(::vkexec::detail::make_frame_ring_factory{ .ctx_ = &ctx, .info_ = info }); }
   };
 
   inline constexpr make_frame_ring_t make_frame_ring{};

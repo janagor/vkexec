@@ -95,7 +95,7 @@ namespace factory {
      */
     [[nodiscard]] auto operator()(context &ctx, std::uint64_t initial_value = 0) const
     {
-      return make_sender([ctx = &ctx, initial_value]() -> result<owned::timeline_semaphore> {
+      return ::vkexec::detail::defer_result([ctx = &ctx, initial_value]() -> result<owned::timeline_semaphore> {
         return ::vkexec::detail::make_timeline_semaphore(*ctx, initial_value);
       });
     }

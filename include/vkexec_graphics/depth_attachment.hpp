@@ -54,7 +54,7 @@ template<image_allocator A, class MakeAllocator>
                  return factory::make_image_view(ctx, image.handle(), format, VK_IMAGE_ASPECT_DEPTH_BIT)
                         | stdexec::let_value([extent, format, &image, allocator = std::move(allocator)](
                                                owned::image_view &view) mutable -> auto {
-                            return make_sender(
+                            return ::vkexec::detail::defer_result(
                               [extent, format, &image, &view, allocator = std::move(allocator)]() mutable
                                 -> result<depth_attachment> {
                                 VkImage image_handle = image.handle();

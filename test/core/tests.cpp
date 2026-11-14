@@ -16,7 +16,7 @@ static_assert(!std::copy_constructible<vkexec::queue_guard>);
 
 TEST_CASE("vkexec headers compile", "[vkexec]")
 {
-  vkexec::scheduler_options const opts{};
+  vkexec::context_options const opts{};
   (void)opts;
   REQUIRE(true);
 }

@@ -134,10 +134,11 @@ namespace factory {
       std::span<std::uint32_t const> fragment_spirv,
       heap_graphics_layout_desc const &desc) const
     {
-      return make_sender(::vkexec::detail::make_descriptor_graphics_pipeline_spirv_factory{ .ctx_ = &ctx,
-        .vertex_spirv_ = std::vector<std::uint32_t>(vertex_spirv.begin(), vertex_spirv.end()),
-        .fragment_spirv_ = std::vector<std::uint32_t>(fragment_spirv.begin(), fragment_spirv.end()),
-        .desc_ = desc });
+      return ::vkexec::detail::defer_result(
+        ::vkexec::detail::make_descriptor_graphics_pipeline_spirv_factory{ .ctx_ = &ctx,
+          .vertex_spirv_ = std::vector<std::uint32_t>(vertex_spirv.begin(), vertex_spirv.end()),
+          .fragment_spirv_ = std::vector<std::uint32_t>(fragment_spirv.begin(), fragment_spirv.end()),
+          .desc_ = desc });
     }
 
     /**
@@ -153,12 +154,13 @@ namespace factory {
       std::string_view vertex_name = "heap.vert",
       std::string_view fragment_name = "heap.frag") const
     {
-      return make_sender(::vkexec::detail::make_descriptor_graphics_pipeline_glsl_factory{ .ctx_ = &ctx,
-        .vertex_glsl_ = std::string{ vertex_glsl },
-        .fragment_glsl_ = std::string{ fragment_glsl },
-        .desc_ = desc,
-        .vertex_name_ = std::string{ vertex_name },
-        .fragment_name_ = std::string{ fragment_name } });
+      return ::vkexec::detail::defer_result(
+        ::vkexec::detail::make_descriptor_graphics_pipeline_glsl_factory{ .ctx_ = &ctx,
+          .vertex_glsl_ = std::string{ vertex_glsl },
+          .fragment_glsl_ = std::string{ fragment_glsl },
+          .desc_ = desc,
+          .vertex_name_ = std::string{ vertex_name },
+          .fragment_name_ = std::string{ fragment_name } });
     }
   };
 

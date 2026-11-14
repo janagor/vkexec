@@ -108,7 +108,7 @@ namespace factory {
      */
     [[nodiscard]] auto operator()(context &ctx, std::span<std::uint32_t const> spirv, layout_desc const &desc) const
     {
-      return make_sender(::vkexec::detail::make_compute_pipeline_spirv_factory{
+      return ::vkexec::detail::defer_result(::vkexec::detail::make_compute_pipeline_spirv_factory{
         .ctx_ = &ctx, .spirv_ = std::vector<std::uint32_t>(spirv.begin(), spirv.end()), .desc_ = desc });
     }
 
@@ -125,7 +125,7 @@ namespace factory {
       layout_desc const &desc,
       std::string_view name = "vkexec.comp") const
     {
-      return make_sender(::vkexec::detail::make_compute_pipeline_glsl_factory{
+      return ::vkexec::detail::defer_result(::vkexec::detail::make_compute_pipeline_glsl_factory{
         .ctx_ = &ctx, .glsl_ = std::string{ glsl }, .desc_ = desc, .name_ = std::string{ name } });
     }
 
@@ -210,17 +210,17 @@ namespace owned {
 
     //! Sender that allocates an empty descriptor set from this pipeline's pool.
     [[nodiscard]] auto allocate_set_sender() const
-    { return make_sender(detail::allocate_set_factory{ .pipe_ = this }); }
+    { return ::vkexec::detail::defer_result(detail::allocate_set_factory{ .pipe_ = this }); }
     //! Sender that writes `buffers` into `set`.
     [[nodiscard]] auto update_set_sender(VkDescriptorSet set, std::span<storage_binding const> buffers) const
     {
-      return make_sender(detail::update_set_factory{
+      return ::vkexec::detail::defer_result(detail::update_set_factory{
         .pipe_ = this, .set_ = set, .buffers_ = std::vector<storage_binding>(buffers.begin(), buffers.end()) });
     }
     //! Sender that writes a generic resource table into `set`.
     [[nodiscard]] auto update_set_sender(VkDescriptorSet set, resource_table resources) const
     {
-      return make_sender(
+      return ::vkexec::detail::defer_result(
         detail::update_resources_factory{ .pipe_ = this, .set_ = set, .resources_ = std::move(resources) });
     }
 
@@ -273,13 +273,16 @@ struct bound_compute_pipeline
 [[nodiscard]] inline auto bind_storage_sender(owned::compute_pipeline const &pipe,
   std::span<storage_binding const> buffers)
 {
-  return make_sender(detail::bind_storage_factory{
+  return ::vkexec::detail::defer_result(detail::bind_storage_factory{
     .pipe_ = &pipe, .buffers_ = std::vector<storage_binding>(buffers.begin(), buffers.end()) });
 }
 
 //! Allocates and writes a descriptor set for generic compute resources.
 [[nodiscard]] inline auto bind_resources_sender(owned::compute_pipeline const &pipe, resource_table resources)
-{ return make_sender(detail::bind_resources_factory{ .pipe_ = &pipe, .resources_ = std::move(resources) }); }
+{
+  return ::vkexec::detail::defer_result(
+    detail::bind_resources_factory{ .pipe_ = &pipe, .resources_ = std::move(resources) });
+}
 
 //! Uploads push constants using `pipe.resources().pipeline_layout_`.
 template<typename T>

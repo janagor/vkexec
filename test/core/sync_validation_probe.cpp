@@ -52,7 +52,7 @@ struct messenger
 // It deliberately records a hazard, observes validation, then discards the buffer.
 auto main() -> int
 {
-  vkexec::scheduler_options options{};
+  vkexec::context_options options{};
   options.validation_layers_ = true;
   auto made = vkexec::try_sync_wait_value(vkexec::factory::make_context(options));
   if (!made) {

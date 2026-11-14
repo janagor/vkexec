@@ -46,7 +46,7 @@ struct test_allocator
 [[nodiscard]] auto
   tag_invoke(vkexec::allocate_buffer_t /*tag*/, test_allocator &allocator, vkexec::buffer_create_info info)
 {
-  return vkexec::make_sender([&allocator, info]() -> vkexec::result<test_buffer> {
+  return ::vkexec::detail::defer_result([&allocator, info]() -> vkexec::result<test_buffer> {
     ++allocator.allocations_;
     allocator.last_info_ = info;
     return test_buffer{ std::vector<std::byte>(static_cast<std::size_t>(info.size_)) };

@@ -202,7 +202,7 @@ namespace factory {
      * @param cfg Initial extent, Vulkan options, extensions, and surface factory.
      */
     [[nodiscard]] auto operator()(presenter_config cfg) const
-    { return make_sender(::vkexec::detail::make_presenter_factory{ .cfg_ = std::move(cfg) }); }
+    { return ::vkexec::detail::defer_result(::vkexec::detail::make_presenter_factory{ .cfg_ = std::move(cfg) }); }
   };
 
   inline constexpr make_presenter_t make_presenter{};
@@ -215,7 +215,10 @@ namespace factory {
   struct make_headless_presenter_t
   {
     [[nodiscard]] auto operator()(presenter_config cfg) const
-    { return make_sender(::vkexec::detail::make_headless_presenter_factory{ .cfg_ = std::move(cfg) }); }
+    {
+      return ::vkexec::detail::defer_result(
+        ::vkexec::detail::make_headless_presenter_factory{ .cfg_ = std::move(cfg) });
+    }
     //! Headless presenter with default config.
     [[nodiscard]] auto operator()() const { return (*this)(presenter_config{}); }
   };

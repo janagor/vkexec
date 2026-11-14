@@ -147,7 +147,10 @@ namespace factory {
   struct make_image_t
   {
     [[nodiscard]] auto operator()(allocator &allocator, image_create_info info) const
-    { return make_sender(::vkexec::detail::make_image_factory{ .allocator_ = &allocator, .info_ = info }); }
+    {
+      return ::vkexec::detail::defer_result(
+        ::vkexec::detail::make_image_factory{ .allocator_ = &allocator, .info_ = info });
+    }
   };
 
   inline constexpr make_image_t make_image{};
@@ -191,7 +194,10 @@ namespace factory {
 }// namespace factory
 
 [[nodiscard]] inline auto tag_invoke(allocate_image_t /*tag*/, allocator &alloc, ::vkexec::image_create_info info)
-{ return make_sender(::vkexec::detail::make_generic_image_factory{ .allocator_ = &alloc, .info_ = std::move(info) }); }
+{
+  return ::vkexec::detail::defer_result(
+    ::vkexec::detail::make_generic_image_factory{ .allocator_ = &alloc, .info_ = std::move(info) });
+}
 
 static_assert(image_allocator<allocator>);
 

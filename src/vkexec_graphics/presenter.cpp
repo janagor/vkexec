@@ -119,7 +119,7 @@ auto owned::presenter::init(config cfg) -> status
 
   ctx_ = std::make_unique<::vkexec::context>(context::factory_access{},
     context::instance_only_tag{},
-    scheduler_options{
+    context_options{
       .validation_layers_ = cfg_.validation_layers_,
       .requirements_ = cfg_.requirements_,
     },

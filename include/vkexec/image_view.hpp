@@ -45,7 +45,10 @@ namespace factory {
   struct make_image_view_t
   {
     [[nodiscard]] auto operator()(context &ctx, VkImage image, image_view_create_info info) const
-    { return make_sender(detail::make_image_view_factory{ .ctx_ = &ctx, .image_ = image, .info_ = info }); }
+    {
+      return ::vkexec::detail::defer_result(
+        detail::make_image_view_factory{ .ctx_ = &ctx, .image_ = image, .info_ = info });
+    }
 
     /**
      * Creates a 2D image view for raw Vulkan image facts.

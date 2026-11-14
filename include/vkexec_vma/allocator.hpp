@@ -72,7 +72,7 @@ namespace factory {
   struct make_allocator_t
   {
     [[nodiscard]] auto operator()(context &ctx) const
-    { return make_sender(detail::make_allocator_factory{ .ctx_ = &ctx }); }
+    { return ::vkexec::detail::defer_result(detail::make_allocator_factory{ .ctx_ = &ctx }); }
   };
 
   inline constexpr make_allocator_t make_allocator{};
@@ -80,7 +80,7 @@ namespace factory {
   struct adopt_allocator_t
   {
     [[nodiscard]] auto operator()(context &ctx, VmaAllocator handle) const
-    { return make_sender(detail::adopt_allocator_factory{ .ctx_ = &ctx, .handle_ = handle }); }
+    { return ::vkexec::detail::defer_result(detail::adopt_allocator_factory{ .ctx_ = &ctx, .handle_ = handle }); }
   };
 
   inline constexpr adopt_allocator_t adopt_allocator{};

@@ -55,7 +55,7 @@ template<class... Values>
 template<class Sender> [[nodiscard]] auto sync_wait_sender(Sender &&sender)
 { return try_sync_wait(std::forward<Sender>(sender)); }
 
-[[nodiscard]] inline auto require_context(scheduler_options const &opts = {}) -> std::unique_ptr<context>
+[[nodiscard]] inline auto require_context(context_options const &opts = {}) -> std::unique_ptr<context>
 {
   auto configured = opts;
   bool const require_validation =

@@ -113,78 +113,78 @@ namespace detail {
 #pragma warning(pop)
 #endif
 
-}// namespace detail
+  template<class F>
+  concept factory_callable = detail::factory_result<decltype(std::declval<F &>()())>;
 
-template<class F>
-concept factory_callable = detail::factory_result<decltype(std::declval<F &>()())>;
-
-/**
- * Synchronous sender backed by a concrete result-returning callable.
- *
- * The callable is invoked when the operation is started. Its `result<T>` or
- * `status` return value is mapped to `set_value` / `set_error`, with pre-start
- * cancellation mapped to `set_stopped`.
- *
- * Prefer `make_sender()` for construction. This type is an implementation
- * utility for synchronous factory CPOs rather than a primary user-facing API.
- */
-template<factory_callable F> struct factory_sender
-{
-  using factory_type = F;
-  using result_type = detail::factory_result_type<F>;
-  using traits = detail::factory_result_traits<result_type>;
-  using value_type = traits::value_type;
-  using sender_concept = stdexec::sender_t;
-  using completion_signatures = traits::completion_signatures;
-
-  VKEXEC_NO_UNIQUE_ADDRESS F factory_;
-
-  template<class Receiver> struct op_state
+  /**
+   * Synchronous sender backed by a concrete result-returning callable.
+   *
+   * The callable is invoked when the operation is started. Its `result<T>` or
+   * `status` return value is mapped to `set_value` / `set_error`, with pre-start
+   * cancellation mapped to `set_stopped`.
+   *
+   * Prefer `::vkexec::detail::defer_result()` for construction. This type is an implementation
+   * utility for synchronous factory CPOs rather than a primary user-facing API.
+   */
+  template<factory_callable F> struct factory_sender
   {
+    using factory_type = F;
+    using result_type = detail::factory_result_type<F>;
+    using traits = detail::factory_result_traits<result_type>;
+    using value_type = traits::value_type;
+    using sender_concept = stdexec::sender_t;
+    using completion_signatures = traits::completion_signatures;
+
     VKEXEC_NO_UNIQUE_ADDRESS F factory_;
-    Receiver receiver_;
 
-    auto start() noexcept -> void
+    template<class Receiver> struct op_state
     {
-      if (detail::receiver_stop_requested(receiver_)) {
-        stdexec::set_stopped(std::move(receiver_));
-        return;
-      }
+      VKEXEC_NO_UNIQUE_ADDRESS F factory_;
+      Receiver receiver_;
 
-      std::optional<detail::factory_completion<value_type>> completion;
+      auto start() noexcept -> void
+      {
+        if (detail::receiver_stop_requested(receiver_)) {
+          stdexec::set_stopped(std::move(receiver_));
+          return;
+        }
+
+        std::optional<detail::factory_completion<value_type>> completion;
 #if VKEXEC_HAS_EXCEPTIONS
-      try {
+        try {
 #endif
-        completion.emplace(detail::invoke_factory(factory_));
+          completion.emplace(detail::invoke_factory(factory_));
 #if VKEXEC_HAS_EXCEPTIONS
-      } catch (...) {
-        stdexec::set_error(std::move(receiver_), unexpected_exception_error());
-        return;
-      }
+        } catch (...) {
+          stdexec::set_error(std::move(receiver_), unexpected_exception_error());
+          return;
+        }
 #endif
 
-      detail::deliver_factory_completion(std::move(receiver_), std::move(*completion));
-    }
+        detail::deliver_factory_completion(std::move(receiver_), std::move(*completion));
+      }
+    };
+
+    template<class Receiver>
+      requires std::copy_constructible<F>
+    [[nodiscard]] auto connect(Receiver receiver) const & noexcept(
+      std::is_nothrow_copy_constructible_v<F> && std::is_nothrow_move_constructible_v<Receiver>) -> op_state<Receiver>
+    { return op_state<Receiver>{ .factory_ = factory_, .receiver_ = std::move(receiver) }; }
+
+    template<class Receiver>
+      requires std::move_constructible<F>
+    [[nodiscard]] auto connect(Receiver receiver) && noexcept(
+      std::is_nothrow_move_constructible_v<F> && std::is_nothrow_move_constructible_v<Receiver>) -> op_state<Receiver>
+    { return op_state<Receiver>{ .factory_ = std::move(factory_), .receiver_ = std::move(receiver) }; }
   };
 
-  template<class Receiver>
-    requires std::copy_constructible<F>
-  [[nodiscard]] auto connect(Receiver receiver) & noexcept(
-    std::is_nothrow_copy_constructible_v<F> && std::is_nothrow_move_constructible_v<Receiver>) -> op_state<Receiver>
-  { return op_state<Receiver>{ .factory_ = factory_, .receiver_ = std::move(receiver) }; }
+  //! Builds a `factory_sender` from a callable returning `result<T>` or `status`.
+  template<class F>
+    requires factory_callable<std::decay_t<F>>
+  [[nodiscard]] auto defer_result(F &&factory) -> factory_sender<std::decay_t<F>>
+  { return factory_sender<std::decay_t<F>>{ .factory_ = std::forward<F>(factory) }; }
 
-  template<class Receiver>
-    requires std::move_constructible<F>
-  [[nodiscard]] auto connect(Receiver receiver) && noexcept(
-    std::is_nothrow_move_constructible_v<F> && std::is_nothrow_move_constructible_v<Receiver>) -> op_state<Receiver>
-  { return op_state<Receiver>{ .factory_ = std::move(factory_), .receiver_ = std::move(receiver) }; }
-};
-
-//! Builds a `factory_sender` from a callable returning `result<T>` or `status`.
-template<class F>
-  requires factory_callable<std::decay_t<F>>
-[[nodiscard]] auto make_sender(F &&factory) -> factory_sender<std::decay_t<F>>
-{ return factory_sender<std::decay_t<F>>{ .factory_ = std::forward<F>(factory) }; }
+}// namespace detail
 
 }// namespace vkexec
 

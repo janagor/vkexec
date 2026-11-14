@@ -83,7 +83,7 @@ namespace factory {
       std::span<std::uint32_t const> fragment_spirv,
       resource_table resources) const
     {
-      return make_sender(::vkexec::detail::make_graphics_pipeline_resources_factory{ .ctx_ = &ctx,
+      return ::vkexec::detail::defer_result(::vkexec::detail::make_graphics_pipeline_resources_factory{ .ctx_ = &ctx,
         .render_pass_ = render_pass,
         .cfg_ = cfg,
         .vertex_spirv_ = std::vector<std::uint32_t>(vertex_spirv.begin(), vertex_spirv.end()),
@@ -108,7 +108,7 @@ namespace factory {
       std::span<std::uint32_t const> fragment_spirv,
       std::span<storage_binding const> buffers = {}) const
     {
-      return make_sender(::vkexec::detail::make_graphics_pipeline_spirv_factory{ .ctx_ = &ctx,
+      return ::vkexec::detail::defer_result(::vkexec::detail::make_graphics_pipeline_spirv_factory{ .ctx_ = &ctx,
         .render_pass_ = render_pass,
         .cfg_ = cfg,
         .vertex_spirv_ = std::vector<std::uint32_t>(vertex_spirv.begin(), vertex_spirv.end()),
@@ -132,7 +132,7 @@ namespace factory {
       std::string_view fragment_glsl,
       std::span<storage_binding const> buffers = {}) const
     {
-      return make_sender(::vkexec::detail::make_graphics_pipeline_glsl_factory{ .ctx_ = &ctx,
+      return ::vkexec::detail::defer_result(::vkexec::detail::make_graphics_pipeline_glsl_factory{ .ctx_ = &ctx,
         .render_pass_ = render_pass,
         .cfg_ = cfg,
         .vertex_glsl_ = std::string{ vertex_glsl },

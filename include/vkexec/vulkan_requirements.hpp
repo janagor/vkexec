@@ -54,7 +54,7 @@ private:
  * Library baselines from `vulkan_library` are merged in (never removed) when the
  * context is built. Raise `api_version_*` or append extensions/features as needed.
  *
- * @see factory::make_context, scheduler_options, vulkan_library
+ * @see factory::make_context, context_options, vulkan_library
  */
 struct vulkan_requirements
 {

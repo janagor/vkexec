@@ -215,10 +215,11 @@ namespace factory {
                               .shader_device_address_ = true,
                             })
                           | stdexec::let_value([&host, &staging](resource_type &device) -> auto {
-                              return make_sender([&host, &staging, &device]() -> result<tensor<T, resource_type>> {
-                                return tensor<T, resource_type>::make_initialized(
-                                  std::move(staging), std::move(device), std::move(host));
-                              });
+                              return ::vkexec::detail::defer_result(
+                                [&host, &staging, &device]() -> result<tensor<T, resource_type>> {
+                                  return tensor<T, resource_type>::make_initialized(
+                                    std::move(staging), std::move(device), std::move(host));
+                                });
                             });
                  });
       });
@@ -232,12 +233,13 @@ namespace factory {
       requires std::is_trivially_copyable_v<T>
     [[nodiscard]] auto operator()(A &allocator, std::size_t count, T fill) const
     {
-      auto prepared = make_sender([count, fill = std::move(fill)]() mutable -> result<std::vector<T>> {
-        if (count == 0 || count > std::numeric_limits<VkDeviceSize>::max() / sizeof(T)) {
-          return fail(errc::invalid_argument, "tensor element count is invalid");
-        }
-        return std::vector<T>(count, fill);
-      });
+      auto prepared =
+        ::vkexec::detail::defer_result([count, fill = std::move(fill)]() mutable -> result<std::vector<T>> {
+          if (count == 0 || count > std::numeric_limits<VkDeviceSize>::max() / sizeof(T)) {
+            return fail(errc::invalid_argument, "tensor element count is invalid");
+          }
+          return std::vector<T>(count, fill);
+        });
       return detail::make_tensor_from_values_sender<T>(allocator, std::move(prepared));
     }
 
@@ -245,7 +247,7 @@ namespace factory {
       requires std::is_trivially_copyable_v<T>
     [[nodiscard]] auto operator()(A &allocator, std::span<T const> values) const
     {
-      auto prepared = make_sender([values]() -> result<std::vector<T>> {
+      auto prepared = ::vkexec::detail::defer_result([values]() -> result<std::vector<T>> {
         if (values.empty() || values.size() > std::numeric_limits<VkDeviceSize>::max() / sizeof(T)) {
           return fail(errc::invalid_argument, "tensor element count is invalid");
         }
@@ -258,7 +260,7 @@ namespace factory {
       requires std::is_trivially_copyable_v<T>
     [[nodiscard]] auto operator()(A &allocator, std::vector<T> values) const
     {
-      auto prepared = make_sender([values = std::move(values)]() mutable -> result<std::vector<T>> {
+      auto prepared = ::vkexec::detail::defer_result([values = std::move(values)]() mutable -> result<std::vector<T>> {
         if (values.empty() || values.size() > std::numeric_limits<VkDeviceSize>::max() / sizeof(T)) {
           return fail(errc::invalid_argument, "tensor element count is invalid");
         }

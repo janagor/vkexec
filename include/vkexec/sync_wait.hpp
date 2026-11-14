@@ -209,8 +209,13 @@ template<detail::sync_waitable_sender Sender>
  * @param sender Sender to start and wait for.
  */
 template<detail::sync_waitable_sender Sender>
-[[nodiscard]] auto try_sync_wait(Sender &&sender) -> detail::sync_wait_outcome_t<Sender>
+[[nodiscard]] auto wait_outcome(Sender &&sender) -> detail::sync_wait_outcome_t<Sender>
 { return detail::sync_wait_outcome_impl(std::forward<Sender>(sender)); }
+
+//! Compatibility spelling for wait_outcome().
+template<detail::sync_waitable_sender Sender>
+[[nodiscard]] auto try_sync_wait(Sender &&sender) -> detail::sync_wait_outcome_t<Sender>
+{ return wait_outcome(std::forward<Sender>(sender)); }
 
 /**
  * Blocks until `sender` completes and unwraps its single value completion.

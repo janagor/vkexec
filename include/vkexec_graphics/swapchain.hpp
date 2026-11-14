@@ -74,7 +74,7 @@ namespace factory {
      * @param info Surface, extent, and present preferences.
      */
     [[nodiscard]] auto operator()(context &ctx, swapchain_create_info info) const
-    { return make_sender(::vkexec::detail::make_swapchain_factory{ .ctx_ = &ctx, .info_ = info }); }
+    { return ::vkexec::detail::defer_result(::vkexec::detail::make_swapchain_factory{ .ctx_ = &ctx, .info_ = info }); }
   };
 
   inline constexpr make_swapchain_t make_swapchain{};

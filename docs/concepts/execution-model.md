@@ -16,7 +16,7 @@ Composing `stdexec::schedule(ctx->get_scheduler()) | vkexec::compute_pass(...)` 
 
 The completion agent observes the submission fence. Once GPU work finishes, value completion moves to the context host scheduler. Any `after_gpu` actions run there before the downstream receiver sees `set_value`. A pass-local GPU barrier orders memory accesses within a graph; it is separate from this host completion step.
 
-Use `vkexec::sync_wait` when the current thread must see results before continuing, or connect the sender to a receiver for asynchronous completion. [The first program](../getting-started/first-program.md) demonstrates the blocking boundary. [Execution architecture](../architecture/execution.md) describes the implementation path.
+Use `stdexec::sync_wait` when the current thread must see results before continuing. Use `vkexec::wait_outcome` for explicit typed error and stop inspection, including builds without exceptions, or connect the sender to a receiver for asynchronous completion. [The first program](../getting-started/first-program.md) demonstrates the blocking boundary. [Execution architecture](../architecture/execution.md) describes the implementation path.
 
 ## Graphics draw completion
 

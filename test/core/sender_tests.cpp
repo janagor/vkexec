@@ -118,21 +118,21 @@ struct no_value_sender
 template<class Sender>
 concept sync_wait_value_tuple_well_formed = requires { typename vkexec::detail::sync_wait_value_tuple_t<Sender>; };
 
-static_assert(stdexec::sender<vkexec::factory_sender<empty_factory>>);
-static_assert(stdexec::sender<vkexec::factory_sender<status_factory>>);
+static_assert(stdexec::sender<vkexec::detail::factory_sender<empty_factory>>);
+static_assert(stdexec::sender<vkexec::detail::factory_sender<status_factory>>);
 
-static_assert(std::same_as<vkexec::factory_sender<empty_factory>::completion_signatures,
+static_assert(std::same_as<vkexec::detail::factory_sender<empty_factory>::completion_signatures,
   stdexec::
     completion_signatures<stdexec::set_value_t(int), stdexec::set_error_t(vkexec::error), stdexec::set_stopped_t()>>);
 
-static_assert(std::same_as<vkexec::factory_sender<status_factory>::completion_signatures,
+static_assert(std::same_as<vkexec::detail::factory_sender<status_factory>::completion_signatures,
   stdexec::
     completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(vkexec::error), stdexec::set_stopped_t()>>);
 
-static_assert(std::move_constructible<vkexec::factory_sender<move_only_factory>>);
-static_assert(!std::copy_constructible<vkexec::factory_sender<move_only_factory>>);
-static_assert(stdexec::sender<vkexec::factory_sender<move_only_factory>>);
-static_assert(std::copy_constructible<vkexec::factory_sender<copyable_factory>>);
+static_assert(std::move_constructible<vkexec::detail::factory_sender<move_only_factory>>);
+static_assert(!std::copy_constructible<vkexec::detail::factory_sender<move_only_factory>>);
+static_assert(stdexec::sender<vkexec::detail::factory_sender<move_only_factory>>);
+static_assert(std::copy_constructible<vkexec::detail::factory_sender<copyable_factory>>);
 static_assert(std::move_constructible<move_construct_only>);
 static_assert(!std::is_move_assignable_v<move_construct_only>);
 
@@ -164,16 +164,16 @@ TEST_CASE("sync_wait returns values with a stable return type", "[vkexec][sender
 TEST_CASE("factory_sender preserves concrete callable type", "[vkexec][sender]")
 {
   auto lambda = []() -> vkexec::result<int> { return expected_value; };
-  auto sndr = vkexec::make_sender(lambda);
+  auto sndr = ::vkexec::detail::defer_result(lambda);
 
-  STATIC_REQUIRE(std::same_as<decltype(sndr), vkexec::factory_sender<decltype(lambda)>>);
+  STATIC_REQUIRE(std::same_as<decltype(sndr), vkexec::detail::factory_sender<decltype(lambda)>>);
   REQUIRE(vkexec::try_sync_wait_value(sndr).has_value());
 }
 
 TEST_CASE("factory_sender completes with a value", "[vkexec][sender]")
 {
   auto outcome =
-    vkexec::try_sync_wait_value(vkexec::make_sender([]() -> vkexec::result<int> { return expected_value; }));
+    vkexec::try_sync_wait_value(::vkexec::detail::defer_result([]() -> vkexec::result<int> { return expected_value; }));
   REQUIRE(outcome.has_value());
   REQUIRE(vkexec::expected_take(outcome) == expected_value);
 }
@@ -181,21 +181,21 @@ TEST_CASE("factory_sender completes with a value", "[vkexec][sender]")
 TEST_CASE("factory_sender completes with an error", "[vkexec][sender]")
 {
   auto outcome = vkexec::try_sync_wait(
-    vkexec::make_sender([]() -> vkexec::result<int> { return vkexec::fail(vkexec::errc::unsupported); }));
+    ::vkexec::detail::defer_result([]() -> vkexec::result<int> { return vkexec::fail(vkexec::errc::unsupported); }));
   REQUIRE(outcome.failed());
   REQUIRE(outcome.take_error().code_ == vkexec::make_error_code(vkexec::errc::unsupported));
 }
 
 TEST_CASE("factory_sender status completes successfully", "[vkexec][sender]")
 {
-  auto outcome = vkexec::try_sync_wait(vkexec::make_sender([]() -> vkexec::status { return {}; }));
+  auto outcome = vkexec::try_sync_wait(::vkexec::detail::defer_result([]() -> vkexec::status { return {}; }));
   REQUIRE(outcome.has_value());
 }
 
 TEST_CASE("factory_sender status completes with an error", "[vkexec][sender]")
 {
   auto outcome = vkexec::try_sync_wait(
-    vkexec::make_sender([]() -> vkexec::status { return vkexec::fail(vkexec::errc::invalid_argument); }));
+    ::vkexec::detail::defer_result([]() -> vkexec::status { return vkexec::fail(vkexec::errc::invalid_argument); }));
   REQUIRE(outcome.failed());
   REQUIRE(outcome.take_error().code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
 }
@@ -206,7 +206,7 @@ TEST_CASE("factory_sender respects pre-requested stop", "[vkexec][sender]")
   stdexec::inplace_stop_source source;
   source.request_stop();
 
-  auto stopped_sndr = stdexec::write_env(vkexec::make_sender([&invoked]() -> vkexec::result<int> {
+  auto stopped_sndr = stdexec::write_env(::vkexec::detail::defer_result([&invoked]() -> vkexec::result<int> {
     invoked = true;
     return expected_value;
   }),
@@ -220,7 +220,7 @@ TEST_CASE("factory_sender respects pre-requested stop", "[vkexec][sender]")
 TEST_CASE("factory_sender supports move-only factories", "[vkexec][sender]")
 {
   auto ptr = std::make_unique<int>(expected_value);
-  auto sndr = vkexec::make_sender([ptr = std::move(ptr)]() mutable -> vkexec::result<int> { return *ptr; });
+  auto sndr = ::vkexec::detail::defer_result([ptr = std::move(ptr)]() mutable -> vkexec::result<int> { return *ptr; });
 
   auto outcome = vkexec::try_sync_wait_value(std::move(sndr));
   REQUIRE(outcome.has_value());
@@ -229,8 +229,8 @@ TEST_CASE("factory_sender supports move-only factories", "[vkexec][sender]")
 
 TEST_CASE("factory_sender does not require move-assignable values", "[vkexec][sender]")
 {
-  auto sndr =
-    vkexec::make_sender([]() -> vkexec::result<move_construct_only> { return move_construct_only{ expected_value }; });
+  auto sndr = ::vkexec::detail::defer_result(
+    []() -> vkexec::result<move_construct_only> { return move_construct_only{ expected_value }; });
 
   auto outcome = vkexec::try_sync_wait_value(sndr);
   REQUIRE(outcome.has_value());
@@ -239,7 +239,7 @@ TEST_CASE("factory_sender does not require move-assignable values", "[vkexec][se
 
 TEST_CASE("factory_sender copyable factory supports lvalue connect", "[vkexec][sender]")
 {
-  auto sndr = vkexec::make_sender(copyable_factory{});
+  auto sndr = ::vkexec::detail::defer_result(copyable_factory{});
   auto outcome = vkexec::try_sync_wait_value(sndr);
   REQUIRE(outcome.has_value());
   REQUIRE(vkexec::expected_take(outcome) == expected_value);
@@ -252,7 +252,7 @@ TEST_CASE("factory_sender copyable factory supports lvalue connect", "[vkexec][s
 #if VKEXEC_HAS_EXCEPTIONS
 TEST_CASE("sync_wait converts sender errors to system_error", "[vkexec][sender]")
 {
-  auto sndr = vkexec::make_sender(
+  auto sndr = ::vkexec::detail::defer_result(
     []() -> vkexec::result<int> { return vkexec::fail(vkexec::errc::unsupported, "unsupported test operation"); });
   REQUIRE_THROWS_AS(vkexec::sync_wait(sndr), std::system_error);
 }
@@ -263,7 +263,8 @@ TEST_CASE("sync_wait terminates on sender error without exceptions", "[vkexec][s
   REQUIRE(child >= 0);
   if (child == 0) {
     std::set_terminate([]() -> void { _exit(terminate_exit_code); });
-    auto sndr = vkexec::make_sender([]() -> vkexec::result<int> { return vkexec::fail(vkexec::errc::unsupported); });
+    auto sndr =
+      ::vkexec::detail::defer_result([]() -> vkexec::result<int> { return vkexec::fail(vkexec::errc::unsupported); });
     (void)vkexec::sync_wait(sndr);
     _exit(0);
   }
@@ -287,11 +288,51 @@ TEST_CASE("normalized sender maps stdexec exceptions to vkexec error", "[vkexec]
 
 TEST_CASE("factory_sender maps factory exceptions to set_error", "[vkexec][sender]")
 {
-  auto outcome =
-    vkexec::try_sync_wait(vkexec::make_sender([]() -> vkexec::result<int> { throw std::runtime_error("boom"); }));
+  auto outcome = vkexec::try_sync_wait(
+    ::vkexec::detail::defer_result([]() -> vkexec::result<int> { throw std::runtime_error("boom"); }));
   REQUIRE(outcome.failed());
   REQUIRE(outcome.take_error().code_ == vkexec::unexpected_exception_error().code_);
 }
 #endif
 
 // NOLINTEND(readability-function-cognitive-complexity)
+
+TEST_CASE("standard wait supports move-only factory values", "[vkexec][sender]")
+{
+  auto outcome = stdexec::sync_wait(vkexec::detail::defer_result(
+    []() -> vkexec::result<std::unique_ptr<int>> { return std::make_unique<int>(expected_value); }));
+  REQUIRE(outcome.has_value());
+  REQUIRE(*std::get<0>(*outcome) == expected_value);
+}
+
+TEST_CASE("standard wait distinguishes stopped completion", "[vkexec][sender]")
+{
+  stdexec::inplace_stop_source stop;
+  stop.request_stop();
+  bool invoked = false;
+  auto sender = stdexec::write_env(vkexec::detail::defer_result([&]() -> vkexec::result<int> {
+    invoked = true;
+    return expected_value;
+  }),
+    stdexec::prop{ stdexec::get_stop_token, stop.get_token() });
+  REQUIRE_FALSE(stdexec::sync_wait(std::move(sender)).has_value());
+  REQUIRE_FALSE(invoked);
+}
+
+TEST_CASE("outcome wait retains typed errors in every exception mode", "[vkexec][sender]")
+{
+  auto outcome = vkexec::wait_outcome(vkexec::detail::defer_result(
+    []() -> vkexec::result<int> { return vkexec::fail(vkexec::errc::unsupported, "typed error"); }));
+  REQUIRE(outcome.failed());
+  REQUIRE_FALSE(outcome.stopped_);
+  REQUIRE(outcome.error_->code_ == vkexec::make_error_code(vkexec::errc::unsupported));
+}
+
+#if VKEXEC_HAS_EXCEPTIONS
+TEST_CASE("standard wait throws the original vkexec error type", "[vkexec][sender]")
+{
+  auto sender =
+    vkexec::detail::defer_result([]() -> vkexec::result<int> { return vkexec::fail(vkexec::errc::unsupported); });
+  REQUIRE_THROWS_AS(stdexec::sync_wait(std::move(sender)), vkexec::error);
+}
+#endif

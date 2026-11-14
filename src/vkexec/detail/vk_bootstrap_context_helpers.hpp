@@ -159,7 +159,7 @@ inline auto merge_features(vulkan_requirements const &requirements) -> VkPhysica
 }
 
 inline auto configure_instance_builder(vkb::InstanceBuilder &builder,
-  scheduler_options const &opts,
+  context_options const &opts,
   std::uint32_t api_version,
   std::span<char const *const> extra_instance_extensions) -> void
 {
@@ -278,7 +278,7 @@ inline auto apply_optional_device_requests(vkb::PhysicalDevice &physical_device,
   }
 }
 
-inline auto build_headless_instance(scheduler_options const &opts, std::uint32_t api_version) -> result<vkb::Instance>
+inline auto build_headless_instance(context_options const &opts, std::uint32_t api_version) -> result<vkb::Instance>
 {
   vkb::InstanceBuilder builder{};
   configure_instance_builder(builder, opts, api_version, {});
@@ -288,7 +288,7 @@ inline auto build_headless_instance(scheduler_options const &opts, std::uint32_t
   return detail::vkb_take(built);
 }
 
-inline auto build_instance_with_extensions(scheduler_options const &opts,
+inline auto build_instance_with_extensions(context_options const &opts,
   std::uint32_t api_version,
   std::vector<char const *> const &extra_instance_extensions) -> result<vkb::Instance>
 {

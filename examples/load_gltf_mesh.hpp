@@ -41,7 +41,8 @@ namespace detail {
 /// Load triangle meshes from a GLTF/GLB scene into vkexec mesh arrays.
 [[nodiscard]] inline auto load_gltf_mesh(std::string const &path, bool fit_to_clip_space = true)
 {
-  return vkexec::make_sender(detail::load_gltf_mesh_factory{ .path_ = path, .fit_to_clip_space_ = fit_to_clip_space });
+  return ::vkexec::detail::defer_result(
+    detail::load_gltf_mesh_factory{ .path_ = path, .fit_to_clip_space_ = fit_to_clip_space });
 }
 
 }// namespace vkexec::examples

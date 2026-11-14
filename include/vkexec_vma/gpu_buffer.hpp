@@ -152,7 +152,10 @@ namespace factory {
   struct make_gpu_buffer_t
   {
     [[nodiscard]] auto operator()(allocator &allocator, gpu_buffer_create_info info) const
-    { return make_sender(::vkexec::detail::make_gpu_buffer_factory{ .allocator_ = &allocator, .info_ = info }); }
+    {
+      return ::vkexec::detail::defer_result(
+        ::vkexec::detail::make_gpu_buffer_factory{ .allocator_ = &allocator, .info_ = info });
+    }
 
     [[nodiscard]] auto operator()(allocator &allocator, VkDeviceSize size, buffer_memory memory) const
     { return (*this)(allocator, gpu_buffer_create_info{ .size_ = size, .memory_ = memory }); }

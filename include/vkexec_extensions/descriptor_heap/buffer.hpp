@@ -62,7 +62,7 @@ namespace factory {
       VkDeviceSize required_alignment = descriptor_heap_buffer_alignment) const -> decltype(auto)
     {
       using resource_type = A::buffer_type;
-      auto prepared = make_sender([size]() -> result<VkDeviceSize> {
+      auto prepared = ::vkexec::detail::defer_result([size]() -> result<VkDeviceSize> {
         if (size == 0) { return fail(errc::invalid_argument, "descriptor heap size must be > 0"); }
         return size;
       });
@@ -78,12 +78,13 @@ namespace factory {
                      .alignment_ = std::max(descriptor_heap_buffer_alignment, required_alignment),
                    })
                  | stdexec::let_value([bytes](resource_type &resource) -> auto {
-                     return make_sender([&resource, bytes]() -> result<descriptor_heap_buffer<resource_type>> {
-                       if (resource.size() < bytes || resource.mapped().size() < bytes) {
-                         return fail(errc::unsupported, "descriptor heap allocation is too small or unmapped");
-                       }
-                       return descriptor_heap_buffer<resource_type>{ std::move(resource) };
-                     });
+                     return ::vkexec::detail::defer_result(
+                       [&resource, bytes]() -> result<descriptor_heap_buffer<resource_type>> {
+                         if (resource.size() < bytes || resource.mapped().size() < bytes) {
+                           return fail(errc::unsupported, "descriptor heap allocation is too small or unmapped");
+                         }
+                         return descriptor_heap_buffer<resource_type>{ std::move(resource) };
+                       });
                    });
         });
       return ::vkexec::detail::normalize_errors(std::move(composed));

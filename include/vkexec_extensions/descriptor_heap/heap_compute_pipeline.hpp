@@ -92,7 +92,7 @@ namespace detail {
   std::span<std::uint32_t const> spirv,
   heap_layout_desc const &desc)
 {
-  return make_sender(detail::create_heap_compute_pipeline_spirv_factory{ .strategy_ = strategy,
+  return ::vkexec::detail::defer_result(detail::create_heap_compute_pipeline_spirv_factory{ .strategy_ = strategy,
     .ctx_ = &ctx,
     .spirv_ = std::vector<std::uint32_t>(spirv.begin(), spirv.end()),
     .desc_ = desc });
@@ -105,7 +105,7 @@ namespace detail {
   heap_layout_desc const &desc,
   std::string_view name = "heap.comp")
 {
-  return make_sender(detail::create_heap_compute_pipeline_glsl_factory{
+  return ::vkexec::detail::defer_result(detail::create_heap_compute_pipeline_glsl_factory{
     .strategy_ = strategy, .ctx_ = &ctx, .glsl_ = std::string{ glsl }, .desc_ = desc, .name_ = std::string{ name } });
 }
 

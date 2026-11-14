@@ -107,7 +107,7 @@ struct wrong_image_allocator
 [[nodiscard]] auto
   tag_invoke(vkexec::allocate_buffer_t /*tag*/, test_allocator &allocator, vkexec::buffer_create_info info)
 {
-  return vkexec::make_sender([&allocator, info]() -> vkexec::result<test_buffer> {
+  return ::vkexec::detail::defer_result([&allocator, info]() -> vkexec::result<test_buffer> {
     ++allocator.buffer_allocations_;
     allocator.last_buffer_info_ = info;
     return test_buffer{ std::vector<std::byte>(static_cast<std::size_t>(info.size_)) };
@@ -118,7 +118,7 @@ struct wrong_image_allocator
   test_allocator & /*allocator*/,
   vkexec::image_create_info const & /*info*/)
 {
-  return vkexec::make_sender([]() -> vkexec::result<test_image> { return test_image{}; });
+  return ::vkexec::detail::defer_result([]() -> vkexec::result<test_image> { return test_image{}; });
 }
 
 static_assert(vkexec::resource_allocator<test_allocator>);
