@@ -36,6 +36,7 @@ if(vkexec_ENABLE_FAULT_TESTING)
   list(
     APPEND
     vkexec_gpu_failure_sources
+    core/pass_sequence_fault_tests.cpp
     core/gpu_failure_tests.cpp
     core/gpu_failure_completion_tests.cpp)
 endif()
@@ -130,10 +131,6 @@ vkexec_add_test_executable(
   core/resource_table_tests.cpp
   core/descriptor_schema_tests.cpp
   core/pass_detail_tests.cpp
-  core/pass_detail_resource_tests.cpp
-  core/resource_ranges_tests.cpp
-  core/buffer_region_tests.cpp
-  core/image_region_tests.cpp
   core/dispatch_tests.cpp
   core/error_tests.cpp
   core/move_only_function_tests.cpp
@@ -142,7 +139,7 @@ vkexec_add_test_executable(
   core/scheduler_pass_tests.cpp
   core/scheduler_graph_tests.cpp
   core/record_into_tests.cpp
-  core/graph_submission_sync_tests.cpp
+  core/pass_sequence_tests.cpp
   ${vkexec_gpu_failure_sources}
   core/resource_allocator_tests.cpp
   core/synchronization_tests.cpp)
@@ -172,14 +169,14 @@ if(vkexec_TEST_VALIDATION)
             VK_VALIDATION_SYNCVAL_RECORD_TIME_VALIDATION=1 $<TARGET_FILE:vkexec_sync_validation_probe>)
 endif()
 
-add_executable(vkexec_recorded_graph_retirement_helper core/recorded_graph_retirement_helper.cpp)
-target_link_libraries(vkexec_recorded_graph_retirement_helper PRIVATE vkexec::vkexec vkexec_exception_options)
-set_target_properties(vkexec_recorded_graph_retirement_helper PROPERTIES CXX_SCAN_FOR_MODULES OFF)
-add_test(NAME vkexec.recorded_graph.unretired_destruction
-         COMMAND "${CMAKE_COMMAND}" "-DVKEXEC_RETIREMENT_HELPER=$<TARGET_FILE:vkexec_recorded_graph_retirement_helper>"
-                 -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_recorded_graph_retirement.cmake")
+add_executable(vkexec_recorded_sequence_retirement_helper core/recorded_sequence_retirement_helper.cpp)
+target_link_libraries(vkexec_recorded_sequence_retirement_helper PRIVATE vkexec::vkexec vkexec_exception_options)
+set_target_properties(vkexec_recorded_sequence_retirement_helper PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+add_test(NAME vkexec.recorded_sequence.unretired_destruction
+         COMMAND "${CMAKE_COMMAND}" "-DVKEXEC_RETIREMENT_HELPER=$<TARGET_FILE:vkexec_recorded_sequence_retirement_helper>"
+                 -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_recorded_sequence_retirement.cmake")
 set_tests_properties(
-  vkexec.recorded_graph.unretired_destruction
+  vkexec.recorded_sequence.unretired_destruction
   PROPERTIES SKIP_REGULAR_EXPRESSION
              "SKIP:"
              TIMEOUT

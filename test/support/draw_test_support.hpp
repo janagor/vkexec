@@ -14,7 +14,6 @@
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_submit.hpp>
-#include <vkexec/resource_use.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/sync_wait.hpp>
 #include <vkexec_graphics/draw.hpp>
@@ -119,7 +118,9 @@ struct presentation_fixture
   presentation_fixture() : win_(make_window_presenter()), pipeline_(make_triangle_pipeline(win_)) {}
 
   [[nodiscard]] auto draw_sender() -> auto
-  { return stdexec::schedule(win_.ctx().get_scheduler()) | vkexec::draw(win_, pipeline_, triangle_vertices); }
+  {
+    return stdexec::schedule(win_.ctx().get_scheduler()) | vkexec::draw(win_, pipeline_, triangle_vertices);
+  }
 };
 
 struct draw_receiver_env

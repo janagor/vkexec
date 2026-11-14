@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "../../examples/triangle_shaders.hpp"
+#include <vkexec/barrier.hpp>
 #include <vkexec/bind_resources.hpp>
 #include <vkexec/compute_pipeline.hpp>
 #include <vkexec/context.hpp>
@@ -14,7 +15,6 @@
 #include <vkexec/pass.hpp>
 #include <vkexec/pipeline.hpp>
 #include <vkexec/resource_table.hpp>
-#include <vkexec/resource_use.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/vulkan_requirements.hpp>
 #include <vkexec_extensions/descriptor_heap/algorithm.hpp>
@@ -132,13 +132,8 @@ TEST_CASE("compute_pass records push data for descriptor-heap pipelines", "[vkex
     vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size }));
 
   heap_push const params{ .count_ = work_count };
-  auto waited = vkexec::test::sync_wait_sender(stdexec::schedule(ctx->get_scheduler())
-                                               | vkexec::compute_pass(vkexec::descriptor_heap,
-                                                 pipe,
-                                                 std::vector<vkexec::image_use>{},
-                                                 std::vector<vkexec::buffer_use>{},
-                                                 params,
-                                                 work_count));
+  auto waited = vkexec::test::sync_wait_sender(
+    stdexec::schedule(ctx->get_scheduler()) | vkexec::compute_pass(vkexec::descriptor_heap, pipe, params, work_count));
   REQUIRE(vkexec::test::sync_wait_completed(waited));
 }
 
@@ -159,13 +154,13 @@ TEST_CASE("dispatch_compute builds descriptor-heap algorithm passes", "[vkexec][
       vkexec::heap_layout_desc{ .specialization_ = {}, .local_size_ = vkexec::default_local_size }));
 
   heap_push const params{ .count_ = work_count };
-  auto waited = vkexec::test::sync_wait_sender(
-    stdexec::schedule(ctx->get_scheduler())
-    | vkexec::dispatch_compute(vkexec::descriptor_heap, algo, {}, {}, params, work_count));
+  auto waited =
+    vkexec::test::sync_wait_sender(stdexec::schedule(ctx->get_scheduler())
+                                   | vkexec::dispatch_compute(vkexec::descriptor_heap, algo, params, work_count));
   REQUIRE(vkexec::test::sync_wait_completed(waited));
 }
 
-TEST_CASE("descriptor-heap shader accesses explicitly declared storage", "[vkexec][descriptor_heap][gpu]")
+TEST_CASE("descriptor-heap shader accesses storage with explicit barriers", "[vkexec][descriptor_heap][gpu]")
 {
   vkexec::vulkan_requirements requirements{};
   requirements.api_version_major_ = 1;
@@ -218,23 +213,22 @@ TEST_CASE("descriptor-heap shader accesses explicitly declared storage", "[vkexe
       : ((reserved_offset + layout.resource_heap_alignment_ - 1) / layout.resource_heap_alignment_)
           * layout.resource_heap_alignment_;
   auto bind_heap = vkexec::custom_pass(
-    vkexec::uses(), [&ctx, bound_heap_address, &heap, aligned_offset, &layout](VkCommandBuffer cmd) -> vkexec::status {
+    [&ctx, bound_heap_address, &heap, aligned_offset, &layout](VkCommandBuffer cmd) -> vkexec::status {
       return vkexec::cmd_bind_resource_heap(
         *ctx, cmd, bound_heap_address, heap.size(), aligned_offset, layout.min_resource_heap_reserved_range_);
     });
-  auto const access =
-    vkexec::read_write(storage.handle(), VkDeviceSize{}, storage.size(), vkexec::buffer_usage::storage_compute);
   auto graph = stdexec::schedule(ctx->get_scheduler()) | bind_heap
-               | vkexec::compute_pass(vkexec::descriptor_heap,
-                 pipe,
-                 std::vector<vkexec::image_use>{},
-                 std::vector<vkexec::buffer_use>{ access },
-                 single_workgroup)
-               | vkexec::compute_pass(vkexec::descriptor_heap,
-                 pipe,
-                 std::vector<vkexec::image_use>{},
-                 std::vector<vkexec::buffer_use>{ access },
-                 single_workgroup);
+               | vkexec::compute_pass(vkexec::descriptor_heap, pipe, single_workgroup)
+               | vkexec::barrier::compute_to_compute()
+               | vkexec::compute_pass(vkexec::descriptor_heap, pipe, single_workgroup)
+               | vkexec::custom_pass([&](VkCommandBuffer cmd) -> vkexec::status {
+                   return vkexec::memory_barrier(*ctx,
+                     cmd,
+                     { .src_stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                       .dst_stage_ = VK_PIPELINE_STAGE_HOST_BIT,
+                       .src_access_ = VK_ACCESS_SHADER_WRITE_BIT,
+                       .dst_access_ = VK_ACCESS_HOST_READ_BIT });
+                 });
   auto waited = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(waited));
   REQUIRE(storage.invalidate());
@@ -293,7 +287,7 @@ TEST_CASE("tagged create draws without owning pipeline", "[vkexec][descriptor_he
   auto const groups = vkexec::groups_for(resources, work_count);
   auto graph = stdexec::schedule(ctx->get_scheduler())
                | vkexec::bind_resources(vkexec::descriptor_heap, resources, table, lower_env, params)
-               | vkexec::compute_pass(vkexec::bind_compute(resources).with_resources({}, {}), groups);
+               | vkexec::compute_pass(vkexec::bind_compute(resources), groups);
   auto waited = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(waited));
 

@@ -16,7 +16,6 @@
 #include <vkexec/pass.hpp>
 #include <vkexec/pipeline.hpp>
 #include <vkexec/queue_submit.hpp>
-#include <vkexec/resource_use.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
 #include <vkexec/submit_scope.hpp>
@@ -124,7 +123,9 @@ struct move_only_pass_step
 
   static auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/)
     -> vkexec::status
-  { return {}; }
+  {
+    return {};
+  }
 };
 
 struct counting_pass_step
@@ -143,7 +144,6 @@ struct counting_pass_step
 
 struct informed_pass_step
 {
-  decltype(vkexec::uses()) resources_{};
   vkexec::pass_recording_info *observed_{};
   bool should_fail_{};
 
@@ -237,7 +237,7 @@ template<class Sender, class CompletionTag>
 concept advertises_completion_scheduler =
   requires(Sender const &sndr) { stdexec::get_completion_scheduler<CompletionTag>(stdexec::get_env(sndr)); };
 
-using move_only_graph_t = vkexec::pass_graph_sender<move_only_pass_step>;
+using move_only_graph_t = vkexec::pass_sequence_sender<move_only_pass_step>;
 
 template<class Graph>
 concept rvalue_connectable_graph = requires(Graph graph, completion_probe_receiver receiver) {
@@ -271,23 +271,18 @@ static_assert(std::same_as<vkexec::detail::submit_and_wait_sender::completion_si
   stdexec::
     completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(vkexec::error), stdexec::set_stopped_t()>>);
 
-// Copying graph metadata can allocate even when the step tuple is empty.
+// Copying the optional presentation boundary can allocate.
 static_assert(
-  !noexcept(std::declval<vkexec::pass_graph_sender<> const &>().connect(std::declval<completion_probe_receiver>())));
-static_assert(!stdexec::sender<vkexec::dynamic_graph_builder>);
+  !noexcept(std::declval<vkexec::pass_sequence_sender<> const &>().connect(std::declval<completion_probe_receiver>())));
 
-static_assert(advertises_completion_scheduler<vkexec::pass_graph_sender<>, stdexec::set_value_t>);
-static_assert(!advertises_completion_scheduler<vkexec::pass_graph_sender<>, stdexec::set_error_t>);
+static_assert(advertises_completion_scheduler<vkexec::pass_sequence_sender<>, stdexec::set_value_t>);
+static_assert(!advertises_completion_scheduler<vkexec::pass_sequence_sender<>, stdexec::set_error_t>);
 
 static_assert(!advertises_completion_scheduler<vkexec::detail::enter_submit_scope_sender, stdexec::set_value_t>);
 static_assert(!advertises_completion_scheduler<vkexec::detail::submit_and_wait_sender, stdexec::set_value_t>);
 static_assert(!advertises_completion_scheduler<vkexec::detail::submit_fence_sender, stdexec::set_value_t>);
 
 static_assert(vkexec::vkexec_predecessor<vkexec::schedule_sender>);
-static_assert(vkexec::vkexec_predecessor<vkexec::pass_graph_sender<>>);
-static_assert(std::move_constructible<vkexec::dynamic_graph_sender>);
-static_assert(!std::copy_constructible<vkexec::dynamic_graph_sender>);
-static_assert(vkexec::detail::is_pass_graph_sender_v<vkexec::dynamic_graph_sender>);
-static_assert(vkexec::vkexec_predecessor<vkexec::dynamic_graph_sender>);
+static_assert(vkexec::vkexec_predecessor<vkexec::pass_sequence_sender<>>);
 
 #endif// VKEXEC_TEST_SCHEDULER_TEST_SUPPORT_HPP

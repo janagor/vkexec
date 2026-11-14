@@ -39,7 +39,7 @@ TEST_CASE("profiled compute dispatch reports a valid GPU sample", "[vkexec][prof
       .push_constant_size_ = push_constant_size,
       .specialization_ = {},
       .local_size_ = { local_size, local_size, local_size } }));
-  auto bind = vkexec::bind_compute(pipeline.resources()).with_resources({}, {});
+  auto bind = vkexec::bind_compute(pipeline.resources());
   auto graph =
     stdexec::schedule(ctx->get_scheduler())
     | vkexec::profiling::profiled(*profiler, "dispatch", vkexec::compute_pass(std::move(bind), vkexec::dispatch{}));

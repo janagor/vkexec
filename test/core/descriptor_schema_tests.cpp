@@ -93,7 +93,7 @@ TEST_CASE("descriptor_schema builds an ordered resource_table", "[vkexec][descri
   REQUIRE(table.entries().back().resource_.byte_size_ == velocities_byte_count);
 }
 
-TEST_CASE("schema_pass recursively lowers into one typed pass graph", "[vkexec][descriptor_schema]")
+TEST_CASE("schema_pass recursively lowers into one typed pass sequence", "[vkexec][descriptor_schema]")
 {
   vkexec::handles::compute_pipeline const pipe{};
   auto expr = stdexec::schedule(vkexec::scheduler{ nullptr })
@@ -108,7 +108,7 @@ TEST_CASE("schema_pass recursively lowers into one typed pass graph", "[vkexec][
   STATIC_REQUIRE(std::same_as<vkexec::detail::expression_tag_t<decltype(expr)>, vkexec::schema_pass_t>);
 
   auto lowered = stdexec::transform_sender(std::move(expr), stdexec::env<>{});
-  STATIC_REQUIRE(vkexec::detail::is_pass_graph_sender_v<decltype(lowered)>);
+  STATIC_REQUIRE(vkexec::detail::is_pass_sequence_sender_v<decltype(lowered)>);
   STATIC_REQUIRE(std::tuple_size_v<decltype(lowered.steps_)> == 2);
 }
 
@@ -126,7 +126,7 @@ TEST_CASE("composite semantic passes fuse with surrounding primitive passes", "[
               | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{});
 
   auto lowered = stdexec::transform_sender(std::move(expr), stdexec::env<>{});
-  STATIC_REQUIRE(vkexec::detail::is_pass_graph_sender_v<decltype(lowered)>);
+  STATIC_REQUIRE(vkexec::detail::is_pass_sequence_sender_v<decltype(lowered)>);
   STATIC_REQUIRE(std::tuple_size_v<decltype(lowered.steps_)> == 4);
 }
 

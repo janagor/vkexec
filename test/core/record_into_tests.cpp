@@ -20,19 +20,13 @@
 #include <vkexec/pass.hpp>
 #include <vkexec/pipeline.hpp>
 #include <vkexec/record_into.hpp>
-#include <vkexec/recorded_graph.hpp>
+#include <vkexec/recorded_sequence.hpp>
 #include <vkexec/resource_table.hpp>
-#include <vkexec/resource_use.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/submit_scope.hpp>
 #include <vulkan/vulkan_core.h>
 
 namespace {
-constexpr VkDeviceSize hazard_size = 16;
-constexpr VkDeviceSize overlapping_offset = 8;
-constexpr VkDeviceSize disjoint_offset = 32;
-constexpr VkDeviceSize compute_word_offset = 12;
-constexpr VkDeviceSize compute_word_size = sizeof(std::uint32_t);
 constexpr std::uint32_t image_extent = 16;
 constexpr std::size_t readback_word_count = vkexec::test::recording_buffer::byte_size / sizeof(std::uint32_t);
 
@@ -63,80 +57,11 @@ struct observed_step
 };
 }// namespace
 
-TEST_CASE("external recording retains callbacks until explicit retirement", "[vkexec][record_into]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto opened = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(opened);
-  auto scope = vkexec::expected_take(opened);
-  int recorded{};
-  int completed{};
-  int committed{};
-  std::uint64_t identity{};
-  auto step =
-    observed_step{ .recorded_ = &recorded, .completed_ = &completed, .committed_ = &committed, .identity_ = &identity };
-  auto graph =
-    vkexec::pass_graph_sender<observed_step, observed_step>{ .state_ = vkexec::detail::context_access::state(*ctx),
-      .steps_ = { step, step },
-      .step_queues_ = { {}, {} },
-      .step_predecessors_ = { {}, { 0 } },
-      .presentation_ = {},
-      .current_queue_ = {} };
-  auto outcome = vkexec::record_into(*ctx, scope.cmd_, graph, { scope.queue_ });
-  REQUIRE(outcome);
-  CHECK(recorded == 2);
-  CHECK(completed == 0);
-  CHECK(committed == 0);
-  vkexec::recorded_graph moved = vkexec::expected_take(outcome);
-  CHECK(!(moved.complete()));
-  CHECK(completed == 0);
-  REQUIRE(scope.end_recording());
-  REQUIRE(ctx->submit_and_wait(scope.cmd_, scope.queue_));
-  REQUIRE(moved.mark_submitted());
-  CHECK(!(moved.mark_submitted()));
-  CHECK(!(moved.abandon()));
-  REQUIRE(moved.complete());
-  CHECK(completed == 2);
-  CHECK(committed == 2);
-  CHECK(!(moved.complete()));
-  CHECK(!(moved.abandon()));
-}
-
-TEST_CASE("external static expressions and move only dynamic graphs", "[vkexec][record_into]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto opened = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(opened);
-  auto scope = vkexec::expected_take(opened);
-  int calls{};
-  auto expression = stdexec::schedule(ctx->get_scheduler())
-                    | vkexec::custom_pass(vkexec::uses(), [&calls](VkCommandBuffer command_buffer) -> void {
-                        (void)command_buffer;
-                        ++calls;
-                      });
-  auto first = vkexec::record_into(*ctx, scope.cmd_, std::move(expression), { scope.queue_ });
-  REQUIRE(first);
-  auto dynamic_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
-  dynamic_builder.append(vkexec::custom_pass(
-    vkexec::uses(), [owned = std::make_unique<int>(1), &calls](VkCommandBuffer command_buffer) -> void {
-      (void)command_buffer;
-      calls += *owned;
-    }));
-  auto dynamic = std::move(dynamic_builder).build();
-  auto second = vkexec::record_into(*ctx, scope.cmd_, std::move(dynamic), { scope.queue_ });
-  REQUIRE(second);
-  CHECK(calls == 2);
-  REQUIRE(scope.end_recording());
-  REQUIRE(vkResetCommandBuffer(scope.cmd_, 0) == VK_SUCCESS);
-  REQUIRE(first->abandon());
-  REQUIRE(second->abandon());
-  CHECK(!(first->abandon()));
-}
 
 TEST_CASE("external recording validates inputs and supports empty graphs", "[vkexec][record_into]")
 {
   auto ctx = vkexec::test::require_context();
-  auto graph = vkexec::pass_graph_sender<>{};
+  auto graph = vkexec::pass_sequence_sender<>{};
   graph.state_ = vkexec::detail::context_access::state(*ctx);
   CHECK(!(vkexec::record_into(*ctx, VK_NULL_HANDLE, graph, { ctx->compute_queue_ref() })));
   auto opened = vkexec::detail::submit_scope::open(*ctx);
@@ -158,167 +83,6 @@ TEST_CASE("external recording validates inputs and supports empty graphs", "[vke
   REQUIRE(empty->abandon());
 }
 
-TEST_CASE("external recording stops on failure without invoking completion", "[vkexec][record_into]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto opened = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(opened);
-  auto scope = vkexec::expected_take(opened);
-  int recorded{};
-  int completed{};
-  int committed{};
-  std::uint64_t identity{};
-  auto step =
-    observed_step{ .recorded_ = &recorded, .completed_ = &completed, .committed_ = &committed, .identity_ = &identity };
-  auto failing = step;
-  failing.fail_recording_ = true;
-  auto graph = vkexec::pass_graph_sender<observed_step, observed_step, observed_step>{
-    .state_ = vkexec::detail::context_access::state(*ctx),
-    .steps_ = { step, failing, step },
-    .step_queues_ = {},
-    .step_predecessors_ = {},
-    .presentation_ = {},
-    .current_queue_ = {}
-  };
-  auto failed_recording = vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { scope.queue_ });
-  CHECK(!(failed_recording));
-  CHECK(recorded == 2);
-  CHECK(completed == 0);
-  CHECK(committed == 0);
-  REQUIRE(vkResetCommandBuffer(scope.cmd_, 0) == VK_SUCCESS);
-}
-
-TEST_CASE("external recording synchronizes transfer hazards between surrounding commands", "[vkexec][record_into]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto allocated = vkexec::test::recording_buffer::make(*ctx);
-  REQUIRE(allocated);
-  auto buffer = std::move(*allocated);
-  auto opened = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(opened);
-  auto scope = vkexec::expected_take(opened);
-  vkexec::buffer_barrier_params const boundary{ .buffer_ = buffer->buffer_,
-    .size_ = buffer->byte_size,
-    .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-    .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-    .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
-    .dst_access_ = VK_ACCESS_TRANSFER_WRITE_BIT };
-  vkCmdFillBuffer(scope.cmd_, buffer->buffer_, 0, buffer->byte_size, 0);
-  REQUIRE(vkexec::buffer_barrier(*ctx, scope.cmd_, boundary));
-  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
-  for (std::uint32_t value = 1; value <= 3; ++value) {
-    VkDeviceSize const offset = value < 3 ? (value - 1) * 32 : 0;
-    VkDeviceSize const size = value < 3 ? 32 : 64;
-    auto const use = vkexec::write(buffer->buffer_, offset, size, vkexec::buffer_usage::transfer_destination);
-    (void)graph_builder.append_after({},
-      vkexec::custom_pass(
-        vkexec::uses(use), [handle = buffer->buffer_, value, offset, size](VkCommandBuffer cmd) -> void {
-          vkCmdFillBuffer(cmd, handle, offset, size, value);
-        }));
-  }
-  auto graph = std::move(graph_builder).build();
-  auto recorded = vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { scope.queue_ });
-  if (!recorded) {
-    INFO(recorded.error().message());
-    REQUIRE(recorded);
-  }
-  REQUIRE(recorded);
-  REQUIRE(vkexec::buffer_barrier(*ctx, scope.cmd_, boundary));
-  vkCmdFillBuffer(scope.cmd_, buffer->buffer_, 0, buffer->byte_size, 4);
-  REQUIRE(scope.end_recording());
-  REQUIRE(ctx->submit_and_wait(scope.cmd_, scope.queue_));
-  REQUIRE(recorded->mark_submitted());
-  REQUIRE(recorded->complete());
-}
-
-TEST_CASE("external recording rejects queue affinity and invalid topology before commands", "[vkexec][record_into]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto opened = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(opened);
-  auto scope = vkexec::expected_take(opened);
-  int calls{};
-  auto make_graph = [&]() -> auto {
-    auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
-    graph_builder.append(vkexec::custom_pass(vkexec::uses(), [&calls](VkCommandBuffer command_buffer) -> void {
-      (void)command_buffer;
-      ++calls;
-    }));
-    auto graph = std::move(graph_builder).build();
-    return graph;
-  };
-  auto graph = make_graph();
-  auto wrong = scope.queue_;
-  ++wrong.family_;
-  graph.step_queues_ = { wrong };
-  auto wrong_queue_recording = vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { scope.queue_ });
-  CHECK(!(wrong_queue_recording));
-  graph = make_graph();
-  graph.step_predecessors_ = { { 0 } };
-  auto invalid_topology_recording = vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { scope.queue_ });
-  CHECK(!(invalid_topology_recording));
-  CHECK(calls == 0);
-  REQUIRE(vkResetCommandBuffer(scope.cmd_, 0) == VK_SUCCESS);
-}
-
-TEST_CASE("shared preparation generates declared buffer hazard barriers", "[vkexec][record_into][sync]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto allocated = vkexec::test::recording_buffer::make(*ctx);
-  REQUIRE(allocated);
-  auto *const handle = (*allocated)->buffer_;
-  struct hazard
-  {
-    vkexec::buffer_usage source_usage_;
-    vkexec::buffer_usage destination_usage_;
-    vkexec::resource_access source_;
-    vkexec::resource_access destination_;
-  };
-  std::array const hazards{ hazard{ .source_usage_ = vkexec::buffer_usage::storage_compute,
-                              .destination_usage_ = vkexec::buffer_usage::storage_compute,
-                              .source_ = vkexec::resource_access::write,
-                              .destination_ = vkexec::resource_access::read },
-    hazard{ .source_usage_ = vkexec::buffer_usage::storage_compute,
-      .destination_usage_ = vkexec::buffer_usage::storage_compute,
-      .source_ = vkexec::resource_access::read,
-      .destination_ = vkexec::resource_access::write },
-    hazard{ .source_usage_ = vkexec::buffer_usage::storage_compute,
-      .destination_usage_ = vkexec::buffer_usage::storage_compute,
-      .source_ = vkexec::resource_access::write,
-      .destination_ = vkexec::resource_access::write },
-    hazard{ .source_usage_ = vkexec::buffer_usage::transfer_destination,
-      .destination_usage_ = vkexec::buffer_usage::storage_compute,
-      .source_ = vkexec::resource_access::write,
-      .destination_ = vkexec::resource_access::read },
-    hazard{ .source_usage_ = vkexec::buffer_usage::storage_compute,
-      .destination_usage_ = vkexec::buffer_usage::indirect,
-      .source_ = vkexec::resource_access::write,
-      .destination_ = vkexec::resource_access::read },
-    hazard{ .source_usage_ = vkexec::buffer_usage::storage_compute,
-      .destination_usage_ = vkexec::buffer_usage::transfer_source,
-      .source_ = vkexec::resource_access::write,
-      .destination_ = vkexec::resource_access::read } };
-  for (auto const &hazard : hazards) {
-    auto make_step = [&](vkexec::buffer_usage usage, vkexec::resource_access access, VkDeviceSize offset) -> auto {
-      return vkexec::custom_pass(
-        vkexec::uses(vkexec::buffer_use{
-          .buffer_ = handle, .offset_ = offset, .size_ = hazard_size, .usage_ = usage, .access_ = access }),
-        [](VkCommandBuffer command_buffer) -> void { (void)command_buffer; });
-    };
-    for (bool const overlap : { false, true }) {
-      auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
-      (void)graph_builder.append_after({}, make_step(hazard.source_usage_, hazard.source_, 0));
-      (void)graph_builder.append_after(
-        {}, make_step(hazard.destination_usage_, hazard.destination_, overlap ? overlapping_offset : disjoint_offset));
-      auto graph = std::move(graph_builder).build();
-      auto prepared = vkexec::detail::prepare_graph(
-        *ctx, graph.steps_, graph.step_queues_, graph.step_predecessors_, ctx->compute_queue_ref());
-      REQUIRE(prepared);
-      CHECK(prepared->synchronization_.steps_.at(1).buffers_before_.empty() == !overlap);
-      CHECK(prepared->execution_.batches_.at(1).predecessors_.empty() == !overlap);
-    }
-  }
-}
 
 TEST_CASE("external compute and indirect passes retain temporary descriptor bindings", "[vkexec][record_into][gpu]")
 {
@@ -339,23 +103,24 @@ TEST_CASE("external compute and indirect passes retain temporary descriptor bind
     vkexec::resource_binding{ .slot_ = 0, .resource_ = vkexec::buffer_resource(buffer->buffer_, buffer->byte_size) });
   // Binding allocates a temporary descriptor set. Subsequent set-less dispatches
   // reuse it; it must remain valid after record_into returns and until retirement.
-  auto bind = vkexec::bind_compute(compute->pipeline_)
-                .with_resources({},
-                  { vkexec::read_write(
-                    buffer->buffer_, compute_word_offset, compute_word_size, vkexec::buffer_usage::storage_compute) });
+  auto bind = vkexec::bind_compute(compute->pipeline_);
+  auto dependency = vkexec::custom_pass([&](VkCommandBuffer cmd) -> vkexec::status {
+    return vkexec::memory_barrier(*ctx,
+      cmd,
+      { .src_stage_ = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+        .dst_stage_ = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+        .src_access_ = VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT,
+        .dst_access_ = VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT });
+  });
   auto graph =
     stdexec::schedule(ctx->get_scheduler())
-    | vkexec::custom_pass(
-      vkexec::uses(vkexec::write(buffer->buffer_, 0, buffer->byte_size, vkexec::buffer_usage::transfer_destination)),
-      [handle = buffer->buffer_](
-        VkCommandBuffer cmd) -> void { vkCmdFillBuffer(cmd, handle, 0, vkexec::test::recording_buffer::byte_size, 1); })
-    | vkexec::bind_resources(compute->pipeline_, table) | vkexec::compute_pass(bind, vkexec::dispatch{})
-    | vkexec::compute_pass(bind, vkexec::dispatch{})
-    | vkexec::compute_pass(bind, vkexec::indirect_dispatch{ .buffer_ = buffer->buffer_, .offset_ = 0 })
-    | vkexec::custom_pass(
-      vkexec::uses(vkexec::read(buffer->buffer_, 0, buffer->byte_size, vkexec::buffer_usage::transfer_source),
-        vkexec::write(readback->buffer_, 0, readback->byte_size, vkexec::buffer_usage::transfer_destination)),
-      [source = buffer->buffer_, destination = readback->buffer_](VkCommandBuffer cmd) -> void {
+    | vkexec::custom_pass([handle = buffer->buffer_](VkCommandBuffer cmd) -> void {
+        vkCmdFillBuffer(cmd, handle, 0, vkexec::test::recording_buffer::byte_size, 1);
+      })
+    | dependency | vkexec::bind_resources(compute->pipeline_, table) | vkexec::compute_pass(bind, vkexec::dispatch{})
+    | dependency | vkexec::compute_pass(bind, vkexec::dispatch{}) | dependency
+    | vkexec::compute_pass(bind, vkexec::indirect_dispatch{ .buffer_ = buffer->buffer_, .offset_ = 0 }) | dependency
+    | vkexec::custom_pass([source = buffer->buffer_, destination = readback->buffer_](VkCommandBuffer cmd) -> void {
         VkBufferCopy const region{ .srcOffset = 0, .dstOffset = 0, .size = vkexec::test::recording_buffer::byte_size };
         vkCmdCopyBuffer(cmd, source, destination, 1, &region);
       });
@@ -365,7 +130,7 @@ TEST_CASE("external compute and indirect passes retain temporary descriptor bind
     REQUIRE(recorded);
   }
   REQUIRE(recorded);
-  vkexec::recorded_graph destination;
+  vkexec::recorded_sequence destination;
   destination = vkexec::expected_take(recorded);
   // The graph's final transfer write becomes visible to the caller's host read.
   REQUIRE(vkexec::buffer_barrier(*ctx,
@@ -468,17 +233,25 @@ TEST_CASE("external image transitions cover mip and layer subresources", "[vkexe
   VkImageSubresourceRange const part{
     .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 1, .levelCount = 1, .baseArrayLayer = 1, .layerCount = 1
   };
-  auto graph =
-    stdexec::schedule(ctx->get_scheduler())
-    | vkexec::custom_pass(vkexec::uses(vkexec::write(image.image_, all, vkexec::image_usage::transfer_destination)),
-      [handle = image.image_, all](VkCommandBuffer cmd) -> void {
-        VkClearColorValue const color{};
-        vkCmdClearColorImage(cmd, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, 1, &all);
-      })
-    | vkexec::custom_pass(vkexec::uses(vkexec::read(image.image_, part, vkexec::image_usage::sampled_compute)),
-      [](VkCommandBuffer command_buffer) -> void { (void)command_buffer; })
-    | vkexec::custom_pass(vkexec::uses(vkexec::write(image.image_, part, vkexec::image_usage::storage_compute)),
-      [](VkCommandBuffer command_buffer) -> void { (void)command_buffer; });
+  auto graph = stdexec::schedule(ctx->get_scheduler())
+               | vkexec::barrier::image({ .image_ = image.image_,
+                 .range_ = all,
+                 .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
+                 .new_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+                 .dst_access_ = VK_ACCESS_TRANSFER_WRITE_BIT })
+               | vkexec::custom_pass([handle = image.image_, all](VkCommandBuffer cmd) {
+                   VkClearColorValue const color{};
+                   vkCmdClearColorImage(cmd, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, 1, &all);
+                 })
+               | vkexec::barrier::image({ .image_ = image.image_,
+                 .range_ = part,
+                 .old_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 .new_layout_ = VK_IMAGE_LAYOUT_GENERAL,
+                 .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+                 .dst_stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                 .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
+                 .dst_access_ = VK_ACCESS_SHADER_READ_BIT });
   auto recorded = vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { scope.queue_ });
   REQUIRE(recorded);
   REQUIRE(scope.end_recording());
@@ -583,4 +356,32 @@ TEST_CASE("temporary descriptor cleanup survives return and recording failures d
   CHECK(calls == failure_attempt_count);
   CHECK(completed == 0);
   CHECK(committed == 0);
+}
+
+TEST_CASE("external sequence retains callbacks until caller confirms retirement", "[vkexec][gpu][record_into]")
+{
+  auto ctx = vkexec::test::require_context();
+  auto opened = vkexec::detail::submit_scope::open(*ctx);
+  REQUIRE(opened);
+  auto scope = vkexec::expected_take(opened);
+  int recorded{}, completed{}, committed{};
+  std::uint64_t identity{};
+  auto step = [&] {
+    return vkexec::make_pass_adaptor(observed_step{
+      .recorded_ = &recorded, .completed_ = &completed, .committed_ = &committed, .identity_ = &identity });
+  };
+  auto work = stdexec::schedule(ctx->get_scheduler()) | step() | step();
+  auto retained = vkexec::record_into(*ctx, scope.cmd_, std::move(work), { scope.queue_ });
+  REQUIRE(retained);
+  CHECK(recorded == 2);
+  CHECK(completed == 0);
+  CHECK(committed == 0);
+  REQUIRE(scope.end_recording());
+  REQUIRE(ctx->submit_and_wait(scope.cmd_, scope.queue_));
+  CHECK(completed == 0);
+  REQUIRE(retained->mark_submitted());
+  REQUIRE(retained->complete());
+  CHECK(completed == 2);
+  CHECK(committed == 2);
+  CHECK_FALSE(retained->complete());
 }

@@ -335,7 +335,7 @@ TEST_CASE("external graph recording performs no submissions or waits", "[vkexec]
   {
     dispatch_reset const installed{ dispatch, *ctx };
     thread_submit_calls = &submit_calls;
-    auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer) {});
+    auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([](VkCommandBuffer) {});
     auto recorded = vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { scope.queue_ });
     thread_submit_calls = nullptr;
     REQUIRE(recorded);
@@ -346,30 +346,4 @@ TEST_CASE("external graph recording performs no submissions or waits", "[vkexec]
     CHECK(submit_calls == 0);
     CHECK(recording_wait_calls.load() == 0);
   }
-}
-
-TEST_CASE("single queue owned DAG submits one scope per prepared batch", "[vkexec][gpu][record_into]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto graph_builder = vkexec::dynamic_graph_builder{ ctx->get_scheduler() };
-  std::vector<std::size_t> incoming;
-  for (std::size_t index{}; index < 3; ++index) {
-    auto node = graph_builder.append_after(incoming, vkexec::custom_pass(vkexec::uses(), [](VkCommandBuffer) {}));
-    incoming = { node };
-  }
-  auto graph = std::move(graph_builder).build();
-  auto prepared = vkexec::detail::prepare_graph(
-    *ctx, graph.steps_, graph.step_queues_, graph.step_predecessors_, ctx->compute_queue_ref());
-  REQUIRE(prepared);
-  REQUIRE(vkexec::detail::terminal_batches(prepared->execution_).size() == 1);
-  vkexec::detail::test_vulkan_dispatch dispatch;
-  dispatch.queue_submit_ = checkpoint_submit;
-  dispatch_reset const installed{ dispatch, *ctx };
-  int submissions{};
-  thread_submit_calls = &submissions;
-  auto completed = vkexec::test::sync_wait_sender(std::move(graph));
-  thread_submit_calls = nullptr;
-  REQUIRE(vkexec::test::sync_wait_completed(completed));
-  CHECK(submissions == static_cast<int>(prepared->execution_.batches_.size()));
-  CHECK(submissions == 3);
 }

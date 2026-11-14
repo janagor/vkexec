@@ -9,7 +9,6 @@
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/resource_allocator.hpp>
-#include <vkexec/resource_use.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -72,35 +71,30 @@ TEST_CASE("buffer suballocations preserve data across partial graph overlaps", "
       .memory_ = vkexec::memory_domain::staging }));
   auto *const buffer = source.handle();
   auto *const output = readback.handle();
-  auto graph =
-    stdexec::schedule(ctx->get_scheduler())
-    | vkexec::custom_pass(vkexec::uses(vkexec::buffer_extent{ .buffer_ = buffer, .size_ = buffer_size },
-                            vkexec::buffer_extent{ .buffer_ = output, .size_ = half_size + buffer_size },
-                            vkexec::write(buffer, 0, half_size, vkexec::buffer_usage::transfer_destination),
-                            vkexec::write(buffer, half_size, half_size, vkexec::buffer_usage::transfer_destination)),
-      [buffer](VkCommandBuffer cmd) -> void {
-        vkCmdFillBuffer(cmd, buffer, 0, half_size, first_pattern);
-        vkCmdFillBuffer(cmd, buffer, half_size, half_size, second_pattern);
-      })
-    | vkexec::custom_pass(
-      vkexec::uses(vkexec::read(buffer, snapshot_begin, half_size, vkexec::buffer_usage::transfer_source),
-        vkexec::write(output, 0, half_size, vkexec::buffer_usage::transfer_destination)),
-      [buffer, output](VkCommandBuffer cmd) -> void {
-        VkBufferCopy const copy{ .srcOffset = snapshot_begin, .dstOffset = 0, .size = half_size };
-        vkCmdCopyBuffer(cmd, buffer, output, copy_count, &copy);
-      })
-    | vkexec::custom_pass(
-      vkexec::uses(vkexec::write(buffer, overwrite_begin, overwrite_size, vkexec::buffer_usage::transfer_destination)),
-      [buffer](VkCommandBuffer cmd) -> void {
-        vkCmdFillBuffer(cmd, buffer, overwrite_begin, overwrite_size, overwrite_pattern);
-      })
-    | vkexec::custom_pass(vkexec::uses(vkexec::read(buffer, vkexec::buffer_usage::transfer_source),
-                            vkexec::write(output, half_size, buffer_size, vkexec::buffer_usage::transfer_destination)),
-      [buffer, output](VkCommandBuffer cmd) -> void {
-        VkBufferCopy const copy{ .srcOffset = 0, .dstOffset = half_size, .size = buffer_size };
-        vkCmdCopyBuffer(cmd, buffer, output, copy_count, &copy);
-      })
-    | host_read_barrier(output);
+  auto dependency = vkexec::custom_pass([&](VkCommandBuffer cmd) -> vkexec::status {
+    return vkexec::memory_barrier(*ctx,
+      cmd,
+      { .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+        .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+        .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT,
+        .dst_access_ = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT });
+  });
+  auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([buffer](VkCommandBuffer cmd) -> void {
+    vkCmdFillBuffer(cmd, buffer, 0, half_size, first_pattern);
+    vkCmdFillBuffer(cmd, buffer, half_size, half_size, second_pattern);
+  }) | dependency
+               | vkexec::custom_pass([buffer, output](VkCommandBuffer cmd) -> void {
+                   VkBufferCopy const copy{ .srcOffset = snapshot_begin, .dstOffset = 0, .size = half_size };
+                   vkCmdCopyBuffer(cmd, buffer, output, copy_count, &copy);
+                 })
+               | dependency | vkexec::custom_pass([buffer](VkCommandBuffer cmd) -> void {
+                   vkCmdFillBuffer(cmd, buffer, overwrite_begin, overwrite_size, overwrite_pattern);
+                 })
+               | dependency | vkexec::custom_pass([buffer, output](VkCommandBuffer cmd) -> void {
+                   VkBufferCopy const copy{ .srcOffset = 0, .dstOffset = half_size, .size = buffer_size };
+                   vkCmdCopyBuffer(cmd, buffer, output, copy_count, &copy);
+                 })
+               | host_read_barrier(output);
   auto const waited = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(waited));
   REQUIRE(readback.invalidate());
@@ -157,59 +151,58 @@ TEST_CASE("mipmap graph uses disjoint mips in each blit and verifies every outpu
       .size_ = readback_size, .usage_ = VK_BUFFER_USAGE_TRANSFER_DST_BIT, .memory_ = vkexec::memory_domain::staging }));
   auto *const handle = image.handle();
   auto *const output = readback.handle();
-  auto const blit = [handle](std::uint32_t source_mip) -> decltype(auto) {
-    auto const destination_mip = source_mip + 1;
-    return vkexec::custom_pass(
-      vkexec::uses(vkexec::read(handle, mip_range(source_mip), vkexec::image_usage::transfer_source),
-        vkexec::write(handle, mip_range(destination_mip), vkexec::image_usage::transfer_destination)),
-      [handle, source_mip, destination_mip](VkCommandBuffer cmd) -> void {
-        auto const source_extent = static_cast<std::int32_t>(image_extent >> source_mip);
-        auto const destination_extent = static_cast<std::int32_t>(image_extent >> destination_mip);
-        VkImageBlit const region{ .srcSubresource = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                                    .mipLevel = source_mip,
-                                    .baseArrayLayer = 0,
-                                    .layerCount = one_layer },
-          .srcOffsets = { {}, { .x = source_extent, .y = source_extent, .z = 1 } },
-          .dstSubresource = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-            .mipLevel = destination_mip,
-            .baseArrayLayer = 0,
-            .layerCount = one_layer },
-          .dstOffsets = { {}, { .x = destination_extent, .y = destination_extent, .z = 1 } } };
+  auto graph =
+    stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([&](VkCommandBuffer cmd) -> vkexec::status {
+      auto transition = [&](std::uint32_t mip, VkImageLayout before, VkImageLayout after) -> vkexec::status {
+        return vkexec::image_barrier(*ctx,
+          cmd,
+          { .image_ = handle,
+            .range_ = mip_range(mip),
+            .old_layout_ = before,
+            .new_layout_ = after,
+            .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+            .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
+            .src_access_ = before == VK_IMAGE_LAYOUT_UNDEFINED ? 0U : VkAccessFlags{ VK_ACCESS_TRANSFER_WRITE_BIT },
+            .dst_access_ = after == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+                             ? VkAccessFlags{ VK_ACCESS_TRANSFER_READ_BIT }
+                             : VkAccessFlags{ VK_ACCESS_TRANSFER_WRITE_BIT } });
+      };
+      VKEXEC_TRY(transition(0, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL));
+      VkClearColorValue const color{ .float32 = { 1.0F, 0.0F, 1.0F, 1.0F } };
+      auto const first = mip_range(0);
+      vkCmdClearColorImage(cmd, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, 1, &first);
+      for (std::uint32_t mip = 1; mip < mip_count; ++mip) {
+        VKEXEC_TRY(transition(mip - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL));
+        VKEXEC_TRY(transition(mip, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL));
+        auto const source = static_cast<std::int32_t>(image_extent >> (mip - 1));
+        auto const destination = static_cast<std::int32_t>(image_extent >> mip);
+        VkImageBlit region{};
+        region.srcSubresource = {
+          .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = mip - 1, .baseArrayLayer = 0, .layerCount = 1
+        };
+        region.dstSubresource = {
+          .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = mip, .baseArrayLayer = 0, .layerCount = 1
+        };
+        region.srcOffsets[1] = { .x = source, .y = source, .z = 1 };
+        region.dstOffsets[1] = { .x = destination, .y = destination, .z = 1 };
         vkCmdBlitImage(cmd,
           handle,
           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
           handle,
           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-          copy_count,
+          1,
           &region,
           VK_FILTER_NEAREST);
-      });
-  };
-  constexpr std::uint32_t first_mip = 0;
-  constexpr std::uint32_t second_mip = 1;
-  constexpr std::uint32_t third_mip = 2;
-  auto graph =
-    stdexec::schedule(ctx->get_scheduler())
-    | vkexec::custom_pass(
-      vkexec::uses(vkexec::image_extent{ .image_ = handle, .mip_levels_ = mip_count, .array_layers_ = one_layer },
-        vkexec::write(handle, mip_range(first_mip), vkexec::image_usage::transfer_destination)),
-      [handle](VkCommandBuffer cmd) -> void {
-        VkClearColorValue const color{ .float32 = { 1.0F, 0.0F, 1.0F, 1.0F } };
-        auto const first = mip_range(first_mip);
-        vkCmdClearColorImage(cmd, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, copy_count, &first);
-      })
-    | blit(first_mip) | blit(second_mip) | blit(third_mip)
-    | vkexec::custom_pass(
-      vkexec::uses(vkexec::read(handle, mip_range(first_mip, mip_count), vkexec::image_usage::transfer_source),
-        vkexec::write(output, vkexec::buffer_usage::transfer_destination)),
-      [handle, output, copies](VkCommandBuffer cmd) -> void {
-        vkCmdCopyImageToBuffer(cmd,
-          handle,
-          VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-          output,
-          static_cast<std::uint32_t>(copies.size()),
-          copies.data());
-      })
+      }
+      VKEXEC_TRY(transition(mip_count - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL));
+      vkCmdCopyImageToBuffer(cmd,
+        handle,
+        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        output,
+        static_cast<std::uint32_t>(copies.size()),
+        copies.data());
+      return {};
+    })
     | host_read_barrier(output);
   auto const waited = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(waited));

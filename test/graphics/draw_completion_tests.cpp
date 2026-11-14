@@ -25,7 +25,9 @@ template<class Child> struct draw_dependency
   Child child_;
   auto get_env() const noexcept -> vkexec::scheduler_env { return {}; }
   template<class Receiver> auto connect(Receiver receiver) &&
-  { return stdexec::connect(std::move(child_), std::move(receiver)); }
+  {
+    return stdexec::connect(std::move(child_), std::move(receiver));
+  }
 };
 
 struct controlled_backend
@@ -55,7 +57,9 @@ struct controlled_backend
   std::optional<vkexec::error> failure_;
 
   static auto failure() -> vkexec::error
-  { return vkexec::make_error(vkexec::errc::invalid_argument, "controlled failure"); }
+  {
+    return vkexec::make_error(vkexec::errc::invalid_argument, "controlled failure");
+  }
 
   auto retire(std::optional<vkexec::error> failure = {}) -> void
   {
@@ -208,8 +212,16 @@ struct controlled_sender
 {
   using sender_concept = stdexec::sender_t;
   using completion_signatures = vkexec::draw_sender::completion_signatures;
+  // stdexec introspects the first field as an algorithm tag. Keep it copyable.
+  struct tag
+  {
+  };
+  tag tag_{};
   controlled_backend &backend_;
   std::shared_ptr<int> resource_{};
+  explicit controlled_sender(controlled_backend &backend, std::shared_ptr<int> resource = {})
+    : backend_(backend), resource_(std::move(resource))
+  {}
   auto get_env() const noexcept -> vkexec::detail::domain_env { return {}; }
 
   template<class Receiver> struct operation
@@ -233,7 +245,9 @@ struct controlled_sender
   };
 
   template<class Receiver> auto connect(Receiver rcvr) const -> operation<Receiver>
-  { return { backend_, std::move(rcvr), resource_ }; }
+  {
+    return { backend_, std::move(rcvr), resource_ };
+  }
 };
 
 }// namespace
