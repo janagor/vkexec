@@ -195,7 +195,9 @@ namespace factory {
      * @param cfg Initial extent, Vulkan options, extensions, and surface factory.
      */
     [[nodiscard]] auto operator()(presenter_config cfg) const
-    { return ::vkexec::detail::defer_result(::vkexec::detail::make_presenter_factory{ .cfg_ = std::move(cfg) }); }
+    {
+      return ::vkexec::detail::defer_result(::vkexec::detail::make_presenter_factory{ .cfg_ = std::move(cfg) });
+    }
   };
 
   inline constexpr make_presenter_t make_presenter{};
@@ -245,14 +247,20 @@ namespace owned {
     [[nodiscard]] auto render_pass() const noexcept -> VkRenderPass { return render_pass_; }
     //! Current swapchain extent (empty when no swapchain).
     [[nodiscard]] auto extent() const noexcept -> VkExtent2D
-    { return swapchain_ ? swapchain_->extent() : VkExtent2D{}; }
+    {
+      return swapchain_ ? swapchain_->extent() : VkExtent2D{};
+    }
     //! Current swapchain color format.
     [[nodiscard]] auto swapchain_format() const noexcept -> VkFormat
-    { return swapchain_ ? swapchain_->format() : VK_FORMAT_UNDEFINED; }
+    {
+      return swapchain_ ? swapchain_->format() : VK_FORMAT_UNDEFINED;
+    }
 
     //! Borrowed swapchain pointer (valid after `factory::make_presenter` completes).
     [[nodiscard]] auto borrowed_swapchain() const noexcept -> swapchain const *
-    { return swapchain_ ? std::addressof(*swapchain_) : nullptr; }
+    {
+      return swapchain_ ? std::addressof(*swapchain_) : nullptr;
+    }
 
     /**
      * Acquires the next swapchain image and begins a primary command buffer.
@@ -289,7 +297,7 @@ namespace owned {
     [[nodiscard]] auto submission_sync(acquired_frame const &drawn) const -> result<frame_submit_sync>;
     //! Presents a frame after the caller has ended recording and submitted it using `submission_sync`.
     [[nodiscard]] auto present_submitted(frame const &drawn, present_options options = {}) -> result<VkFence>;
-    //! Presents after the graph has submitted its final swapchain-writing batch.
+    //! Presents after the sequence has submitted its swapchain-writing commands.
     [[nodiscard]] auto present_submitted(acquired_frame const &drawn, present_options options = {}) -> result<VkFence>;
     //! Discards unsubmitted recording and records a clear frame for asynchronous abort submission.
     [[nodiscard]] auto prepare_draw_abort(frame const &drawn) -> status;
@@ -300,6 +308,10 @@ namespace owned {
     //! Recovers an acquired graph frame after cancellation or failed submission.
     [[nodiscard]] auto abandon_frame(acquired_frame const &drawn,
       presentation_abort_state state = presentation_abort_state::acquired_only) -> status;
+
+    //! Pins the current frame-slot fence generation until the registration releases it.
+    //! Required for `draw` and for `present` before resetting or recycling that fence.
+    auto track_draw_completion(std::shared_ptr<detail::draw_fence_registration> const &registration) noexcept -> void;
 
   private:
     friend struct detail::draw_backend;
@@ -313,8 +325,6 @@ namespace owned {
     };
 
     presenter() = default;
-
-    auto track_draw_completion(std::shared_ptr<detail::draw_fence_registration> const &registration) noexcept -> void;
     auto init(config cfg) -> status;
     auto create_swapchain() -> status;
     auto create_render_pass() -> status;

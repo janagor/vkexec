@@ -55,7 +55,7 @@ struct descriptor_heap_t
 
 inline constexpr descriptor_heap_t descriptor_heap{};
 
-//! Descriptor-heap resource binding step for a pass graph.
+//! Descriptor-heap resource binding step for a pass sequence.
 struct descriptor_heap_runtime_bind_resources_step
 {
   handles::compute_pipeline const *pipe_{ nullptr };
@@ -113,7 +113,9 @@ template<std::size_t extent>
   heap_table_lower_env env,
   std::span<std::byte, extent> push)
   -> detail::expr_closure<bind_resources_t, detail::descriptor_heap_dynamic_bind_resources_data>
-{ return bind_resources_custom(bind_resources_t{}, strategy, pipe, table, env, std::span<std::byte const>{ push }); }
+{
+  return bind_resources_custom(bind_resources_t{}, strategy, pipe, table, env, std::span<std::byte const>{ push });
+}
 
 [[nodiscard]] inline auto bind_resources_custom(bind_resources_t const & /*cpo*/,
   descriptor_heap_t /*strategy*/,

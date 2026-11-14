@@ -2,7 +2,7 @@
 #define VKEXEC_RECORD_INTO_HPP
 
 #include <vkexec/pass.hpp>
-#include <vkexec/recorded_graph.hpp>
+#include <vkexec/recorded_sequence.hpp>
 
 namespace vkexec {
 struct record_into_options
@@ -16,7 +16,7 @@ struct record_into_options
 //! calls. On recording failure discard/reset cmd before using it again.
 template<class Graph>
 [[nodiscard]] auto record_into(context &ctx, VkCommandBuffer cmd, Graph &&expression, record_into_options options)
-  -> result<recorded_graph>
+  -> result<recorded_sequence>
 {
 #if VKEXEC_HAS_EXCEPTIONS
   try {
@@ -32,7 +32,7 @@ template<class Graph>
       return fail(errc::invalid_argument, "queue does not belong to context");
     }
     auto graph = [&]() -> auto {
-      if constexpr (!detail::is_pass_graph_sender_v<Graph>) {
+      if constexpr (!detail::is_pass_sequence_sender_v<Graph>) {
         auto env = scheduler_env{ .state_ = state };
         return detail::materialize_pass_chain(
           detail::collect_pass_chain(detail::normalize_vkexec_expression(std::forward<Graph>(expression), env), env));
@@ -42,9 +42,10 @@ template<class Graph>
     }();
     if (graph.state_ != state) { return fail(errc::invalid_argument, "graph belongs to a different context"); }
     if (graph.presentation_) { return fail(errc::unsupported, "external recording does not support presentation"); }
-    auto plan = detail::prepare_graph(ctx, graph.steps_, graph.step_queues_, graph.step_predecessors_, options.queue_);
-    if (!plan) { return fail(plan); }
-    return recorded_graph::record(ctx, cmd, options.queue_, *plan, std::move(graph.steps_));
+    if (!detail::same_queue(graph.queue_.value_or(options.queue_), options.queue_)) {
+      return fail(errc::invalid_argument, "sequence queue differs from external command buffer queue");
+    }
+    return recorded_sequence::record(ctx, cmd, options.queue_, std::move(graph.steps_));
 #if VKEXEC_HAS_EXCEPTIONS
   } catch (...) {
     return unexpected(unexpected_exception_error());

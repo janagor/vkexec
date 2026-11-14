@@ -46,7 +46,7 @@ namespace detail {
   auto release_bind_resources_step(std::shared_ptr<bind_resources_step_state> const &state) -> void;
 }// namespace detail
 
-//! Descriptor-set resource binding step for a pass graph.
+//! Descriptor-set resource binding step for a pass sequence.
 struct runtime_bind_resources_step
 {
   handles::compute_pipeline const *pipe_{ nullptr };
@@ -66,7 +66,9 @@ template<detail::push_constant_type Push> struct bind_resources_step
   std::shared_ptr<detail::bind_resources_step_state> state_;
 
   auto record(context &ctx, VkCommandBuffer cmd, detail::pass_cleanup & /*cleanup*/) -> status
-  { return detail::record_bind_resources_step(ctx, cmd, pipe_, table_, detail::push_bytes(push_), state_); }
+  {
+    return detail::record_bind_resources_step(ctx, cmd, pipe_, table_, detail::push_bytes(push_), state_);
+  }
 
   auto after_gpu() const -> void { detail::release_bind_resources_step(state_); }
 };
@@ -84,7 +86,9 @@ struct bind_resources_t
     }
   [[nodiscard]] auto operator()(Args &&...args) const
     -> decltype(bind_resources_custom(*this, std::forward<Args>(args)...))
-  { return bind_resources_custom(*this, std::forward<Args>(args)...); }
+  {
+    return bind_resources_custom(*this, std::forward<Args>(args)...);
+  }
 
   [[nodiscard]] auto operator()(handles::compute_pipeline const &pipe,
     resource_table const &table,
@@ -101,14 +105,18 @@ struct bind_resources_t
     resource_table const &table,
     std::span<std::byte const, extent> push) const
     -> detail::expr_closure<bind_resources_t, detail::dynamic_bind_resources_data>
-  { return (*this)(pipe, table, std::span<std::byte const>{ push }); }
+  {
+    return (*this)(pipe, table, std::span<std::byte const>{ push });
+  }
 
   template<std::size_t extent>
   [[nodiscard]] auto operator()(handles::compute_pipeline const &pipe,
     resource_table const &table,
     std::span<std::byte, extent> push) const
     -> detail::expr_closure<bind_resources_t, detail::dynamic_bind_resources_data>
-  { return (*this)(pipe, table, std::span<std::byte const>{ push }); }
+  {
+    return (*this)(pipe, table, std::span<std::byte const>{ push });
+  }
 
   [[nodiscard]] auto operator()(handles::compute_pipeline const &pipe, resource_table const &table) const
     -> detail::expr_closure<bind_resources_t, detail::bind_resources_data<detail::no_push_constants>>
@@ -133,7 +141,9 @@ struct bind_resources_t
     }
   [[nodiscard]] auto operator()(Sender &&sender, Args &&...args) const
     -> decltype(std::forward<Sender>(sender) | (*this)(std::forward<Args>(args)...))
-  { return std::forward<Sender>(sender) | (*this)(std::forward<Args>(args)...); }
+  {
+    return std::forward<Sender>(sender) | (*this)(std::forward<Args>(args)...);
+  }
 };
 
 inline constexpr bind_resources_t bind_resources{};
@@ -154,7 +164,9 @@ namespace detail {
   [[nodiscard]] auto lower_vkexec_pass_step(bind_resources_t /*tag*/,
     bind_resources_data<Push> data,
     Env const & /*env*/) -> bind_resources_step<Push>
-  { return { .pipe_ = data.pipe_, .table_ = std::move(data.table_), .push_ = std::move(data.push_), .state_ = {} }; }
+  {
+    return { .pipe_ = data.pipe_, .table_ = std::move(data.table_), .push_ = std::move(data.push_), .state_ = {} };
+  }
 
 }// namespace detail
 

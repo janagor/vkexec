@@ -4,7 +4,6 @@
 #include <vkexec/barrier_params.hpp>
 #include <vkexec/config.hpp>
 #include <vkexec/detail/attributes.hpp>
-#include <vkexec/detail/resource_state_tracker.hpp>
 #include <vkexec/detail/sender_expr.hpp>
 #include <vkexec/detail/submission_id.hpp>
 #include <vkexec/error.hpp>
@@ -12,7 +11,6 @@
 #include <vkexec/pipeline.hpp>
 #include <vkexec/presentation_abort_state.hpp>
 #include <vkexec/push.hpp>
-#include <vkexec/resource_use.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
 #include <vkexec/submit_scope.hpp>
@@ -40,10 +38,10 @@
 
 namespace vkexec {
 
-//! An unset affinity uses the graph's default queue during execution planning.
+//! An unset affinity uses the context compute queue.
 using queue_affinity = std::optional<queue_ref>;
 
-//! Queue and identity of the execution batch currently recording a pass.
+//! Queue and identity of the submission currently recording a pass.
 //! `submission_id` identifies a submission attempt, including attempts that
 //! fail before queue submission. IDs are process-local and are not persistent.
 //! IDs are allocated lazily. A step that needs an identity must call
@@ -66,22 +64,25 @@ struct pass_recording_info
 };
 
 //! Synchronization borrowed from a presenter for one graph execution.
-struct graph_presentation_sync
+struct sequence_presentation_sync
 {
   semaphore_submit image_available_wait_;
   semaphore_submit render_finished_signal_;
   VkFence fence_{ VK_NULL_HANDLE };
+  //! Invoked after the completion worker finishes observing `fence_`.
+  //! Releases the presenter fence-generation lease so the slot may be reset.
+  std::function<void()> release_fence_generation_{};
 };
 
-//! External swapchain boundary attached to a complete pass graph.
-struct graph_presentation
+//! External swapchain boundary attached to a complete pass sequence.
+struct sequence_presentation
 {
   queue_ref queue_;
   VkImage image_{ VK_NULL_HANDLE };
-  std::function<result<graph_presentation_sync>()> prepare_;
+  std::function<result<sequence_presentation_sync>()> prepare_;
   std::function<status()> present_;
   std::function<status(presentation_abort_state)> abort_;
-  graph_presentation_sync sync_;
+  sequence_presentation_sync sync_;
 };
 
 //! Workgroup counts for `vkCmdDispatch` (X/Y/Z).
@@ -100,7 +101,9 @@ struct dispatch
  * @pre local_x > 0
  */
 [[nodiscard]] constexpr auto dispatch_groups_for(std::uint32_t work_count, std::uint32_t local_x) noexcept -> dispatch
-{ return dispatch{ .x_ = (work_count / local_x) + static_cast<std::uint32_t>(work_count % local_x != 0U) }; }
+{
+  return dispatch{ .x_ = (work_count / local_x) + static_cast<std::uint32_t>(work_count % local_x != 0U) };
+}
 
 //! Arguments for `vkCmdDispatchIndirect`.
 struct indirect_dispatch
@@ -115,31 +118,14 @@ struct compute_bind
   VkPipeline pipeline_{ VK_NULL_HANDLE };
   VkPipelineLayout layout_{ VK_NULL_HANDLE };
   VkDescriptorSet set_{ VK_NULL_HANDLE };
-  std::vector<image_use> images_;
-  std::vector<buffer_use> buffers_;
-  resource_metadata_state metadata_{ resource_metadata_state::none };
-
-  //! The caller must include every resource the shader may access, including every
-  //! potentially indexed bindless entry and device-address target. Keep them alive
-  //! and do not update their descriptors until the GPU has finished using them.
-  [[nodiscard]] auto with_resources(std::vector<image_use> declared_images,
-    std::vector<buffer_use> declared_buffers) const -> compute_bind
-  {
-    auto result = *this;
-    result.images_ = std::move(declared_images);
-    result.buffers_ = std::move(declared_buffers);
-    result.metadata_ = resource_metadata_state::complete;
-    return result;
-  }
 };
 
 //! Builds a `compute_bind` from pipeline resources and an optional set.
-//! Raw descriptor sets and descriptor-heap binds have no resource metadata;
-//! graph synchronization cannot infer their descriptor accesses.
+//! Descriptors and referenced resources must remain valid until GPU retirement.
 [[nodiscard]] auto bind_compute(handles::compute_pipeline const &pipe, VkDescriptorSet set = VK_NULL_HANDLE)
   -> compute_bind;
 
-//! Builds a binding that retains the descriptor resources for graph planning.
+//! Builds a binding for a descriptor set created from a resource table.
 [[nodiscard]] auto bind_compute(handles::compute_pipeline const &pipe, VkDescriptorSet set, resource_table const &table)
   -> compute_bind;
 

@@ -72,7 +72,9 @@ auto record_draw_indirect(context const &ctx,
   compute_bind const &bind,
   std::span<std::byte const> push,
   dispatch groups) -> status
-{ return record_pass(ctx, cmd, bind, push, groups); }
+{
+  return record_pass(ctx, cmd, bind, push, groups);
+}
 
 //! Embedder alias for descriptor-heap indirect `record_pass`.
 [[nodiscard]] inline auto record_bindless_compute_pass(context const &ctx,
@@ -80,12 +82,14 @@ auto record_draw_indirect(context const &ctx,
   compute_bind const &bind,
   std::span<std::byte const> push,
   indirect_dispatch groups) -> status
-{ return record_pass(ctx, cmd, bind, push, groups); }
+{
+  return record_pass(ctx, cmd, bind, push, groups);
+}
 
 /**
  * Wraps a prebuilt compute pass recorded with push-data instead of push constants.
  *
- * Pipe onto `schedule()` or a `pass_graph_sender`.
+ * Pipe onto `schedule()` or a `pass_sequence_sender`.
  *
  * @see compute_pass
  */
@@ -93,10 +97,6 @@ template<class Push, class Dispatch> struct descriptor_compute_pass_step
 {
   detail::compute_pass_step<Push, Dispatch> inner_;
 
-  [[nodiscard]] auto has_resource_declarations() const noexcept -> bool { return inner_.has_resource_declarations(); }
-
-  auto declare_resources(detail::resource_state_tracker &tracker, std::size_t step, queue_ref queue) const -> status
-  { return inner_.declare_resources(tracker, step, queue); }
 
   auto record(context &ctx, VkCommandBuffer cmd, detail::pass_cleanup & /*cleanup*/) -> status
   {

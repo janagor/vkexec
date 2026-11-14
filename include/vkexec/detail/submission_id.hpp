@@ -5,7 +5,7 @@
 
 namespace vkexec::detail {
 
-//! Process-local identity shared by graph batches and manually submitted captures.
+//! Process-local identity shared by pass sequences and manually submitted captures.
 [[nodiscard]] auto allocate_submission_id() noexcept -> std::uint64_t;
 
 }// namespace vkexec::detail
