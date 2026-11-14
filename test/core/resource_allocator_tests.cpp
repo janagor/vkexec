@@ -6,7 +6,6 @@
 #include <vkexec/result.hpp>
 #include <vkexec/sender.hpp>
 #include <vkexec/sync_wait.hpp>
-#include <vkexec/tensor.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <stdexec/execution.hpp>
@@ -26,7 +25,6 @@ namespace resource_allocator_test {
 
 constexpr int wrong_value = 42;
 constexpr float buffer_fill = 1.5F;
-constexpr float tensor_fill = 2.0F;
 
 // docs: custom allocator resource types begin
 struct test_buffer
@@ -131,17 +129,12 @@ static_assert(!vkexec::buffer_allocator<foreign_error_allocator>);
 static_assert(vkexec::buffer_allocator<infallible_allocator>);
 static_assert(
   stdexec::sender<decltype(vkexec::factory::make_buffer(std::declval<test_allocator &>(), 4, buffer_fill))>);
-static_assert(
-  stdexec::sender<decltype(vkexec::factory::make_tensor(std::declval<test_allocator &>(), 4, tensor_fill))>);
 
 using buffer_sender = decltype(vkexec::factory::make_buffer(std::declval<test_allocator &>(), 4, buffer_fill));
-using tensor_sender = decltype(vkexec::factory::make_tensor(std::declval<test_allocator &>(), 4, tensor_fill));
 
 // NOLINTBEGIN(misc-include-cleaner)
 static_assert(
   std::same_as<stdexec::error_types_of_t<buffer_sender, stdexec::env<>, std::tuple>, std::tuple<vkexec::error>>);
-static_assert(
-  std::same_as<stdexec::error_types_of_t<tensor_sender, stdexec::env<>, std::tuple>, std::tuple<vkexec::error>>);
 // NOLINTEND(misc-include-cleaner)
 
 // NOLINTEND(misc-use-internal-linkage)
@@ -159,18 +152,11 @@ TEST_CASE("generic resources use a non-VMA allocator without a context", "[vkexe
   REQUIRE(values->size() == 4);
   REQUIRE(*values->data() == resource_allocator_test::buffer_fill);
 
-  auto tensor =
-    vkexec::try_sync_wait_value(vkexec::factory::make_tensor(allocator, 4, resource_allocator_test::tensor_fill));
-  REQUIRE(tensor.has_value());
-  REQUIRE(allocator.buffer_allocations_ == 3);
-  REQUIRE(tensor->size() == 4);
-  REQUIRE(*tensor->data() == resource_allocator_test::tensor_fill);
-
-  auto invalid = vkexec::factory::make_tensor(allocator, std::numeric_limits<std::size_t>::max(), 1.0F);
-  REQUIRE(allocator.buffer_allocations_ == 3);
+  auto invalid = vkexec::factory::make_buffer(allocator, std::numeric_limits<std::size_t>::max(), 1.0F);
+  REQUIRE(allocator.buffer_allocations_ == 1);
   auto rejected = vkexec::try_sync_wait_value(invalid);
   REQUIRE_FALSE(rejected.has_value());
-  REQUIRE(allocator.buffer_allocations_ == 3);
+  REQUIRE(allocator.buffer_allocations_ == 1);
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)

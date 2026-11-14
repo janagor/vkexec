@@ -6,4 +6,4 @@ Pass graph steps and bindings borrow what they name; schedulers retain the execu
 
 Release all vkexec execution objects before C++ static object destruction begins. The process-wide runtime retirement agent shuts down during that phase, so schedulers, senders, and operation states should not be static or global objects.
 
-`buffer<T, B>` and `tensor<T, B>` retain an owning buffer resource `B`; they are independent of a particular allocator. Context adoption and allocator adoption are separate operations. See [Adopting a context](../guides/adopting-context.md), [VMA](../guides/vma.md), and [the ownership architecture](../architecture/ownership.md).
+`buffer<T, B>` retains an owning buffer resource `B`; it is independent of a particular allocator. Context adoption and allocator adoption are separate operations. See [Adopting a context](../guides/adopting-context.md), [VMA](../guides/vma.md), and [the ownership architecture](../architecture/ownership.md).

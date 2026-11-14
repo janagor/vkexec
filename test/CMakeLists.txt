@@ -274,7 +274,6 @@ if(vkexec_BUILD_VMA)
     vkexec::vma
     vkexec::features
     SOURCES
-    vma/features/tensor_tests.cpp
     vma/features/gpu_buffer_device_address_tests.cpp)
   vkexec_add_test_executable(
     vkexec_descriptor_heap_vma_tests
@@ -305,8 +304,7 @@ if(vkexec_BUILD_VMA)
     vkexec::vma
     SOURCES
     integration/descriptor_heap_pipeline_tests.cpp
-    integration/gpu_tests.cpp
-    integration/tensor_pipeline_tests.cpp)
+    integration/gpu_tests.cpp)
   # Presentation regression tests use a real window-system surface.
   if(TARGET glfw)
     vkexec_add_test_executable(
@@ -403,7 +401,7 @@ get_property(vkexec_header_check_targets GLOBAL PROPERTY VKEXEC_HEADER_CHECK_TAR
 add_custom_target(vkexec_tests DEPENDS ${vkexec_test_executables} ${vkexec_header_check_targets}
                                        vk_bootstrap_feature_tests)
 
-# Compile-only regression: tensor.hpp declares factory::detail before the factories.
+# Compile-only check: public factories compose with the typed buffer helper.
 if(vkexec_BUILD_VMA)
   add_library(vkexec_public_factory_compile OBJECT public_factory_compile.cpp)
   target_link_libraries(vkexec_public_factory_compile PRIVATE vkexec::vma vkexec::ext_timeline_semaphore)

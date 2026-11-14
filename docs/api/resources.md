@@ -1,6 +1,6 @@
 # Resources
 
-Allocator-neutral buffers, tensors, resource tables, and allocation customizations.
+Allocator-neutral buffers, resource tables, and allocation customizations.
 
 ## Public headers
 

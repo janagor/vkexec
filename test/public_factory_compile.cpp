@@ -1,6 +1,6 @@
-// Include order is the regression: tensor.hpp introduces factory::detail.
+// Verify that public factory headers compose after the typed buffer helper.
 // clang-format off
-#include <vkexec/tensor.hpp> // IWYU pragma: keep
+#include <vkexec/buffer.hpp> // IWYU pragma: keep
 #include <vkexec/compute_pipeline.hpp>
 #include <vkexec_extensions/timeline_semaphore/frame_ring.hpp>
 #include <vkexec_vma/allocator.hpp>

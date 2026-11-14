@@ -30,4 +30,4 @@ An allocation sender should defer work until start, as in the test. A production
 
 ## Choose the right concept
 
-`buffer_allocator<A>` checks buffer creation, `image_allocator<A>` checks images, and `resource_allocator<A>` requires both. `mapped_buffer_allocator` adds the mapped buffer capabilities used by typed helpers. The public `buffer<T, B>` and `tensor<T, B>` templates retain the resource type `B`, so a custom allocator can integrate without changing GPU execution. See [Resources](../concepts/resources.md) and [VMA](vma.md) for a concrete implementation.
+`buffer_allocator<A>` checks buffer creation, `image_allocator<A>` checks images, and `resource_allocator<A>` requires both. `mapped_buffer_allocator` adds the mapped buffer capabilities used by typed helpers. The public `buffer<T, B>` template retains the resource type `B`, so a custom allocator can integrate without changing GPU execution. See [Resources](../concepts/resources.md) and [VMA](vma.md) for a concrete implementation.

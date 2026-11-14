@@ -6,7 +6,6 @@ add_subdirectory(vulkan_samples)
 
 add_executable(compute compute.cpp)
 add_executable(compute_execution compute_execution.cpp)
-add_executable(tensor_sim tensor_sim.cpp)
 add_executable(sort sort.cpp)
 add_executable(passes passes.cpp)
 add_executable(spirv spirv.cpp)
@@ -34,13 +33,6 @@ endif()
 target_link_libraries(compute PRIVATE vkexec::vkexec_options vkexec::vkexec_warnings vkexec::vkexec)
 
 target_link_libraries(compute_execution PRIVATE vkexec::vkexec_options vkexec::vkexec_warnings vkexec::vkexec)
-
-target_link_libraries(
-  tensor_sim
-  PRIVATE vkexec::vkexec_options
-          vkexec::vkexec_warnings
-          vkexec::vkexec
-          vkexec::features)
 
 target_link_libraries(sort PRIVATE vkexec::vkexec_options vkexec::vkexec_warnings vkexec::vkexec)
 
@@ -107,7 +99,6 @@ foreach(
   example
   compute
   compute_execution
-  tensor_sim
   sort
   passes
   spirv
@@ -123,7 +114,6 @@ endforeach()
 
 vkexec_configure_linker(compute)
 vkexec_configure_linker(compute_execution)
-vkexec_configure_linker(tensor_sim)
 vkexec_configure_linker(sort)
 vkexec_configure_linker(passes)
 vkexec_configure_linker(spirv)
