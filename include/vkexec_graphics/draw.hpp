@@ -145,10 +145,10 @@ struct draw_mesh_bind_sender
   }
 };
 
-inline auto operator|(schedule_sender snd, draw_bind_closure closure) -> draw_bind_sender
+inline auto detail::make_draw_sender(detail::context_handle state, draw_bind_data closure) -> draw_bind_sender
 {
   return draw_bind_sender{
-    .state_ = std::move(snd.state_),
+    .state_ = std::move(state),
     .win_ = closure.win_,
     .resources_ = closure.resources_,
     .set_ = closure.set_,
@@ -156,10 +156,10 @@ inline auto operator|(schedule_sender snd, draw_bind_closure closure) -> draw_bi
   };
 }
 
-inline auto operator|(schedule_sender snd, draw_mesh_bind_closure closure) -> draw_mesh_bind_sender
+inline auto detail::make_draw_sender(detail::context_handle state, draw_mesh_bind_data closure) -> draw_mesh_bind_sender
 {
   return draw_mesh_bind_sender{
-    .state_ = std::move(snd.state_),
+    .state_ = std::move(state),
     .win_ = closure.win_,
     .resources_ = closure.resources_,
     .set_ = closure.set_,

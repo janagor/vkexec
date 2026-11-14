@@ -122,7 +122,7 @@ struct draw_error_receiver
   std::promise<bool> *done_;
   auto get_env() const noexcept -> draw_receiver_env { return {}; }
   auto set_value() && noexcept -> void { done_->set_value(false); }
-  auto set_error(vkexec::error) && noexcept -> void { done_->set_value(true); }
+  template<class Error> auto set_error(Error) && noexcept -> void { done_->set_value(true); }
   auto set_stopped() && noexcept -> void { done_->set_value(false); }
 };
 
@@ -142,7 +142,7 @@ struct draw_owner_release_receiver
   std::shared_ptr<draw_owner_release_state> state_;
   auto get_env() const noexcept -> draw_receiver_env { return {}; }
   auto set_value() && noexcept -> void { std::move(*this).finish(true); }
-  auto set_error(vkexec::error) && noexcept -> void { std::move(*this).finish(false); }
+  template<class Error> auto set_error(Error) && noexcept -> void { std::move(*this).finish(false); }
   auto set_stopped() && noexcept -> void { std::move(*this).finish(false); }
 
   auto finish(bool success) && noexcept -> void
@@ -301,7 +301,7 @@ struct draw_slot_receiver
   std::function<void()> continuation_{};
   auto get_env() const noexcept -> draw_receiver_env { return {}; }
   auto set_value() && noexcept -> void { std::move(*this).finish(true); }
-  auto set_error(vkexec::error) && noexcept -> void { std::move(*this).finish(false); }
+  template<class Error> auto set_error(Error) && noexcept -> void { std::move(*this).finish(false); }
   auto set_stopped() && noexcept -> void { std::move(*this).finish(false); }
   auto finish(bool success) && noexcept -> void
   {

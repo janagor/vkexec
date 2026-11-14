@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <vkexec/sync_wait.hpp>
 #include <vkexec_graphics/draw.hpp>
 
 #include <stdexec/execution.hpp>
@@ -13,6 +14,19 @@
 #include <utility>
 
 namespace {
+
+template<class Child> struct draw_dependency
+{
+  using sender_concept = stdexec::sender_t;
+  using completion_signatures = stdexec::completion_signatures<stdexec::set_value_t(),
+    stdexec::set_error_t(vkexec::error),
+    stdexec::set_error_t(std::exception_ptr),
+    stdexec::set_stopped_t()>;
+  Child child_;
+  auto get_env() const noexcept -> vkexec::scheduler_env { return {}; }
+  template<class Receiver> auto connect(Receiver receiver) &&
+  { return stdexec::connect(std::move(child_), std::move(receiver)); }
+};
 
 struct controlled_backend
 {
@@ -487,4 +501,50 @@ TEST_CASE("failed abort invalidates without leaving the frame open", "[vkexec][g
   REQUIRE_FALSE(backend.armed_);
   REQUIRE(out.errors_ == 1);
   REQUIRE(out.total() == 1);
+}
+
+TEST_CASE("draw adaptor preserves predecessor completion before acquisition", "[vkexec][graphics][draw]")
+{
+  auto check = [&]<class Closure>() -> void {
+    using generic_draw = decltype(stdexec::just() | stdexec::continues_on(vkexec::scheduler{ nullptr }) | Closure{});
+    STATIC_REQUIRE(stdexec::sender_in<generic_draw, stdexec::env<>>);
+    SECTION("error bypasses draw")
+    {
+      auto work =
+        draw_dependency{ stdexec::just_error(vkexec::make_error(vkexec::errc::unsupported, "predecessor failed")) }
+        | Closure{};
+      auto outcome = vkexec::try_sync_wait(std::move(work));
+      REQUIRE(outcome.failed());
+      REQUIRE(outcome.error_->code_ == vkexec::make_error_code(vkexec::errc::unsupported));
+      REQUIRE(outcome.error_->detail_ == "predecessor failed");
+    }
+    SECTION("stop bypasses draw")
+    {
+      auto work = draw_dependency{ stdexec::just_stopped() } | Closure{};
+      auto outcome = vkexec::try_sync_wait(std::move(work));
+      REQUIRE(outcome.stopped_);
+      REQUIRE_FALSE(outcome.failed());
+    }
+    SECTION("construction and connection do not start predecessor")
+    {
+      bool invoked = false;
+      auto pred = stdexec::just(std::make_unique<int>(42))
+                  | stdexec::then([&](std::unique_ptr<int> value) noexcept { invoked = *value == 42; });
+      auto work = draw_dependency{ std::move(pred) } | Closure{};
+      outcomes out;
+      auto operation = stdexec::connect(std::move(work), receiver{ out, {} });
+      REQUIRE_FALSE(invoked);
+      REQUIRE(out.total() == 0);
+      stdexec::start(operation);
+      REQUIRE(invoked);
+      // Successful predecessor reaches draw, which rejects the null context.
+      REQUIRE(out.errors_ == 1);
+      REQUIRE(out.total() == 1);
+    }
+  };
+  check.template operator()<vkexec::draw_closure>();
+  check.template operator()<vkexec::draw_mesh_closure>();
+  check.template operator()<vkexec::draw_layers_closure>();
+  check.template operator()<vkexec::draw_bind_closure>();
+  check.template operator()<vkexec::draw_mesh_bind_closure>();
 }

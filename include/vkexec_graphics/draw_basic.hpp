@@ -2,6 +2,7 @@
 #define VKEXEC_GRAPHICS_DRAW_BASIC_HPP
 
 #include <vkexec/config.hpp>
+#include <vkexec/detail/sender_expr.hpp>
 #include <vkexec/detail/stop.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
@@ -25,6 +26,10 @@
 #include <vector>
 
 namespace vkexec::detail {
+
+struct draw_t
+{
+};
 
 template<class Receiver>
 auto complete_draw(Receiver &&receiver, std::optional<error> failure, bool stopped) noexcept -> void
@@ -242,19 +247,23 @@ auto start_draw_async(context_handle const &state, owned::presenter *win, Record
 
 namespace vkexec {
 
-struct draw_closure
+struct draw_data
 {
   owned::presenter *win_{ nullptr };
   owned::graphics_pipeline *pipeline_{ nullptr };
   std::uint32_t vertex_count_{ 0 };
 };
 
-struct draw_mesh_closure
+using draw_closure = detail::expr_closure<detail::draw_t, draw_data>;
+
+struct draw_mesh_data
 {
   owned::presenter *win_{ nullptr };
   owned::graphics_pipeline *pipeline_{ nullptr };
   mesh_draw const *drawn_{ nullptr };
 };
+
+using draw_mesh_closure = detail::expr_closure<detail::draw_t, draw_mesh_data>;
 
 //! One layer in a multi-pipeline frame (`draw_layers`).
 struct draw_layer
@@ -263,11 +272,13 @@ struct draw_layer
   std::uint32_t vertex_count_{ 0 };
 };
 
-struct draw_layers_closure
+struct draw_layers_data
 {
   owned::presenter *win_{ nullptr };
   std::vector<draw_layer> layers_;
 };
+
+using draw_layers_closure = detail::expr_closure<detail::draw_t, draw_layers_data>;
 
 /**
  * Builds a closure that presents one frame: acquire -> record draw -> submit -> present.
@@ -282,20 +293,28 @@ struct draw_layers_closure
  * Borrowed presenter, pipelines, mesh and descriptor resources, and the connected
  * operation state must remain alive until the terminal callback.
  *
- * Pipe onto a vkexec schedule predecessor: `schedule(ctx) | draw(win, pipe, 3)`.
+ * Pipe onto a sender completing on a vkexec scheduler, for example
+ * `just() | continues_on(scheduler) | draw(win, pipe, 3)`.
+ * Predecessor error and stop completions propagate without acquiring a frame.
  *
  * @param win Window owning the swapchain and frame sync.
  * @param pipeline Graphics pipeline compatible with `win.render_pass()`.
  * @param vertex_count Vertex count for a non-indexed draw.
  */
 inline auto draw(owned::presenter &win, owned::graphics_pipeline &pipeline, std::uint32_t vertex_count) -> draw_closure
-{ return draw_closure{ .win_ = &win, .pipeline_ = &pipeline, .vertex_count_ = vertex_count }; }
+{
+  return detail::make_expr_closure(
+    detail::draw_t{}, draw_data{ .win_ = &win, .pipeline_ = &pipeline, .vertex_count_ = vertex_count });
+}
 
 //! Builds a mesh-draw closure for one presented frame.
 inline auto draw(owned::presenter &win, owned::graphics_pipeline &pipeline, mesh_draw const &drawn) -> draw_mesh_closure
-{ return draw_mesh_closure{ .win_ = &win, .pipeline_ = &pipeline, .drawn_ = &drawn }; }
+{
+  return detail::make_expr_closure(
+    detail::draw_t{}, draw_mesh_data{ .win_ = &win, .pipeline_ = &pipeline, .drawn_ = &drawn });
+}
 
-struct draw_bind_closure
+struct draw_bind_data
 {
   owned::presenter *win_{ nullptr };
   handles::graphics_pipeline const *resources_{ nullptr };
@@ -303,7 +322,9 @@ struct draw_bind_closure
   std::uint32_t vertex_count_{ 0 };
 };
 
-struct draw_mesh_bind_closure
+using draw_bind_closure = detail::expr_closure<detail::draw_t, draw_bind_data>;
+
+struct draw_mesh_bind_data
 {
   owned::presenter *win_{ nullptr };
   handles::graphics_pipeline const *resources_{ nullptr };
@@ -311,18 +332,26 @@ struct draw_mesh_bind_closure
   mesh_draw drawn_{};
 };
 
+using draw_mesh_bind_closure = detail::expr_closure<detail::draw_t, draw_mesh_bind_data>;
+
 //! Present one frame using borrowable pipeline resources + descriptor set.
 inline auto draw(owned::presenter &win,
   handles::graphics_pipeline const &resources,
   VkDescriptorSet set,
   std::uint32_t vertex_count) -> draw_bind_closure
-{ return draw_bind_closure{ .win_ = &win, .resources_ = &resources, .set_ = set, .vertex_count_ = vertex_count }; }
+{
+  return detail::make_expr_closure(detail::draw_t{},
+    draw_bind_data{ .win_ = &win, .resources_ = &resources, .set_ = set, .vertex_count_ = vertex_count });
+}
 
 //! Present one indexed mesh frame from borrowed handles.
 inline auto
   draw(owned::presenter &win, handles::graphics_pipeline const &resources, VkDescriptorSet set, mesh_draw drawn)
     -> draw_mesh_bind_closure
-{ return draw_mesh_bind_closure{ .win_ = &win, .resources_ = &resources, .set_ = set, .drawn_ = drawn }; }
+{
+  return detail::make_expr_closure(
+    detail::draw_t{}, draw_mesh_bind_data{ .win_ = &win, .resources_ = &resources, .set_ = set, .drawn_ = drawn });
+}
 
 //! Present one indexed mesh frame from `handles::mesh`.
 inline auto draw(owned::presenter &win,
@@ -337,7 +366,10 @@ inline auto draw(owned::presenter &win,
  * @param layers Pipelines and vertex counts drawn in order within one pass.
  */
 inline auto draw_layers(owned::presenter &win, std::initializer_list<draw_layer> layers) -> draw_layers_closure
-{ return draw_layers_closure{ .win_ = &win, .layers_ = std::vector<draw_layer>(layers) }; }
+{
+  return detail::make_expr_closure(
+    detail::draw_t{}, draw_layers_data{ .win_ = &win, .layers_ = std::vector<draw_layer>(layers) });
+}
 
 struct draw_sender
 {
@@ -400,6 +432,42 @@ struct draw_sender
   }
 };
 
+struct draw_mesh_sender;
+struct draw_layers_sender;
+struct draw_bind_sender;
+struct draw_mesh_bind_sender;
+
+namespace detail {
+  auto make_draw_sender(context_handle state, draw_data data) -> draw_sender;
+  auto make_draw_sender(context_handle state, draw_mesh_data data) -> draw_mesh_sender;
+  auto make_draw_sender(context_handle state, draw_layers_data data) -> draw_layers_sender;
+  auto make_draw_sender(context_handle state, draw_bind_data data) -> draw_bind_sender;
+  auto make_draw_sender(context_handle state, draw_mesh_bind_data data) -> draw_mesh_bind_sender;
+}// namespace detail
+
+inline auto detail::make_draw_sender(detail::context_handle state, draw_data data) -> draw_sender
+{
+  return {
+    .state_ = std::move(state), .win_ = data.win_, .pipeline_ = data.pipeline_, .vertex_count_ = data.vertex_count_
+  };
+}
+
 }// namespace vkexec
+
+namespace vkexec::detail {
+
+// Draw is a submission boundary. Preserve the predecessor as a child operation;
+// only successful value completion may create and start the frame operation.
+template<class Data, vkexec_predecessor Child, class Env>
+[[nodiscard]] auto lower_vkexec_sender(stdexec::set_value_t, sender_expr<draw_t, Data, Child> expr, Env const &)
+{
+  auto sched = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(expr.child_));
+  return stdexec::let_value(
+    std::move(expr.child_), [state = scheduler_access::state(sched), data = std::move(expr.data_)](auto &...) mutable {
+      return make_draw_sender(std::move(state), std::move(data));
+    });
+}
+
+}// namespace vkexec::detail
 
 #endif// VKEXEC_GRAPHICS_DRAW_BASIC_HPP

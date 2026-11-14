@@ -81,6 +81,22 @@ TEST_CASE("default draw composes with then let_value and sync_wait", "[vkexec][d
   REQUIRE(continuations == 2);
 }
 
+TEST_CASE("generic draw predecessor composes with then let_value and standard sync_wait", "[vkexec][draw][gpu]")
+{
+  headless_fixture fixture;
+  int continuations{};
+  auto work = stdexec::just() | stdexec::continues_on(fixture.win_.ctx().get_scheduler())
+              | vkexec::draw(fixture.win_, fixture.pipeline_, triangle_vertices)
+              | stdexec::then([&]() noexcept -> void { ++continuations; }) | stdexec::let_value([&]() noexcept {
+                  ++continuations;
+                  return stdexec::just();
+                });
+  REQUIRE(continuations == 0);
+  auto const completed = stdexec::sync_wait(std::move(work));
+  REQUIRE(completed.has_value());
+  REQUIRE(continuations == 2);
+}
+
 TEST_CASE("default draw succeeds without drawing while presenter is suspended", "[vkexec][draw][gpu]")
 {
   headless_fixture fixture;
@@ -487,8 +503,8 @@ TEST_CASE("draw terminal callback releases the final runtime owners safely", "[v
   auto probe = std::make_shared<draw_owner_release_state>();
   probe->starter_thread_ = std::this_thread::get_id();
   auto future = probe->completed_.get_future();
-  using operation =
-    decltype(stdexec::connect(std::declval<vkexec::draw_sender>(), std::declval<draw_owner_release_receiver>()));
+  using operation = decltype(stdexec::connect(
+    std::declval<decltype(fixture->draw_sender())>(), std::declval<draw_owner_release_receiver>()));
   auto op = std::unique_ptr<operation>{ new operation(
     stdexec::connect(fixture->draw_sender(), draw_owner_release_receiver{ probe })) };
   probe->release_owners_ = [&]() noexcept -> void {
@@ -518,6 +534,64 @@ TEST_CASE("draw terminal callback releases the final runtime owners safely", "[v
 }
 
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
+TEST_CASE("generic draw submits once and delays continuations until GPU retirement", "[vkexec][draw][gpu]")
+{
+  headless_fixture fixture;
+  draw_slot_delay delay;
+  draw_slot_delay_scope delay_scope{ delay };
+  auto const *submit2_name =
+    fixture.win_.ctx().capabilities().api_version_ >= VK_API_VERSION_1_3 ? "vkQueueSubmit2" : "vkQueueSubmit2KHR";
+  delay.submit2_ = reinterpret_cast<PFN_vkQueueSubmit2>(vkGetDeviceProcAddr(fixture.win_.ctx().device(), submit2_name));
+  vkexec::detail::test_vulkan_dispatch dispatch;
+  dispatch.queue_submit_ = draw_slot_submit;
+  dispatch.queue_submit2_ = delay.submit2_ ? draw_slot_submit2 : nullptr;
+  dispatch.wait_for_fences_ = draw_slot_wait;
+  draw_dispatch_install installed{ dispatch, fixture.win_.ctx() };
+
+  std::atomic<int> predecessors{};
+  std::atomic<int> continuations{};
+  std::atomic<bool> retired_before_continuation{};
+  auto outcome = std::make_shared<draw_slot_outcome>();
+  auto completed = outcome->completed_.get_future();
+  auto work =
+    stdexec::just() | stdexec::then([&]() noexcept -> void { ++predecessors; })
+    | stdexec::continues_on(fixture.win_.ctx().get_scheduler())
+    | vkexec::draw(fixture.win_, fixture.pipeline_, triangle_vertices) | stdexec::then([&]() noexcept -> void {
+        retired_before_continuation = vkGetFenceStatus(fixture.win_.ctx().device(), delay.first_.load()) == VK_SUCCESS;
+        ++continuations;
+      })
+    | stdexec::let_value([&]() noexcept {
+        ++continuations;
+        return stdexec::just();
+      });
+  auto operation = stdexec::connect(std::move(work), draw_slot_receiver{ outcome });
+  draw_completion_guard drain{ completed };
+  REQUIRE(predecessors.load() == 0);
+  REQUIRE(continuations.load() == 0);
+  REQUIRE(outcome->terminals_.load() == 0);
+  stdexec::start(operation);
+
+  REQUIRE(delay.entered_.try_acquire_for(std::chrono::seconds(5)));
+  auto const submissions = delay.wait_for_submissions(1);
+  REQUIRE(submissions.has_value());
+  REQUIRE(submissions->count_ == 1);
+  REQUIRE(predecessors.load() == 1);
+  REQUIRE(vkGetFenceStatus(fixture.win_.ctx().device(), submissions->fences_[0]) == VK_SUCCESS);
+  REQUIRE(continuations.load() == 0);
+  REQUIRE(outcome->terminals_.load() == 0);
+
+  delay.release_.release();
+  REQUIRE(completed.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+  REQUIRE(completed.get());
+  REQUIRE(retired_before_continuation.load());
+  REQUIRE(continuations.load() == 2);
+  REQUIRE(outcome->terminals_.load() == 1);
+  REQUIRE(outcome->values_.load() == 1);
+  auto const final_submissions = delay.wait_for_submissions(1);
+  REQUIRE(final_submissions.has_value());
+  REQUIRE(final_submissions->count_ == 1);
+}
+
 TEST_CASE("draw slot reuse preserves fences while completion is delayed", "[vkexec][draw][gpu][failure]")
 {
   headless_fixture fixture;

@@ -427,7 +427,7 @@ TEST_CASE("draw senders retain runtime after context destruction", "[vkexec][gra
   ctx.reset();
 
   REQUIRE(!runtime.expired());
-  REQUIRE(sender.state_.get() == runtime.lock().get());
+  REQUIRE(sender.child_.state_.get() == runtime.lock().get());
 }
 
 TEST_CASE("graphics attachment final layout leaves other mips unchanged", "[vkexec][graphics][pass]")

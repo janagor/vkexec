@@ -84,16 +84,6 @@ struct draw_layers_sender
   }
 };
 
-inline auto operator|(schedule_sender snd, draw_closure closure) -> draw_sender
-{
-  return draw_sender{
-    .state_ = std::move(snd.state_),
-    .win_ = closure.win_,
-    .pipeline_ = closure.pipeline_,
-    .vertex_count_ = closure.vertex_count_,
-  };
-}
-
 struct draw_mesh_sender
 {
   using sender_concept = stdexec::sender_t;
@@ -155,21 +145,19 @@ struct draw_mesh_sender
   }
 };
 
-inline auto operator|(schedule_sender snd, draw_mesh_closure closure) -> draw_mesh_sender
+inline auto detail::make_draw_sender(detail::context_handle state, draw_mesh_data closure) -> draw_mesh_sender
 {
   return draw_mesh_sender{
-    .state_ = std::move(snd.state_),
+    .state_ = std::move(state),
     .win_ = closure.win_,
     .pipeline_ = closure.pipeline_,
     .drawn_ = closure.drawn_,
   };
 }
 
-inline auto operator|(schedule_sender snd, draw_layers_closure closure) -> draw_layers_sender
+inline auto detail::make_draw_sender(detail::context_handle state, draw_layers_data closure) -> draw_layers_sender
 {
-  return draw_layers_sender{
-    .state_ = std::move(snd.state_), .win_ = closure.win_, .layers_ = std::move(closure.layers_)
-  };
+  return draw_layers_sender{ .state_ = std::move(state), .win_ = closure.win_, .layers_ = std::move(closure.layers_) };
 }
 
 }// namespace vkexec
