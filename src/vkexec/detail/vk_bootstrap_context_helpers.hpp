@@ -333,6 +333,9 @@ inline auto build_device_into(vkb::PhysicalDevice const &physical_device, vkb::D
             bool const on_worker = (owned->host_agent_ && owned->host_agent_->on_agent_thread())
                                    || (owned->completion_waiter_ && owned->completion_waiter_->on_agent_thread());
             if (on_worker) {
+              // A receiver may release the final runtime owner from inside a
+              // host or fence completion. Hand off the still-live state without
+              // allocating; the reaper joins that worker after its callback exits.
               runtime_reaper().retire(std::move(owned));
             } else {
               auto done = owned->retirement_done_;

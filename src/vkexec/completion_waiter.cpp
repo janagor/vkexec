@@ -10,21 +10,23 @@
 
 #include <vulkan/vulkan_core.h>
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
-#if VKEXEC_HAS_EXCEPTIONS && defined(VKEXEC_TEST_VULKAN_DISPATCH)
+#if VKEXEC_HAS_EXCEPTIONS
 #include <new>
 #endif
 #include <utility>
-#include <vector>
 
 namespace vkexec::detail {
 namespace {
 
+  constexpr std::size_t fence_poll_batch_size = 64;
   constexpr std::uint64_t poll_timeout_ns = 1'000'000ULL;// 1 ms; short so stop tokens stay responsive
 
   // Always wait for the GPU (or queue idle), then destroy owned semaphore/fence.
@@ -80,15 +82,16 @@ auto completion_waiter::enqueue(VkSemaphore semaphore, VkFence fence, stop_fn st
 #endif
   std::unique_lock lock(mutex_);
   if (!shutting_down_) {
-    pending_.reserve(pending_.size() + 1);
-    pending_.push_back(job{
+    // Allocate before transferring ownership of callbacks or Vulkan objects.
+    pending_.emplace_back();
+    pending_.back() = job{
       .semaphore_ = semaphore,
       .fence_ = fence,
       .stop_requested_ = std::move(stop_requested),
       .on_done_ = std::move(on_done),
       .stop_seen_ = false,
       .destroy_sync_ = true,
-    });
+    };
     lock.unlock();
     cv_.notify_one();
     return {};
@@ -107,15 +110,16 @@ auto completion_waiter::enqueue_borrowed(VkFence fence, stop_fn stop_requested, 
 {
   std::unique_lock lock(mutex_);
   if (!shutting_down_) {
-    pending_.reserve(pending_.size() + 1);
-    pending_.push_back(job{
+    // Allocate before transferring ownership of callbacks or Vulkan objects.
+    pending_.emplace_back();
+    pending_.back() = job{
       .semaphore_ = VK_NULL_HANDLE,
       .fence_ = fence,
       .stop_requested_ = std::move(stop_requested),
       .on_done_ = std::move(on_done),
       .stop_seen_ = false,
       .destroy_sync_ = false,
-    });
+    };
     lock.unlock();
     cv_.notify_one();
     return {};
@@ -126,6 +130,42 @@ auto completion_waiter::enqueue_borrowed(VkFence fence, stop_fn stop_requested, 
   status result = fail(failure);
   if (on_done) { on_done(std::move(failure), false); }
   return result;
+}
+
+struct completion_waiter::prepared_job final : prepared_fence_wait
+{
+  completion_waiter &owner_;
+  std::list<job> reserved_;
+
+  prepared_job(completion_waiter &owner, stop_fn stop, done_fn done) : owner_(owner)
+  {
+    reserved_.push_back(job{ .stop_requested_ = std::move(stop), .on_done_ = std::move(done), .destroy_sync_ = false });
+  }
+
+  auto arm(VkFence fence, std::optional<error> failure) noexcept -> void override
+  {
+    reserved_.front().fence_ = fence;
+    reserved_.front().failure_ = std::move(failure);
+    {
+      std::scoped_lock const lock(owner_.mutex_);
+      // The caller retains the context through completion, so shutdown cannot race arm.
+      owner_.pending_.splice(owner_.pending_.end(), reserved_);
+    }
+    owner_.cv_.notify_one();
+  }
+};
+
+auto completion_waiter::prepare_borrowed(stop_fn stop, done_fn done) -> result<std::unique_ptr<prepared_fence_wait>>
+{
+#if VKEXEC_HAS_EXCEPTIONS && defined(VKEXEC_TEST_VULKAN_DISPATCH)
+  if (auto dispatch = current_test_vulkan_dispatch();
+    dispatch && dispatch->device_ == device_ && dispatch->fail_enqueue_ && dispatch->fail_enqueue_()) {
+    throw std::bad_alloc{};
+  }
+#endif
+  std::scoped_lock const lock(mutex_);
+  if (shutting_down_) { return fail(errc::invalid_argument, "completion_waiter prepare after shutdown"); }
+  return std::unique_ptr<prepared_fence_wait>{ new prepared_job(*this, std::move(stop), std::move(done)) };
 }
 
 auto completion_waiter::shutdown() -> void
@@ -141,6 +181,7 @@ auto completion_waiter::shutdown() -> void
 
 auto completion_waiter::finish_job(job item, std::optional<error> failure) noexcept -> void
 {
+  if (item.failure_) { failure = std::move(item.failure_); }
   // Reclaim (or wait) before the callback so senders can free command buffers safely.
   if (item.destroy_sync_) {
     VkResult const waited = reclaim_sync(device_, fallback_queue_, *queue_state_, item.semaphore_, item.fence_);
@@ -149,112 +190,114 @@ auto completion_waiter::finish_job(job item, std::optional<error> failure) noexc
     VkResult const waited = wait_for_retirement(device_, 1, &item.fence_);
     if (waited != VK_SUCCESS && !failure) { failure = error{ .code_ = make_vk_error_code(waited), .detail_ = {} }; }
   }
+  if (item.stop_requested_) { item.stop_seen_ = item.stop_seen_ || item.stop_requested_(); }
   if (item.on_done_) { item.on_done_(std::move(failure), item.stop_seen_); }
 }
 
-auto completion_waiter::finish_all(std::vector<job> &jobs, std::optional<error> const &failure) -> void
+auto completion_waiter::finish_all(std::list<job> &jobs, std::optional<error> const &failure) -> void
 {
-  for (job &item : jobs) { finish_job(std::move(item), failure); }
-  jobs.clear();
+  while (!jobs.empty()) {
+    job item = std::move(jobs.front());
+    jobs.pop_front();
+    if (item.stop_requested_) { item.stop_seen_ = item.stop_seen_ || item.stop_requested_(); }
+    // Worker-generated errors carry codes only, so propagating a failure cannot allocate.
+    std::optional<error> code;
+    if (failure) { code = error{ .code_ = failure->code_, .detail_ = {} }; }
+    finish_job(std::move(item), std::move(code));
+  }
 }
 
-auto completion_waiter::poll_stop_flags(std::vector<job> &jobs) noexcept -> void
+auto completion_waiter::poll_stop_flags(std::list<job> &jobs) noexcept -> void
 {
   for (job &item : jobs) {
     if (item.stop_requested_) { item.stop_seen_ = item.stop_seen_ || item.stop_requested_(); }
   }
 }
 
-auto completion_waiter::collect_fences(std::vector<job> const &jobs, std::vector<VkFence> &fences) -> void
+auto completion_waiter::wait_any_fence(std::list<job> const &jobs) -> std::optional<error>
 {
-  fences.clear();
-  fences.reserve(jobs.size());
-  for (job const &item : jobs) {
-    if (item.fence_ != VK_NULL_HANDLE) { fences.push_back(item.fence_); }
+  // A bounded stack batch avoids allocations after submission. All jobs are
+  // checked below, including fences beyond this batch, so none can starve.
+  std::array<VkFence, fence_poll_batch_size> fences{};
+  std::uint32_t count{};
+  for (auto const &item : jobs) {
+    if (item.fence_ != VK_NULL_HANDLE) {
+      fences[count++] = item.fence_;
+      if (count == fences.size()) { break; }
+    }
   }
+  if (count == 0) { return std::nullopt; }
+  VkResult const waited = dispatch_wait_for_fences(device_, count, fences.data(), VK_FALSE, poll_timeout_ns);
+  if (waited == VK_SUCCESS || waited == VK_TIMEOUT) { return std::nullopt; }
+  return error{ .code_ = make_vk_error_code(waited), .detail_ = {} };
 }
 
-auto completion_waiter::wait_any_fence(std::vector<VkFence> const &fences) -> std::optional<error>
+auto completion_waiter::complete_without_fences(std::list<job> &jobs) -> void
 {
-  if (fences.empty()) { return std::nullopt; }
-  // VK_FALSE: wake when any fence signals so overlapping submits complete independently.
-  VkResult const wait_result = dispatch_wait_for_fences(
-    device_, static_cast<std::uint32_t>(fences.size()), fences.data(), VK_FALSE, poll_timeout_ns);
-  if (wait_result == VK_SUCCESS || wait_result == VK_TIMEOUT) { return std::nullopt; }
-  return make_vk_error(wait_result, "vkWaitForFences failed");
-}
-
-auto completion_waiter::complete_without_fences(std::vector<job> &jobs) -> void
-{
-  // Jobs without fences fall back to queue idle (should be rare after submit_async).
   VkResult const result = [&]() -> VkResult {
     auto const guard = queue_state_->lock();
     return dispatch_queue_wait_idle(fallback_queue_);
   }();
   if (result != VK_SUCCESS) {
-    finish_all(jobs, make_vk_error(result, "vkQueueWaitIdle failed"));
+    finish_all(jobs, error{ .code_ = make_vk_error_code(result), .detail_ = {} });
     return;
   }
   finish_all(jobs, std::nullopt);
 }
 
-auto completion_waiter::reap_ready_jobs(std::vector<job> &jobs) -> void
+auto completion_waiter::reap_ready_jobs(std::list<job> &jobs) -> void
 {
-  std::vector<job> still_waiting;
-  still_waiting.reserve(jobs.size());
-
-  for (job &item : jobs) {
-    if (item.fence_ == VK_NULL_HANDLE) {
-      finish_job(std::move(item), std::nullopt);
-      continue;
-    }
-
-    VkResult const status = dispatch_get_fence_status(device_, item.fence_);
-    if (status == VK_SUCCESS) {
-      finish_job(std::move(item), std::nullopt);
-      continue;
-    }
+  for (auto it = jobs.begin(); it != jobs.end();) {
+    VkResult const status = it->fence_ == VK_NULL_HANDLE ? VK_SUCCESS : dispatch_get_fence_status(device_, it->fence_);
     if (status == VK_NOT_READY) {
-      still_waiting.push_back(std::move(item));
+      ++it;
       continue;
     }
-    finish_job(std::move(item), make_vk_error(status, "vkGetFenceStatus failed"));
+    std::optional<error> failure;
+    if (status != VK_SUCCESS) { failure = error{ .code_ = make_vk_error_code(status), .detail_ = {} }; }
+    job item = std::move(*it);
+    it = jobs.erase(it);
+    finish_job(std::move(item), std::move(failure));
   }
-
-  jobs = std::move(still_waiting);
 }
 
 auto completion_waiter::run() -> void
 {
-  std::vector<job> active;
-  std::vector<VkFence> fences;
-
+  auto &active = active_;
   while (true) {
     {
       std::unique_lock lock(mutex_);
-      // Stay awake while work is active so we can keep polling fences and stop tokens.
       cv_.wait(lock, [this, &active]() -> bool { return shutting_down_ || !pending_.empty() || !active.empty(); });
-      if (!pending_.empty()) {
-        active.insert(active.end(), std::make_move_iterator(pending_.begin()), std::make_move_iterator(pending_.end()));
-        pending_.clear();
-      }
+      active.splice(active.end(), pending_);
       if (shutting_down_ && active.empty()) { return; }
     }
-
-    poll_stop_flags(active);
-    collect_fences(active, fences);
-
-    if (fences.empty()) {
-      if (!active.empty()) { complete_without_fences(active); }
-      continue;
+#if VKEXEC_HAS_EXCEPTIONS
+    try {
+#if defined(VKEXEC_TEST_VULKAN_DISPATCH)
+      if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device_ == device_
+                                                          && dispatch->fail_completion_poll_
+                                                          && dispatch->fail_completion_poll_()) {
+        throw std::bad_alloc{};
+      }
+#endif
+#endif
+      poll_stop_flags(active);
+      bool const has_fences = std::any_of(
+        active.begin(), active.end(), [](job const &item) noexcept -> bool { return item.fence_ != VK_NULL_HANDLE; });
+      if (!has_fences) {
+        complete_without_fences(active);
+      } else if (auto wait_error = wait_any_fence(active)) {
+        finish_all(active, wait_error);
+      } else {
+        reap_ready_jobs(active);
+      }
+#if VKEXEC_HAS_EXCEPTIONS
+    } catch (std::bad_alloc const &) {
+      // Defensive fallback for future worker additions: callbacks still follow
+      // confirmed retirement, even when a fault is injected after arm().
+      finish_all(active, unexpected_exception_error());
     }
-
-    if (std::optional<error> const wait_error = wait_any_fence(fences)) {
-      finish_all(active, wait_error);
-      continue;
-    }
-
-    reap_ready_jobs(active);
+#endif
   }
 }
 

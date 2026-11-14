@@ -7,10 +7,21 @@
 #include <vkexec/detail/move_only_function.hpp>
 #include <vkexec/error.hpp>
 
+#include <vulkan/vulkan_core.h>
+
 #include <optional>
 #include <type_traits>
 
 namespace vkexec::detail {
+
+// Prepared before submission; arm transfers a preallocated job to the fence agent.
+// Destroying an unarmed registration cancels it without invoking the callback.
+// Retain the context until completion; arm must be called exactly once with a submitted fence.
+struct prepared_fence_wait
+{
+  virtual ~prepared_fence_wait() = default;
+  virtual auto arm(VkFence fence, std::optional<error> failure = {}) noexcept -> void = 0;
+};
 
 using host_task_fn = move_only_function<void() noexcept>;
 using stop_fn = move_only_function<bool() noexcept>;

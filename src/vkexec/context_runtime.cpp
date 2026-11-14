@@ -37,6 +37,9 @@ context::~context() = default;
 
 detail::context_state::~context_state()
 {
+  // make_context_state's custom deleter sends final release on either worker
+  // to the runtime reaper. This destructor therefore runs off those workers,
+  // keeping their objects alive through completion and avoiding a self-join.
   // Agents first so outstanding completions finish before tearing down Vulkan objects.
   host_agent_.reset();
   completion_waiter_.reset();
@@ -186,6 +189,17 @@ auto context::do_enqueue_borrowed_fence_wait(VkFence fence, detail::stop_fn stop
     return result;
   }
   return impl_->completion_waiter_->enqueue_borrowed(fence, std::move(stop_requested), std::move(on_done));
+}
+
+auto context::prepare_borrowed_fence_wait(detail::stop_fn stop, detail::done_fn done)
+  -> result<std::unique_ptr<detail::prepared_fence_wait>>
+{
+  if (!impl_->completion_waiter_ && impl_->device_.device != VK_NULL_HANDLE) {
+    impl_->completion_waiter_ = std::make_unique<detail::completion_waiter>(
+      impl_->device_.device, impl_->compute_queue_, impl_->queue_synchronization_.state(impl_->compute_queue_));
+  }
+  if (!impl_->completion_waiter_) { return fail(errc::invalid_argument, "completion waiter requires a VkDevice"); }
+  return impl_->completion_waiter_->prepare_borrowed(std::move(stop), std::move(done));
 }
 
 auto context::do_enqueue_host(detail::host_task_fn task) -> status

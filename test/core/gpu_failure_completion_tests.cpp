@@ -344,3 +344,111 @@ TEST_CASE("concurrent submit_fence cancellation produces one completion per oper
 
 
 // NOLINTEND(readability-function-cognitive-complexity)
+
+#if VKEXEC_HAS_EXCEPTIONS
+namespace {
+std::atomic<bool> fail_completion_poll_once{ false };
+std::atomic<std::binary_semaphore *> completion_fault_observed{ nullptr };
+
+auto injected_completion_allocation_failure() -> bool
+{
+  if (!fail_completion_poll_once.exchange(false)) { return false; }
+  if (auto *observed = completion_fault_observed.load()) { observed->release(); }
+  return true;
+}
+
+struct blocked_submission
+{
+  vkexec::context &ctx_;
+  VkEvent event_{ VK_NULL_HANDLE };
+  VkFence fence_{ VK_NULL_HANDLE };
+  VkCommandBuffer cmd_{ VK_NULL_HANDLE };
+  bool submitted_{};
+  bool armed_{};
+  bool completion_observed_{};
+  std::shared_ptr<terminal_counts> counts_{};
+  std::binary_semaphore observed_{ 0 };
+
+  ~blocked_submission()
+  {
+    // Always unblock the queue, including when an assertion fails.
+    if (event_ != VK_NULL_HANDLE) { (void)vkSetEvent(ctx_.device(), event_); }
+    if (submitted_) { (void)vkWaitForFences(ctx_.device(), 1, &fence_, VK_TRUE, UINT64_MAX); }
+    if (armed_ && !completion_observed_ && !counts_->wait()) { std::terminate(); }
+    if (cmd_ != VK_NULL_HANDLE) { ctx_.free_command_buffer(cmd_); }
+    if (fence_ != VK_NULL_HANDLE) { vkDestroyFence(ctx_.device(), fence_, nullptr); }
+    if (event_ != VK_NULL_HANDLE) { vkDestroyEvent(ctx_.device(), event_, nullptr); }
+    completion_fault_observed = nullptr;
+  }
+};
+}// namespace
+
+TEST_CASE("prepared wait survives a worker allocation fault after arm", "[vkexec][gpu][failure]")
+{
+  auto ctx = vkexec::test::require_context();
+  blocked_submission work{ *ctx };
+  VkEventCreateInfo event_info{};
+  event_info.sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO;
+  REQUIRE(vkCreateEvent(ctx->device(), &event_info, nullptr, &work.event_) == VK_SUCCESS);
+  VkFenceCreateInfo fence_info{};
+  fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+  REQUIRE(vkCreateFence(ctx->device(), &fence_info, nullptr, &work.fence_) == VK_SUCCESS);
+  auto allocated = ctx->allocate_command_buffer();
+  REQUIRE(allocated.has_value());
+  work.cmd_ = *allocated;
+  VkCommandBufferBeginInfo begin{};
+  begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+  REQUIRE(vkBeginCommandBuffer(work.cmd_, &begin) == VK_SUCCESS);
+  vkCmdWaitEvents(work.cmd_,
+    1,
+    &work.event_,
+    VK_PIPELINE_STAGE_HOST_BIT,
+    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+    0,
+    nullptr,
+    0,
+    nullptr,
+    0,
+    nullptr);
+  REQUIRE(vkEndCommandBuffer(work.cmd_) == VK_SUCCESS);
+
+  auto counts = std::make_shared<terminal_counts>();
+  work.counts_ = counts;
+  auto registration =
+    ctx->prepare_borrowed_fence_wait({}, [counts](std::optional<vkexec::error> failure, bool stopped) noexcept -> void {
+      if (failure) {
+        counts->error_code_ = failure->code_.value();
+        counts->signal(counts->errors_);
+      } else if (stopped) {
+        counts->signal(counts->stopped_);
+      } else {
+        counts->signal(counts->values_);
+      }
+    });
+  REQUIRE(registration.has_value());
+  std::array<VkCommandBuffer, 1> const commands{ work.cmd_ };
+  REQUIRE(ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands, .fence_ = work.fence_ }));
+  work.submitted_ = true;
+  completion_fault_observed = &work.observed_;
+  fail_completion_poll_once = true;
+  vkexec::detail::test_vulkan_dispatch dispatch;
+  dispatch.fail_completion_poll_ = injected_completion_allocation_failure;
+  dispatch_reset const installed{ dispatch, *ctx };
+  (*registration)->arm(work.fence_);
+  work.armed_ = true;
+
+  // The worker fault is now after successful submission and arm. The fallback
+  // must keep waiting for the host-controlled GPU event instead of completing.
+  bool const fault_seen = work.observed_.try_acquire_for(completion_timeout);
+  CHECK(counts->completions_.load() == 0);
+  REQUIRE(vkSetEvent(ctx->device(), work.event_) == VK_SUCCESS);
+  bool const completed = counts->wait();
+  work.completion_observed_ = completed;
+  REQUIRE(fault_seen);
+  REQUIRE(completed);
+  REQUIRE(vkGetFenceStatus(ctx->device(), work.fence_) == VK_SUCCESS);
+  REQUIRE(counts->errors_.load() == one_completion);
+  REQUIRE(counts->error_code_.load() == static_cast<int>(vkexec::errc::unexpected_exception));
+  REQUIRE(counts->exactly_one());
+}
+#endif

@@ -378,6 +378,16 @@ public:
   }
 
   /**
+   * Reserves borrowed-fence wait storage before submitting GPU work.
+   * An unarmed registration can be destroyed without invoking done. arm() transfers
+   * it to the existing completion agent without allocating. Completion may race
+   * with arm() returning. Retain the context and borrowed fence through completion.
+   * Preparation failure invokes no callback and leaves GPU ownership with the caller.
+   */
+  [[nodiscard]] auto prepare_borrowed_fence_wait(detail::stop_fn stop, detail::done_fn done)
+    -> result<std::unique_ptr<detail::prepared_fence_wait>>;
+
+  /**
    * Runs `task` on the context host agent (schedule completions land here).
    *
    * @param task Callable invoked on the host agent thread.
