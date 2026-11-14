@@ -2,7 +2,7 @@
 
 Use the dedicated `unixlike-clang-benchmark` CMake preset for performance runs.
 It sets Release with explicit `-O3 -DNDEBUG` for C and C++, enables benchmarks
-and runtime GLSL compilation, and disables sanitizers, coverage, hardening,
+with precompiled SPIR-V, and disables sanitizers, coverage, hardening,
 clang-tidy, and cppcheck. Its separate build directory avoids reusing the earlier
 release cache. The original cache had empty Release/RelWithDebInfo flag strings:
 Ninja rules for vkexec, the benchmark executable, and Google Benchmark lacked

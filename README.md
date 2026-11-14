@@ -40,7 +40,6 @@ The pipeline and bindings come from the [compiled compute example](examples/comp
 | `vkexec::vma` | Optional VMA allocation |
 | `vkexec::features` | Vulkan capability helpers |
 | `vkexec::vkexec_graphics` | Graphics and presentation |
-| `vkexec::tools` | Optional shader tooling |
 | `vkexec::ext_descriptor_heap` | Descriptor heap backend |
 | `vkexec::ext_dynamic_rendering` | Dynamic rendering |
 | `vkexec::ext_timeline_semaphore` | Timeline semaphore helpers |
@@ -54,7 +53,7 @@ find_package(vkexec CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vkexec::vkexec)
 ```
 
-The `vma` and `tools` targets are present when those modules were enabled at installation. Fetched dependencies with upstream install rules are installed alongside vkexec. Externally supplied dependencies remain external; consumers also need the ordinary platform Vulkan SDK or loader development files.
+The `vma` target is present when that module was enabled at installation. Fetched dependencies with upstream install rules are installed alongside vkexec. Externally supplied dependencies remain external; consumers also need the ordinary platform Vulkan SDK or loader development files.
 
 ## Versioning
 

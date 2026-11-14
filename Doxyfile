@@ -1,6 +1,6 @@
 PROJECT_NAME           = vkexec
 OUTPUT_DIRECTORY       = docs/_build/doxygen
-INPUT                  = include/vkexec include/vkexec_vma include/vkexec_features include/vkexec_graphics include/vkexec_extensions include/vkexec_tools
+INPUT                  = include/vkexec include/vkexec_vma include/vkexec_features include/vkexec_graphics include/vkexec_extensions
 FILE_PATTERNS          = *.hpp
 RECURSIVE              = YES
 EXCLUDE_PATTERNS       = */detail/* */common/*

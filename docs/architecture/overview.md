@@ -30,8 +30,7 @@ vkexec                       core execution and allocator-neutral abstractions
   +-- vkexec_ext_descriptor_heap
   +-- vkexec_ext_dynamic_rendering
   +-- vkexec_ext_timeline_semaphore
-  +-- vkexec_vma             optional allocation implementation
-  `-- vkexec_tools           optional shader/tooling layer
+  `-- vkexec_vma             optional allocation implementation
 ```
 
 Extension entry points and backend state belong in their extension; allocation policy belongs outside core execution.

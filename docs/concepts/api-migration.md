@@ -43,4 +43,4 @@ Prefer `stdexec::sync_wait` for standard blocking consumption. Use `vkexec::wait
 
 Post-GPU callbacks may return `void` or `status`. Failure prevents subsequent success callbacks and is reported through the sender error channel, or through `recorded_graph::complete()` for external recording. Tensor staging invalidation uses this status path.
 
-Tensor utility extraction and consolidation of compute convenience overloads remain separate module/API work. Shader tooling already has its own tools module. Typed pass graphs, hazard tracking, allocation protocols, explicit submission interoperability, and optional Vulkan modules remain available.
+Tensor utility extraction and consolidation of compute convenience overloads remain separate module/API work. Pipeline factories accept precompiled SPIR-V; compile GLSL with an external shader compiler before creating a pipeline. Typed pass graphs, hazard tracking, allocation protocols, explicit submission interoperability, and optional Vulkan modules remain available.

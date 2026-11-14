@@ -1,6 +1,6 @@
 # First compute program
 
-This walkthrough follows the compiled [`compute_execution.cpp`](https://github.com/janagor/vkexec/blob/main/examples/compute_execution.cpp) program. Build it with `-Dvkexec_BUILD_EXAMPLES=ON`, then run the `compute_execution` executable in your build tree. It uses GLSL, two host-visible buffers, one compute dispatch, and a result check.
+This walkthrough follows the compiled [`compute_execution.cpp`](https://github.com/janagor/vkexec/blob/main/examples/compute_execution.cpp) program. Build it with `-Dvkexec_BUILD_EXAMPLES=ON`, then run the `compute_execution` executable in your build tree. It uses precompiled SPIR-V, two host-visible buffers, one compute dispatch, and a result check.
 
 ## Create a context
 
@@ -28,7 +28,7 @@ Allocation is independent of context adoption. An application that already owns 
 
 ## Create the compute pipeline
 
-The embedded GLSL shader updates velocity and position. `layout_desc` describes two read/write storage bindings, push constants, and a workgroup size. `create` returns a result; the example checks it before taking the pipeline resources.
+The precompiled shader updates velocity and position. `layout_desc` describes two read/write storage bindings, push constants, and a workgroup size. `create` returns a result; the example checks it before taking the pipeline resources.
 
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
@@ -36,7 +36,7 @@ The embedded GLSL shader updates velocity and position. `layout_desc` describes 
 :end-at: auto resources = vkexec::expected_take(resources_result);
 ```
 
-The source shader is in the same compiled file. In an application, the SPIR-V path can avoid runtime GLSL tooling.
+The GLSL source and generated SPIR-V header are in `examples/shaders/compute_execution/`. Regenerate committed shader headers with `python3 scripts/regenerate_embedded_shaders.py` (requires `glslangValidator`). Pipeline creation takes SPIR-V words directly.
 
 ## Bind the buffers
 

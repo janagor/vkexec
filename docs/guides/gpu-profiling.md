@@ -116,7 +116,7 @@ if (!exported) {
 }
 ```
 
-The `gpu_profiling` example is built when profiling and tools are enabled. It writes
+The `gpu_profiling` example is built when profiling is enabled. It writes
 one `gpu-trace-<submission-id>.json` file per submission, runs two compute
 dispatches, and prints their measured GPU
 durations before writing the trace. Event names must be valid UTF-8; the
