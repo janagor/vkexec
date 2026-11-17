@@ -202,14 +202,10 @@ inline auto check(vkexec::status result) -> void
 }
 
 [[nodiscard]] inline auto scaled_extent(VkExtent2D extent) -> VkExtent2D
-{
-  return VkExtent2D{ .width = extent.width * hdr_scale, .height = extent.height * hdr_scale };
-}
+{ return VkExtent2D{ .width = extent.width * hdr_scale, .height = extent.height * hdr_scale }; }
 
 [[nodiscard]] inline auto half_extent(VkExtent2D extent) -> VkExtent2D
-{
-  return VkExtent2D{ .width = std::max(1U, extent.width / 2), .height = std::max(1U, extent.height / 2) };
-}
+{ return VkExtent2D{ .width = std::max(1U, extent.width / 2), .height = std::max(1U, extent.height / 2) }; }
 
 [[nodiscard]] inline auto make_bloom_image(vkexec::context &ctx, vkexec::vma::allocator &allocator, VkExtent2D extent)
   -> bloom_image

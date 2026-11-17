@@ -20,10 +20,12 @@ template<class Pred, static_pass_step... Steps> struct pass_chain
 };
 
 template<class Pred, class Env>
-[[nodiscard]] auto collect_pass_chain(Pred &&pred, Env const &) -> pass_chain<std::decay_t<Pred>>
+[[nodiscard]] auto collect_pass_chain(Pred &&pred, Env const & /*env*/) -> pass_chain<std::decay_t<Pred>>
 {
-  queue_affinity queue;
-  if constexpr (is_pass_sequence_sender_v<Pred>) { queue = pred.queue_; }
+  queue_affinity const queue = [&]() -> queue_affinity {
+    if constexpr (is_pass_sequence_sender_v<Pred>) { return pred.queue_; }
+    return {};
+  }();
   return { .pred_ = std::forward<Pred>(pred), .steps_ = {}, .queue_ = queue };
 }
 
@@ -38,9 +40,7 @@ template<class Pred, static_pass_step... Steps, static_pass_step Step>
 template<class Sender, class Env>
   requires(!is_sender_expr_v<Sender>)
 [[nodiscard]] auto normalize_vkexec_expression(Sender sender, Env const & /*env*/) -> Sender
-{
-  return sender;
-}
+{ return sender; }
 
 // Expand composite semantic operations before collecting primitive pass steps,
 // so a composite cannot become a submission boundary inside a larger chain.
@@ -164,24 +164,18 @@ template<static_pass_step... Old, static_pass_step... Steps>
 template<class Step, class Env>
 [[nodiscard]] auto lower_vkexec_pass_step(raw_pass_step_t /*tag*/, raw_pass_step_data<Step> data, Env const & /*env*/)
   -> Step
-{
-  return std::move(data.step_);
-}
+{ return std::move(data.step_); }
 
 template<class Record, class Env>
 [[nodiscard]] auto lower_vkexec_pass_step(custom_pass_t /*tag*/, custom_pass_data<Record> data, Env const & /*env*/)
   -> custom_pass_step<Record>
-{
-  return { .record_fn_ = std::move(data.record_fn_) };
-}
+{ return { .record_fn_ = std::move(data.record_fn_) }; }
 
 template<push_constant_type Push, dispatch_kind Dispatch, class Env>
 [[nodiscard]] auto lower_vkexec_pass_step(compute_pass_t /*tag*/,
   compute_pass_data<Push, Dispatch> data,
   Env const & /*env*/) -> compute_pass_step<Push, Dispatch>
-{
-  return { .bind_ = std::move(data.bind_), .push_ = std::move(data.push_), .dispatch_info_ = data.dispatch_info_ };
-}
+{ return { .bind_ = std::move(data.bind_), .push_ = std::move(data.push_), .dispatch_info_ = data.dispatch_info_ }; }
 
 template<class Tag, class Data, class Child, class Env>
 [[nodiscard]] auto lower_vkexec_sender(stdexec::set_value_t /*tag*/, sender_expr<Tag, Data, Child> expr, Env const &env)

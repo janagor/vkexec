@@ -1,6 +1,29 @@
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
 #include "draw_test_support.hpp"
+#include "test_helpers.hpp"
+#include "vkexec/config.hpp"
+#include "vkexec/context.hpp"
+#include "vkexec/error.hpp"
+#include "vkexec/pass.hpp"
+#include "vkexec/queue_submit.hpp"
+#include "vkexec/result.hpp"
+#include "vkexec_graphics/draw_basic.hpp"
+#include "vkexec_graphics/graphics_pipeline_resources.hpp"
+#include "vkexec_graphics/present.hpp"
+#include "vkexec_graphics/presenter.hpp"
+#include <array>
+#include <catch2/catch_test_macros.hpp>
+#include <future>
+#include <memory>
+#include <stdexcept>
+#include <stdexec/execution.hpp>
+#include <stdexec/stop_token.hpp>
+#include <thread>
+#include <utility>
+#include <vulkan/vulkan_core.h>
+
+namespace vkexec::test::draw {
 
 TEST_CASE("draw completes with set_stopped when stop is already requested", "[vkexec][draw][gpu]")
 {
@@ -71,7 +94,7 @@ TEST_CASE("default draw composes with then let_value and sync_wait", "[vkexec][d
   presentation_fixture fixture;
   int continuations{};
   auto work = fixture.draw_sender() | stdexec::then([&]() noexcept -> void { ++continuations; })
-              | stdexec::let_value([&]() noexcept {
+              | stdexec::let_value([&]() noexcept -> auto {
                   ++continuations;
                   return stdexec::just();
                 });
@@ -87,7 +110,7 @@ TEST_CASE("generic draw predecessor composes with then let_value and standard sy
   int continuations{};
   auto work = stdexec::just() | stdexec::continues_on(fixture.win_.ctx().get_scheduler())
               | vkexec::draw(fixture.win_, fixture.pipeline_, triangle_vertices)
-              | stdexec::then([&]() noexcept -> void { ++continuations; }) | stdexec::let_value([&]() noexcept {
+              | stdexec::then([&]() noexcept -> void { ++continuations; }) | stdexec::let_value([&]() noexcept -> auto {
                   ++continuations;
                   return stdexec::just();
                 });
@@ -374,9 +397,9 @@ TEST_CASE("recording exception recovers the same presenter", "[vkexec][draw][gpu
   std::promise<bool> done;
   auto future = done.get_future();
   draw_error_receiver receiver{ &done };
-  vkexec::detail::draw_backend backend{ fixture.win_.ctx(), fixture.win_ };
+  vkexec::detail::draw_backend backend{ .ctx_ = &fixture.win_.ctx(), .win_ = &fixture.win_, .registration_ = {} };
   // Keep the receiver and presenter alive even if the deadline assertion fails.
-  draw_completion_guard drain{ future };
+  draw_completion_guard const drain{ future };
   vkexec::detail::start_draw_async_impl(
     true,
     backend,
@@ -387,7 +410,7 @@ TEST_CASE("recording exception recovers the same presenter", "[vkexec][draw][gpu
     },
     receiver);
   // The cleanup frame uses asynchronous retirement before reporting the error.
-  REQUIRE(future.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+  REQUIRE(future.wait_for(draw_timeout) == std::future_status::ready);
   REQUIRE(future.get());
   REQUIRE_FALSE(fixture.win_.needs_resize());
   auto retry = vkexec::test::sync_wait_sender(fixture.draw_sender());
@@ -437,31 +460,36 @@ TEST_CASE("draw terminal callback releases the final runtime owners safely", "[v
   auto fixture = std::make_unique<presentation_fixture>();
   auto const host_thread = fixture->win_.ctx().host_agent_thread_id();
   auto retired = vkexec::detail::retirement_future(vkexec::detail::context_access::state(fixture->win_.ctx()));
-  std::weak_ptr<vkexec::detail::context_state> runtime = vkexec::detail::context_access::state(fixture->win_.ctx());
+  std::weak_ptr<vkexec::detail::context_state> const runtime =
+    vkexec::detail::context_access::state(fixture->win_.ctx());
   auto probe = std::make_shared<draw_owner_release_state>();
   probe->starter_thread_ = std::this_thread::get_id();
   auto future = probe->completed_.get_future();
   using operation = decltype(stdexec::connect(
     std::declval<decltype(fixture->draw_sender())>(), std::declval<draw_owner_release_receiver>()));
-  auto op = std::unique_ptr<operation>{ new operation(
-    stdexec::connect(fixture->draw_sender(), draw_owner_release_receiver{ probe })) };
+  struct owned_operation
+  {
+    operation connected_;
+    explicit owned_operation(decltype(fixture->draw_sender()) sender, draw_owner_release_receiver receiver)
+      : connected_(stdexec::connect(std::move(sender), std::move(receiver)))
+    {}
+  };
+  auto connected = std::make_unique<owned_operation>(fixture->draw_sender(), draw_owner_release_receiver{ probe });
   probe->release_owners_ = [&]() noexcept -> void {
-    op.reset();
+    connected.reset();
     fixture.reset();
   };
-  draw_completion_guard drain{ future };
-  stdexec::start(*op);
-  REQUIRE(probe->entered_.try_acquire_for(std::chrono::seconds(5)));
-  // start() has now returned. The only runtime owners are in op/fixture; the
+  draw_completion_guard const drain{ future };
+  stdexec::start(connected->connected_);
+  REQUIRE(probe->entered_.try_acquire_for(draw_timeout));
+  // start() has now returned. The only runtime owners are in connected/fixture; the
   // promise, weak_ptr, retirement future and probe do not retain the context.
   probe->release_.release();
-  REQUIRE(future.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+  REQUIRE(future.wait_for(draw_timeout) == std::future_status::ready);
   REQUIRE(future.get());
-  REQUIRE(!op);
+  REQUIRE(!connected);
   REQUIRE(!fixture);
-  if (retired.wait_for(std::chrono::seconds(5)) != std::future_status::ready) {
-    fail_draw_test_timeout("runtime retirement");
-  }
+  if (retired.wait_for(draw_timeout) != std::future_status::ready) { fail_draw_test_timeout("runtime retirement"); }
   // Expiration alone is insufficient: this future is satisfied after actual
   // worker joins and device destruction by the separate retirement executor.
   retired.get();
@@ -499,13 +527,13 @@ TEST_CASE("generic draw submits once and delays continuations until GPU retireme
         return stdexec::just();
       });
   auto operation = stdexec::connect(std::move(work), draw_slot_receiver{ outcome });
-  draw_completion_guard drain{ completed };
+  draw_completion_guard const drain{ completed };
   REQUIRE(predecessors.load() == 0);
   REQUIRE(continuations.load() == 0);
   REQUIRE(outcome->terminals_.load() == 0);
   stdexec::start(operation);
 
-  REQUIRE(delay.entered_.try_acquire_for(std::chrono::seconds(5)));
+  REQUIRE(delay.entered_.try_acquire_for(draw_timeout));
   auto const submissions = delay.wait_for_submissions(1);
   REQUIRE(submissions.has_value());
   REQUIRE(submissions->count_ == 1);
@@ -515,7 +543,7 @@ TEST_CASE("generic draw submits once and delays continuations until GPU retireme
   REQUIRE(outcome->terminals_.load() == 0);
 
   delay.release_.release();
-  REQUIRE(completed.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+  REQUIRE(completed.wait_for(draw_timeout) == std::future_status::ready);
   REQUIRE(completed.get());
   REQUIRE(retired_before_continuation.load());
   REQUIRE(continuations.load() == 2);
@@ -553,7 +581,7 @@ TEST_CASE("draw slot reuse preserves fences while completion is delayed", "[vkex
   draw_completion_guard guard_c{ completed[2] };
   draw_completion_guard guard_d{ completed[3] };
   stdexec::start(a);
-  REQUIRE(delay.entered_.try_acquire_for(std::chrono::seconds(5)));
+  REQUIRE(delay.entered_.try_acquire_for(draw_timeout));
   auto const first_fence = delay.first_.load();
   REQUIRE(first_fence != VK_NULL_HANDLE);
   REQUIRE(vkGetFenceStatus(fixture.win_.ctx().device(), first_fence) == VK_SUCCESS);
@@ -569,7 +597,7 @@ TEST_CASE("draw slot reuse preserves fences while completion is delayed", "[vkex
   REQUIRE(outcomes[0]->terminals_.load() == 0);
   delay.release_.release();
   for (std::size_t index{}; index < completed.size(); ++index) {
-    REQUIRE(completed[index].wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+    REQUIRE(completed[index].wait_for(draw_timeout) == std::future_status::ready);
     REQUIRE(completed[index].get());
     REQUIRE(outcomes[index]->terminals_.load() == 1);
     REQUIRE(outcomes[index]->values_.load() == 1);
@@ -617,7 +645,7 @@ TEST_CASE("present slot reuse preserves fences while completion is delayed", "[v
   auto a = connect_present(outcomes[0]);
   draw_completion_guard guard_a{ completed[0] };
   stdexec::start(a);
-  REQUIRE(delay.entered_.try_acquire_for(std::chrono::seconds(5)));
+  REQUIRE(delay.entered_.try_acquire_for(draw_timeout));
   auto const first_fence = delay.first_.load();
   REQUIRE(first_fence != VK_NULL_HANDLE);
   REQUIRE(vkGetFenceStatus(fixture.win_.ctx().device(), first_fence) == VK_SUCCESS);
@@ -636,10 +664,12 @@ TEST_CASE("present slot reuse preserves fences while completion is delayed", "[v
   REQUIRE(outcomes[0]->terminals_.load() == 0);
   delay.release_.release();
   for (std::size_t index{}; index < completed.size(); ++index) {
-    REQUIRE(completed[index].wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+    REQUIRE(completed[index].wait_for(draw_timeout) == std::future_status::ready);
     REQUIRE(completed[index].get());
     REQUIRE(outcomes[index]->terminals_.load() == 1);
     REQUIRE(outcomes[index]->values_.load() == 1);
   }
 }
 #endif
+
+}// namespace vkexec::test::draw

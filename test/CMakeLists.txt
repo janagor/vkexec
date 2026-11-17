@@ -172,9 +172,10 @@ endif()
 add_executable(vkexec_recorded_sequence_retirement_helper core/recorded_sequence_retirement_helper.cpp)
 target_link_libraries(vkexec_recorded_sequence_retirement_helper PRIVATE vkexec::vkexec vkexec_exception_options)
 set_target_properties(vkexec_recorded_sequence_retirement_helper PROPERTIES CXX_SCAN_FOR_MODULES OFF)
-add_test(NAME vkexec.recorded_sequence.unretired_destruction
-         COMMAND "${CMAKE_COMMAND}" "-DVKEXEC_RETIREMENT_HELPER=$<TARGET_FILE:vkexec_recorded_sequence_retirement_helper>"
-                 -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_recorded_sequence_retirement.cmake")
+add_test(
+  NAME vkexec.recorded_sequence.unretired_destruction
+  COMMAND "${CMAKE_COMMAND}" "-DVKEXEC_RETIREMENT_HELPER=$<TARGET_FILE:vkexec_recorded_sequence_retirement_helper>" -P
+          "${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_recorded_sequence_retirement.cmake")
 set_tests_properties(
   vkexec.recorded_sequence.unretired_destruction
   PROPERTIES SKIP_REGULAR_EXPRESSION

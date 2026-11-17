@@ -60,12 +60,12 @@ auto main() -> int
     return EXIT_FAILURE;
   }
   auto ctx = std::move(*made);
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Vulkan entry point loading requires a function
-  // pointer cast
+  // Vulkan entry point loading requires conversion to the extension function pointer type.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   auto create = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
     vkGetInstanceProcAddr(ctx->instance(), "vkCreateDebugUtilsMessengerEXT"));
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Vulkan entry point loading requires a function
-  // pointer cast
+  // Vulkan entry point loading requires conversion to the extension function pointer type.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   auto destroy = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
     vkGetInstanceProcAddr(ctx->instance(), "vkDestroyDebugUtilsMessengerEXT"));
   if (create == nullptr || destroy == nullptr) { return EXIT_FAILURE; }

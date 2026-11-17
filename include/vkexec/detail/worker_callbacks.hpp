@@ -19,8 +19,14 @@ namespace vkexec::detail {
 // Retain the context until completion; arm must be called exactly once with a submitted fence.
 struct prepared_fence_wait
 {
+  prepared_fence_wait() = default;
+  prepared_fence_wait(prepared_fence_wait const &) = delete;
+  auto operator=(prepared_fence_wait const &) -> prepared_fence_wait & = delete;
+  prepared_fence_wait(prepared_fence_wait &&) = delete;
+  auto operator=(prepared_fence_wait &&) -> prepared_fence_wait & = delete;
   virtual ~prepared_fence_wait() = default;
-  virtual auto arm(VkFence fence, std::optional<error> failure = {}) noexcept -> void = 0;
+  auto arm(VkFence fence) noexcept -> void { arm(fence, {}); }
+  virtual auto arm(VkFence fence, std::optional<error> failure) noexcept -> void = 0;
 };
 
 using host_task_fn = move_only_function<void() noexcept>;

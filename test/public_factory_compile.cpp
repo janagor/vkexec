@@ -7,7 +7,6 @@
 
 #include <cstdint>
 #include <span>
-#include <string_view>
 #include <vkexec/context.hpp>
 #include <vkexec/pipeline.hpp>
 

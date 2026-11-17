@@ -29,7 +29,6 @@
 #include "detail/retirement_wait.hpp"
 #include "detail/test_vulkan_dispatch.hpp"
 #include "detail/vk_bootstrap_context_state.hpp"
-#include "vkexec/device_capabilities.hpp"
 
 namespace vkexec {
 

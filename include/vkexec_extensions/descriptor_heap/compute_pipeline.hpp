@@ -95,17 +95,13 @@ auto compute_pass_custom(compute_pass_t const &cpo,
   owned::compute_pipeline const &pipe,
   Params const &params,
   std::uint32_t work_count) -> decltype(cpo(strategy, pipe.bind(), params, pipe.groups_for(work_count)))
-{
-  return cpo(strategy, pipe.bind(), params, pipe.groups_for(work_count));
-}
+{ return cpo(strategy, pipe.bind(), params, pipe.groups_for(work_count)); }
 
 inline auto compute_pass_custom(compute_pass_t const &cpo,
   descriptor_heap_t strategy,
   owned::compute_pipeline const &pipe,
   std::uint32_t work_count) -> decltype(cpo(strategy, pipe.bind(), pipe.groups_for(work_count)))
-{
-  return cpo(strategy, pipe.bind(), pipe.groups_for(work_count));
-}
+{ return cpo(strategy, pipe.bind(), pipe.groups_for(work_count)); }
 
 template<detail::push_constant_type Params>
 auto compute_pass_custom(compute_pass_t const &cpo,
@@ -113,17 +109,13 @@ auto compute_pass_custom(compute_pass_t const &cpo,
   owned::compute_pipeline const &pipe,
   Params const &params,
   indirect_dispatch groups) -> decltype(cpo(strategy, pipe.bind(), params, groups))
-{
-  return cpo(strategy, pipe.bind(), params, groups);
-}
+{ return cpo(strategy, pipe.bind(), params, groups); }
 
 inline auto compute_pass_custom(compute_pass_t const &cpo,
   descriptor_heap_t strategy,
   owned::compute_pipeline const &pipe,
   indirect_dispatch groups) -> decltype(cpo(strategy, pipe.bind(), groups))
-{
-  return cpo(strategy, pipe.bind(), groups);
-}
+{ return cpo(strategy, pipe.bind(), groups); }
 
 }// namespace vkexec
 

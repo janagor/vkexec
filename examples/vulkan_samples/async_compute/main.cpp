@@ -1,5 +1,6 @@
 #include "frame.hpp"
 #include "scene.hpp"
+#include <vkexec/queue_submit.hpp>
 
 #include "../common/free_camera.hpp"
 #include "../common/ktx_texture.hpp"
@@ -11,10 +12,8 @@
 #include "sync_wait_helpers.hpp"
 
 #include <vkexec/context.hpp>
-#include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/result.hpp>
-#include <vkexec_graphics/present.hpp>
 #include <vkexec_graphics/presenter.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>
 

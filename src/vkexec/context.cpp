@@ -10,7 +10,6 @@
 #include <vector>
 #include <vkexec/config.hpp>
 #include <vkexec/context.hpp>
-#include <vkexec/detail/synchronization.hpp>
 #include <vkexec/device_capabilities.hpp>
 #include <vkexec/device_procs.hpp>
 #include <vkexec/error.hpp>

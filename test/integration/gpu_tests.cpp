@@ -24,7 +24,6 @@
 #include <vkexec_vma/image.hpp>
 
 #include <stdexec/execution.hpp>
-#include <stdexec/stop_token.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <array>
@@ -33,7 +32,6 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <string_view>
 #include <utility>
 
 namespace {

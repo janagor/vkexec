@@ -44,35 +44,43 @@
 #include <mutex>
 #include <optional>
 #include <semaphore>
+#include <span>
 #include <stdexcept>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
 #include "vkexec/detail/test_vulkan_dispatch.hpp"
 #endif
 
-namespace {
+namespace vkexec::test::draw {
 
 constexpr std::uint32_t presenter_width = 64;
 constexpr std::uint32_t presenter_height = 64;
 constexpr std::uint32_t triangle_vertices = 3;
 constexpr int frame_slots = 2;
+constexpr auto draw_timeout = std::chrono::seconds(5);
 constexpr int post_stop_frames = 4;
 constexpr int repeated_aborts = 8;
 constexpr std::uint32_t single_subresource = 1;
 
-[[nodiscard]] auto make_window_presenter() -> vkexec::owned::presenter
+[[nodiscard]] inline auto make_window_presenter() -> vkexec::owned::presenter
 {
   struct window_system
   {
     bool initialized_{ glfwInit() == GLFW_TRUE };
+    window_system() = default;
+    window_system(window_system const &) = delete;
+    auto operator=(window_system const &) -> window_system & = delete;
+    window_system(window_system &&) = delete;
+    auto operator=(window_system &&) -> window_system & = delete;
     ~window_system()
     {
       if (initialized_) { glfwTerminate(); }
     }
   };
-  static window_system runtime;
+  static window_system const runtime;
   if (!runtime.initialized_) { SKIP("GLFW display unavailable"); }
   glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
   glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
@@ -84,13 +92,16 @@ constexpr std::uint32_t single_subresource = 1;
   auto window = native_window;
   if (!window) { SKIP("GLFW window unavailable"); }
   std::uint32_t extension_count = 0;
-  auto extensions = glfwGetRequiredInstanceExtensions(&extension_count);
+  auto *extensions = glfwGetRequiredInstanceExtensions(&extension_count);
   if (extensions == nullptr || extension_count == 0) { SKIP("GLFW Vulkan surface unavailable"); }
   auto outcome = vkexec::try_sync_wait_value(vkexec::factory::make_presenter({
     .width_ = presenter_width,
     .height_ = presenter_height,
     .validation_layers_ = false,
-    .surface_instance_extensions_ = { extensions, extensions + extension_count },
+    .surface_instance_extensions_ = [&]() -> std::vector<char const *> {
+      std::span const required{ extensions, extension_count };
+      return { required.begin(), required.end() };
+    }(),
     .create_surface_ = [window](VkInstance instance) -> vkexec::result<VkSurfaceKHR> {
       VkSurfaceKHR surface = VK_NULL_HANDLE;
       auto result = glfwCreateWindowSurface(instance, window.get(), nullptr, &surface);
@@ -104,7 +115,7 @@ constexpr std::uint32_t single_subresource = 1;
   return vkexec::expected_take(outcome);
 }
 
-[[nodiscard]] auto make_triangle_pipeline(vkexec::owned::presenter &win) -> vkexec::owned::graphics_pipeline
+[[nodiscard]] inline auto make_triangle_pipeline(vkexec::owned::presenter &win) -> vkexec::owned::graphics_pipeline
 {
   return vkexec::test::sync_wait_value(vkexec::factory::make_graphics_pipeline(
     win.ctx(), win.render_pass(), vkexec::shaders::triangle_vert, vkexec::shaders::triangle_frag));
@@ -118,30 +129,35 @@ struct presentation_fixture
   presentation_fixture() : win_(make_window_presenter()), pipeline_(make_triangle_pipeline(win_)) {}
 
   [[nodiscard]] auto draw_sender() -> auto
-  {
-    return stdexec::schedule(win_.ctx().get_scheduler()) | vkexec::draw(win_, pipeline_, triangle_vertices);
-  }
+  { return stdexec::schedule(win_.ctx().get_scheduler()) | vkexec::draw(win_, pipeline_, triangle_vertices); }
 };
 
 struct draw_receiver_env
 {
 };
 
-[[noreturn]] auto fail_draw_test_timeout(char const *phase) noexcept -> void
+[[noreturn]] inline auto fail_draw_test_timeout(char const *phase) noexcept -> void
 {
-  std::fprintf(stderr, "Draw regression timed out during %s; exiting without unwinding live GPU resources.\n", phase);
-  std::fflush(stderr);
+  (void)std::fputs("Draw regression timed out during ", stderr);
+  (void)std::fputs(phase, stderr);
+  (void)std::fputs("; exiting without unwinding live GPU resources.\n", stderr);
+  (void)std::fflush(stderr);
   std::_Exit(EXIT_FAILURE);
 }
 
 struct draw_completion_guard
 {
-  std::future<bool> &future_;
+  std::future<bool> *future_;
+  explicit draw_completion_guard(std::future<bool> &future) noexcept : future_(&future) {}
+  draw_completion_guard(draw_completion_guard const &) = delete;
+  auto operator=(draw_completion_guard const &) -> draw_completion_guard & = delete;
+  draw_completion_guard(draw_completion_guard &&) = delete;
+  auto operator=(draw_completion_guard &&) -> draw_completion_guard & = delete;
   ~draw_completion_guard()
   {
     // A failed deadline assertion must neither destroy a live receiver nor wait
     // indefinitely during unwinding. CTest also bounds the whole test process.
-    if (future_.valid() && future_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    if (future_->valid() && future_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
       fail_draw_test_timeout("completion");
     }
   }
@@ -151,10 +167,10 @@ struct draw_error_receiver
 {
   using receiver_concept = stdexec::receiver_t;
   std::promise<bool> *done_;
-  auto get_env() const noexcept -> draw_receiver_env { return {}; }
-  auto set_value() && noexcept -> void { done_->set_value(false); }
-  template<class Error> auto set_error(Error) && noexcept -> void { done_->set_value(true); }
-  auto set_stopped() && noexcept -> void { done_->set_value(false); }
+  [[nodiscard]] static auto get_env() noexcept -> draw_receiver_env { return {}; }
+  auto set_value() const && noexcept -> void { done_->set_value(false); }
+  template<class Error> auto set_error(Error const & /*error*/) && noexcept -> void { done_->set_value(true); }
+  auto set_stopped() const && noexcept -> void { done_->set_value(false); }
 };
 
 struct draw_owner_release_state
@@ -171,9 +187,9 @@ struct draw_owner_release_receiver
 {
   using receiver_concept = stdexec::receiver_t;
   std::shared_ptr<draw_owner_release_state> state_;
-  auto get_env() const noexcept -> draw_receiver_env { return {}; }
+  [[nodiscard]] static auto get_env() noexcept -> draw_receiver_env { return {}; }
   auto set_value() && noexcept -> void { std::move(*this).finish(true); }
-  template<class Error> auto set_error(Error) && noexcept -> void { std::move(*this).finish(false); }
+  template<class Error> auto set_error(Error const & /*error*/) && noexcept -> void { std::move(*this).finish(false); }
   auto set_stopped() && noexcept -> void { std::move(*this).finish(false); }
 
   auto finish(bool success) && noexcept -> void
@@ -185,9 +201,7 @@ struct draw_owner_release_receiver
     if (state->completion_thread_ != state->starter_thread_) {
       // Ensure start() and its temporary context facade have returned before
       // dropping the last operation/presenter runtime owners on the fence worker.
-      if (!state->release_.try_acquire_for(std::chrono::seconds(5))) {
-        fail_draw_test_timeout("completion release gate");
-      }
+      if (!state->release_.try_acquire_for(draw_timeout)) { fail_draw_test_timeout("completion release gate"); }
     }
     state->release_owners_();
     state->completed_.set_value(success);
@@ -195,24 +209,24 @@ struct draw_owner_release_receiver
 };
 
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
-std::atomic<bool> fail_draw_submit{ false };
-std::atomic<bool> fail_draw_present{ false };
-std::atomic<bool> fail_draw_finish{ false };
+inline std::atomic<bool> fail_draw_submit{ false };
+inline std::atomic<bool> fail_draw_present{ false };
+inline std::atomic<bool> fail_draw_finish{ false };
 
-auto VKAPI_CALL draw_submit_fault(VkQueue queue, std::uint32_t count, VkSubmitInfo const *info, VkFence fence)
+inline auto VKAPI_CALL draw_submit_fault(VkQueue queue, std::uint32_t count, VkSubmitInfo const *info, VkFence fence)
   -> VkResult
 {
   if (fail_draw_submit.exchange(false)) { return VK_ERROR_OUT_OF_HOST_MEMORY; }
   return vkQueueSubmit(queue, count, info, fence);
 }
 
-auto VKAPI_CALL draw_present_fault(VkQueue queue, VkPresentInfoKHR const *info) -> VkResult
+inline auto VKAPI_CALL draw_present_fault(VkQueue queue, VkPresentInfoKHR const *info) -> VkResult
 {
   if (fail_draw_present.exchange(false)) { return VK_ERROR_OUT_OF_HOST_MEMORY; }
   return vkQueuePresentKHR(queue, info);
 }
 
-auto VKAPI_CALL draw_finish_fault(VkCommandBuffer cmd) -> VkResult
+inline auto VKAPI_CALL draw_finish_fault(VkCommandBuffer cmd) -> VkResult
 {
   if (fail_draw_finish.exchange(false)) { return VK_ERROR_OUT_OF_HOST_MEMORY; }
   return vkEndCommandBuffer(cmd);
@@ -248,7 +262,7 @@ struct draw_slot_delay
   {
     std::unique_lock lock(submission_mutex_);
     if (!submission_changed_.wait_for(
-          lock, std::chrono::seconds(5), [&]() noexcept -> bool { return submissions_.count_ >= count; })) {
+          lock, draw_timeout, [&]() noexcept -> bool { return submissions_.count_ >= count; })) {
       return std::nullopt;
     }
     return submissions_;
@@ -259,7 +273,7 @@ private:
   std::condition_variable submission_changed_;
   draw_submission_snapshot submissions_;
 };
-std::atomic<draw_slot_delay *> active_draw_slot_delay{ nullptr };
+inline std::atomic<draw_slot_delay *> active_draw_slot_delay{ nullptr };
 
 struct draw_slot_delay_scope
 {
@@ -269,14 +283,14 @@ struct draw_slot_delay_scope
   auto operator=(draw_slot_delay_scope const &) -> draw_slot_delay_scope & = delete;
 };
 
-auto record_draw_slot_submit(VkFence fence) noexcept -> void
+inline auto record_draw_slot_submit(VkFence fence) noexcept -> void
 {
   auto *delay = active_draw_slot_delay.load();
   if (!delay) { std::terminate(); }
   delay->record_submission(fence);
 }
 
-auto VKAPI_CALL draw_slot_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo const *info, VkFence fence)
+inline auto VKAPI_CALL draw_slot_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo const *info, VkFence fence)
   -> VkResult
 {
   auto const result = vkQueueSubmit(queue, count, info, fence);
@@ -284,7 +298,7 @@ auto VKAPI_CALL draw_slot_submit(VkQueue queue, std::uint32_t count, VkSubmitInf
   return result;
 }
 
-auto VKAPI_CALL
+inline auto VKAPI_CALL
   draw_slot_wait(VkDevice device, std::uint32_t count, VkFence const *fences, VkBool32 wait_all, std::uint64_t timeout)
     -> VkResult
 {
@@ -295,7 +309,7 @@ auto VKAPI_CALL
     if (first != VK_NULL_HANDLE && vkGetFenceStatus(device, first) == VK_SUCCESS
         && delay->pause_once_.exchange(false)) {
       delay->entered_.release();
-      if (!delay->release_.try_acquire_for(std::chrono::seconds(5))) { fail_draw_test_timeout("delayed fence worker"); }
+      if (!delay->release_.try_acquire_for(draw_timeout)) { fail_draw_test_timeout("delayed fence worker"); }
     }
   }
   return result;
@@ -315,7 +329,7 @@ struct draw_slot_receiver
   std::function<void()> continuation_{};
   auto get_env() const noexcept -> draw_receiver_env { return {}; }
   auto set_value() && noexcept -> void { std::move(*this).finish(true); }
-  template<class Error> auto set_error(Error) && noexcept -> void { std::move(*this).finish(false); }
+  template<class Error> auto set_error(Error const & /*error*/) && noexcept -> void { std::move(*this).finish(false); }
   auto set_stopped() && noexcept -> void { std::move(*this).finish(false); }
   auto finish(bool success) && noexcept -> void
   {
@@ -342,7 +356,7 @@ struct draw_dispatch_install
 };
 #endif
 
-}// namespace
+}// namespace vkexec::test::draw
 
 // NOLINTEND(readability-function-cognitive-complexity)
 

@@ -3,9 +3,7 @@
 #include <vkexec/detail/pass_steps.hpp>
 namespace vkexec::detail {
 [[nodiscard]] inline auto same_queue(queue_ref lhs, queue_ref rhs) noexcept -> bool
-{
-  return lhs.queue_ == rhs.queue_ && lhs.family_ == rhs.family_;
-}
+{ return lhs.queue_ == rhs.queue_ && lhs.family_ == rhs.family_; }
 
 template<class Steps>
 [[nodiscard]] auto

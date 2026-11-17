@@ -1,7 +1,7 @@
 #ifndef VKEXEC_GRAPHICS_DRAW_LAYERS_HPP
 #define VKEXEC_GRAPHICS_DRAW_LAYERS_HPP
 
-#include <vkexec_graphics/draw_basic.hpp>
+#include <vkexec_graphics/draw_basic.hpp>// IWYU pragma: export
 
 namespace vkexec {
 
@@ -15,7 +15,7 @@ struct draw_layers_sender
   owned::presenter *win_{ nullptr };
   std::vector<draw_layer> layers_;
 
-  [[nodiscard]] auto get_env() const noexcept -> detail::domain_env { return {}; }
+  [[nodiscard]] static auto get_env() noexcept -> detail::domain_env { return {}; }
 
   template<class Receiver> struct op_state
   {
@@ -95,7 +95,7 @@ struct draw_mesh_sender
   owned::graphics_pipeline *pipeline_{ nullptr };
   mesh_draw const *drawn_{ nullptr };
 
-  [[nodiscard]] auto get_env() const noexcept -> detail::domain_env { return {}; }
+  [[nodiscard]] static auto get_env() noexcept -> detail::domain_env { return {}; }
 
   template<class Receiver> struct op_state
   {

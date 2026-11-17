@@ -1,4 +1,5 @@
 #include "linear_execution.hpp"
+#include <benchmark/benchmark.h>
 namespace {
 auto manual_vulkan(benchmark::State &state) -> void { vkexec::bench::linear(state, true, true); }
 auto vkexec_sequence(benchmark::State &state) -> void { vkexec::bench::linear(state, false, true); }

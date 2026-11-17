@@ -13,7 +13,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
-#include <string_view>
 
 namespace {
 constexpr std::size_t element_count = 10000;

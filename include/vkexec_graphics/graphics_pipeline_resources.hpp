@@ -192,9 +192,7 @@ struct graphics_bind
 [[nodiscard]] inline auto bind_graphics(handles::graphics_pipeline const &pipe,
   VkDescriptorSet set,
   resource_table const & /*table*/) -> graphics_bind
-{
-  return bind_graphics(pipe, set);
-}
+{ return bind_graphics(pipe, set); }
 
 //! Vertex/index buffer handles for an indexed mesh draw.
 struct mesh_draw

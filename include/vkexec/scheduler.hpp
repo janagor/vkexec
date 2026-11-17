@@ -37,9 +37,7 @@ namespace detail {
     // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] constexpr auto query(stdexec::get_completion_domain_t<stdexec::set_value_t> /*tag*/) const noexcept
       -> domain
-    {
-      return {};
-    }
+    { return {}; }
 
     // cppcheck-suppress functionStatic
     // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
@@ -68,9 +66,7 @@ struct scheduler_env
   // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
   [[nodiscard]] constexpr auto query(stdexec::get_completion_domain_t<stdexec::set_value_t> /*tag*/) const noexcept
     -> domain
-  {
-    return {};
-  }
+  { return {}; }
 
   // cppcheck-suppress functionStatic
   // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
@@ -151,17 +147,13 @@ struct schedule_sender
   // cppcheck-suppress functionStatic
   [[nodiscard]] auto connect(Receiver receiver) & noexcept(std::is_nothrow_move_constructible_v<Receiver>)
     -> op_state<Receiver>
-  {
-    return op_state<Receiver>{ state_, std::move(receiver) };
-  }
+  { return op_state<Receiver>{ state_, std::move(receiver) }; }
 
   template<class Receiver>
   // cppcheck-suppress functionStatic
   [[nodiscard]] auto connect(Receiver receiver) && noexcept(std::is_nothrow_move_constructible_v<Receiver>)
     -> op_state<Receiver>
-  {
-    return op_state<Receiver>{ std::move(state_), std::move(receiver) };
-  }
+  { return op_state<Receiver>{ std::move(state_), std::move(receiver) }; }
 };
 
 /**
@@ -184,27 +176,22 @@ public:
   [[nodiscard]] auto schedule() const noexcept -> schedule_sender { return schedule_sender{ .state_ = state_ }; }
 
   //! Value completion of schedule() always occurs on this scheduler.
-  [[nodiscard]] auto query(stdexec::get_completion_scheduler_t<stdexec::set_value_t>) const noexcept -> scheduler
-  {
-    return *this;
-  }
+  [[nodiscard]] auto query(stdexec::get_completion_scheduler_t<stdexec::set_value_t> /*tag*/) const noexcept
+    -> scheduler
+  { return *this; }
 
   // cppcheck-suppress functionStatic
   // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
   [[nodiscard]] constexpr auto query(stdexec::get_completion_domain_t<stdexec::set_value_t> /*tag*/) const noexcept
     -> domain
-  {
-    return {};
-  }
+  { return {}; }
 
   // cppcheck-suppress functionStatic
   // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
   [[nodiscard]] constexpr auto query(stdexec::get_domain_t /*tag*/) const noexcept -> domain { return {}; }
 
   friend auto operator==(scheduler const &lhs, scheduler const &rhs) noexcept -> bool
-  {
-    return lhs.state_.get() == rhs.state_.get();
-  }
+  { return lhs.state_.get() == rhs.state_.get(); }
   friend struct detail::scheduler_access;
 
 private:
@@ -223,9 +210,7 @@ namespace detail {
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 inline auto scheduler_env::query(stdexec::get_completion_scheduler_t<stdexec::set_value_t> /*tag*/) const noexcept
   -> scheduler
-{
-  return detail::scheduler_access::make(state_);
-}
+{ return detail::scheduler_access::make(state_); }
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 inline auto context::get_scheduler() noexcept -> scheduler { return detail::scheduler_access::make(impl_); }

@@ -3,8 +3,7 @@
 #include <iostream>
 #include <span>
 #include <stdexec/execution.hpp>
-#include <vkexec_graphics/draw_basic.hpp>
-#include <vkexec_graphics/draw_layers.hpp>
+#include <vkexec_graphics/draw.hpp>
 #include <vkexec_graphics/graphics.hpp>
 
 #include "common/shader_loader.hpp"

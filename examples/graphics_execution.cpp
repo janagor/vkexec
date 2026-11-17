@@ -4,7 +4,6 @@
 #include <stdexec/execution.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec_graphics/draw.hpp>
-#include <vkexec_graphics/draw_basic.hpp>
 #include <vkexec_graphics/graphics_pipeline_resources.hpp>
 #include <vulkan/vulkan_core.h>
 

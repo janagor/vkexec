@@ -39,9 +39,7 @@ namespace detail {
     auto set_error(error err) && noexcept -> void { stdexec::set_error(std::move(*rcvr_), std::move(err)); }
     auto set_stopped() && noexcept -> void { stdexec::set_stopped(std::move(*rcvr_)); }
     [[nodiscard]] auto get_env() const noexcept -> decltype(stdexec::get_env(std::declval<Receiver const &>()))
-    {
-      return stdexec::get_env(std::as_const(*rcvr_));
-    }
+    { return stdexec::get_env(std::as_const(*rcvr_)); }
   };
 
   struct sequence_submit_sender

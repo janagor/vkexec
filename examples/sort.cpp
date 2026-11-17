@@ -3,8 +3,11 @@
 #include <vkexec/buffer.hpp>
 #include <vkexec/compute_pipeline.hpp>
 #include <vkexec/context.hpp>
+#include <vkexec/detail/pass_types.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/pipeline.hpp>
+#include <vkexec/result.hpp>
+#include <vulkan/vulkan_core.h>
 
 #include <stdexec/execution.hpp>
 
@@ -15,7 +18,6 @@
 #include <cstdint>
 #include <iostream>
 #include <random>
-#include <string_view>
 #include <utility>
 #include <vector>
 

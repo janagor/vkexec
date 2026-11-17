@@ -2,27 +2,11 @@
 
 #include <array>
 #include <catch2/catch_test_macros.hpp>
-#include <cstddef>
 #include <span>
-#include <stdexec/execution.hpp>
-#include <tuple>
-#include <utility>
-#include <vector>
 #include <vulkan/vulkan_core.h>
 
 #include "pass_detail_test_support.hpp"
-#include "vkexec/barrier_params.hpp"
-#include "vkexec/detail/pass_execution.hpp"
-#include "vkexec/detail/pass_lowering.hpp"
-#include "vkexec/detail/pass_sequence_submit.hpp"
-#include "vkexec/detail/pass_steps.hpp"
-#include "vkexec/detail/pass_types.hpp"
-#include "vkexec/detail/sender_expr.hpp"
-#include "vkexec/pass.hpp"
 #include "vkexec/pipeline.hpp"
-#include "vkexec/queue_submit.hpp"
-#include "vkexec/result.hpp"
-#include "vkexec/scheduler.hpp"
 #include "vkexec/submit_scope.hpp"
 
 namespace vkexec {
@@ -71,9 +55,7 @@ TEST_CASE("storage_bindings_equal compares buffer bindings", "[vkexec][pass]")
 }
 
 TEST_CASE("write_storage_descriptors returns when no buffers are bound", "[vkexec][pass]")
-{
-  vkexec::write_storage_descriptors(VK_NULL_HANDLE, VK_NULL_HANDLE, std::span<vkexec::storage_binding const>{});
-}
+{ vkexec::write_storage_descriptors(VK_NULL_HANDLE, VK_NULL_HANDLE, std::span<vkexec::storage_binding const>{}); }
 
 
 // NOLINTEND(readability-function-cognitive-complexity)

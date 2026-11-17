@@ -90,9 +90,7 @@ template<static_pass_step Step>
 
 inline constexpr std::uint64_t first_submission_id = 1;
 [[nodiscard]] inline auto recording_info(queue_ref queue) noexcept -> pass_recording_info
-{
-  return pass_recording_info{ .queue_ = queue };
-}
+{ return pass_recording_info{ .queue_ = queue }; }
 
 template<class T>
 concept sender_adaptor_closure =
@@ -123,16 +121,12 @@ template<class Step> auto commit_after_gpu(Step &step) -> void
 }
 
 [[nodiscard]] inline auto push_bytes(no_push_constants const & /*unused*/) noexcept -> std::span<std::byte const>
-{
-  return {};
-}
+{ return {}; }
 
 template<class Push>
   requires std::is_trivially_copyable_v<Push>
 [[nodiscard]] auto push_bytes(Push const &push) noexcept -> std::span<std::byte const>
-{
-  return std::as_bytes(std::span{ &push, std::size_t{ 1 } });
-}
+{ return std::as_bytes(std::span{ &push, std::size_t{ 1 } }); }
 
 template<push_constant_type Push, dispatch_kind Dispatch> struct compute_pass_step
 {
@@ -164,18 +158,14 @@ template<class Tag> struct barrier_step
 };
 
 template<class Tag> [[nodiscard]] auto make_barrier_step(Tag tag) -> barrier_step<Tag>
-{
-  return barrier_step<Tag>{ .tag_ = std::move(tag) };
-}
+{ return barrier_step<Tag>{ .tag_ = std::move(tag) }; }
 
 template<class Record> struct callback_pass_step
 {
   VKEXEC_NO_UNIQUE_ADDRESS Record record_fn_;
 
   auto record(context &ctx, VkCommandBuffer cmd, pass_cleanup &cleanup) -> status
-  {
-    return record_fn_(ctx, cmd, cleanup);
-  }
+  { return record_fn_(ctx, cmd, cleanup); }
 };
 
 template<class Record, class AfterGpu> struct callback_after_gpu_pass_step
@@ -184,17 +174,13 @@ template<class Record, class AfterGpu> struct callback_after_gpu_pass_step
   VKEXEC_NO_UNIQUE_ADDRESS AfterGpu after_gpu_fn_;
 
   auto record(context &ctx, VkCommandBuffer cmd, pass_cleanup &cleanup) -> status
-  {
-    return record_fn_(ctx, cmd, cleanup);
-  }
+  { return record_fn_(ctx, cmd, cleanup); }
 
   auto after_gpu() -> decltype(auto) { return after_gpu_fn_(); }
 };
 
 template<class Record> [[nodiscard]] auto make_callback_pass_step(Record record)
-{
-  return callback_pass_step<Record>{ .record_fn_ = std::move(record) };
-}
+{ return callback_pass_step<Record>{ .record_fn_ = std::move(record) }; }
 
 template<class Record, class AfterGpu> [[nodiscard]] auto make_callback_pass_step(Record record, AfterGpu after_gpu)
 {

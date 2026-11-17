@@ -35,18 +35,14 @@ namespace barrier {
   {
     [[nodiscard]] auto operator()(buffer_barrier_params params) const
       -> detail::expr_closure<buffer_t, buffer_barrier_params>
-    {
-      return detail::make_expr_closure(*this, params);
-    }
+    { return detail::make_expr_closure(*this, params); }
   };
 
   struct image_t
   {
     [[nodiscard]] auto operator()(image_barrier_params params) const
       -> detail::expr_closure<image_t, image_barrier_params>
-    {
-      return detail::make_expr_closure(*this, params);
-    }
+    { return detail::make_expr_closure(*this, params); }
   };
 
   inline constexpr buffer_t buffer{};
@@ -58,16 +54,12 @@ namespace barrier {
   {
     [[nodiscard]] auto operator()(context &ctx, VkCommandBuffer cmd) const -> status;
     [[nodiscard]] auto operator()() const -> detail::expr_closure<transfer_to_compute_t, detail::empty_data>
-    {
-      return detail::make_expr_closure(*this, detail::empty_data{});
-    }
+    { return detail::make_expr_closure(*this, detail::empty_data{}); }
 
     template<vkexec_predecessor Sender>
     [[nodiscard]] auto operator()(Sender &&sender) const
       -> detail::sender_expr<transfer_to_compute_t, detail::empty_data, std::decay_t<Sender>>
-    {
-      return std::forward<Sender>(sender) | (*this)();
-    }
+    { return std::forward<Sender>(sender) | (*this)(); }
   };
 
   //! Compute -> compute (shader write to shader read/write).
@@ -75,16 +67,12 @@ namespace barrier {
   {
     [[nodiscard]] auto operator()(context &ctx, VkCommandBuffer cmd) const -> status;
     [[nodiscard]] auto operator()() const -> detail::expr_closure<compute_to_compute_t, detail::empty_data>
-    {
-      return detail::make_expr_closure(*this, detail::empty_data{});
-    }
+    { return detail::make_expr_closure(*this, detail::empty_data{}); }
 
     template<vkexec_predecessor Sender>
     [[nodiscard]] auto operator()(Sender &&sender) const
       -> detail::sender_expr<compute_to_compute_t, detail::empty_data, std::decay_t<Sender>>
-    {
-      return std::forward<Sender>(sender) | (*this)();
-    }
+    { return std::forward<Sender>(sender) | (*this)(); }
   };
 
   //! Compute -> graphics (shader write to vertex/fragment read).
@@ -92,16 +80,12 @@ namespace barrier {
   {
     [[nodiscard]] auto operator()(context &ctx, VkCommandBuffer cmd) const -> status;
     [[nodiscard]] auto operator()() const -> detail::expr_closure<compute_to_graphics_t, detail::empty_data>
-    {
-      return detail::make_expr_closure(*this, detail::empty_data{});
-    }
+    { return detail::make_expr_closure(*this, detail::empty_data{}); }
 
     template<vkexec_predecessor Sender>
     [[nodiscard]] auto operator()(Sender &&sender) const
       -> detail::sender_expr<compute_to_graphics_t, detail::empty_data, std::decay_t<Sender>>
-    {
-      return std::forward<Sender>(sender) | (*this)();
-    }
+    { return std::forward<Sender>(sender) | (*this)(); }
   };
 
   //! Graphics -> compute.
@@ -109,16 +93,12 @@ namespace barrier {
   {
     [[nodiscard]] auto operator()(context &ctx, VkCommandBuffer cmd) const -> status;
     [[nodiscard]] auto operator()() const -> detail::expr_closure<graphics_to_compute_t, detail::empty_data>
-    {
-      return detail::make_expr_closure(*this, detail::empty_data{});
-    }
+    { return detail::make_expr_closure(*this, detail::empty_data{}); }
 
     template<vkexec_predecessor Sender>
     [[nodiscard]] auto operator()(Sender &&sender) const
       -> detail::sender_expr<graphics_to_compute_t, detail::empty_data, std::decay_t<Sender>>
-    {
-      return std::forward<Sender>(sender) | (*this)();
-    }
+    { return std::forward<Sender>(sender) | (*this)(); }
   };
 
   //! Compute shader write -> compute shader read (read-after-write).
@@ -126,16 +106,12 @@ namespace barrier {
   {
     [[nodiscard]] auto operator()(context &ctx, VkCommandBuffer cmd) const -> status;
     [[nodiscard]] auto operator()() const -> detail::expr_closure<compute_read_t, detail::empty_data>
-    {
-      return detail::make_expr_closure(*this, detail::empty_data{});
-    }
+    { return detail::make_expr_closure(*this, detail::empty_data{}); }
 
     template<vkexec_predecessor Sender>
     [[nodiscard]] auto operator()(Sender &&sender) const
       -> detail::sender_expr<compute_read_t, detail::empty_data, std::decay_t<Sender>>
-    {
-      return std::forward<Sender>(sender) | (*this)();
-    }
+    { return std::forward<Sender>(sender) | (*this)(); }
   };
 
   inline constexpr transfer_to_compute_t transfer_to_compute{};
@@ -156,18 +132,14 @@ namespace detail {
   {
     buffer_barrier_params params_;
     [[nodiscard]] auto operator()(context &ctx, VkCommandBuffer cmd) const -> status
-    {
-      return vkexec::buffer_barrier(ctx, cmd, params_);
-    }
+    { return vkexec::buffer_barrier(ctx, cmd, params_); }
   };
 
   struct image_barrier_record
   {
     image_barrier_params params_;
     [[nodiscard]] auto operator()(context &ctx, VkCommandBuffer cmd) const -> status
-    {
-      return vkexec::image_barrier(ctx, cmd, params_);
-    }
+    { return vkexec::image_barrier(ctx, cmd, params_); }
   };
 
   template<class Tag, class Env>
@@ -175,9 +147,7 @@ namespace detail {
              || std::same_as<Tag, barrier::compute_to_graphics_t> || std::same_as<Tag, barrier::graphics_to_compute_t>
              || std::same_as<Tag, barrier::compute_read_t>
   [[nodiscard]] auto lower_vkexec_pass_step(Tag tag, empty_data /*data*/, Env const & /*env*/) -> barrier_step<Tag>
-  {
-    return make_barrier_step(std::move(tag));
-  }
+  { return make_barrier_step(std::move(tag)); }
 
 }// namespace detail
 
@@ -186,16 +156,12 @@ namespace barrier {
   [[nodiscard]] auto lower_vkexec_pass_step(barrier::buffer_t /*tag*/,
     buffer_barrier_params params,
     Env const & /*env*/) -> detail::barrier_step<detail::buffer_barrier_record>
-  {
-    return detail::make_barrier_step(detail::buffer_barrier_record{ params });
-  }
+  { return detail::make_barrier_step(detail::buffer_barrier_record{ params }); }
 
   template<class Env>
   [[nodiscard]] auto lower_vkexec_pass_step(barrier::image_t /*tag*/, image_barrier_params params, Env const & /*env*/)
     -> detail::barrier_step<detail::image_barrier_record>
-  {
-    return detail::make_barrier_step(detail::image_barrier_record{ params });
-  }
+  { return detail::make_barrier_step(detail::image_barrier_record{ params }); }
 
 }// namespace barrier
 

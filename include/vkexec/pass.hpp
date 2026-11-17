@@ -125,18 +125,14 @@ struct compute_pass_t
     resource_table const &resources,
     Params const &params,
     std::uint32_t work_count) const -> detail::expr_closure<compute_pass_t, detail::compute_pass_data<Params, dispatch>>
-  {
-    return (*this)(bind_compute(pipe, set, resources), params, groups_for(pipe, work_count));
-  }
+  { return (*this)(bind_compute(pipe, set, resources), params, groups_for(pipe, work_count)); }
 
   [[nodiscard]] auto operator()(handles::compute_pipeline const &pipe,
     VkDescriptorSet set,
     resource_table const &resources,
     std::uint32_t work_count) const
     -> detail::expr_closure<compute_pass_t, detail::compute_pass_data<detail::no_push_constants, dispatch>>
-  {
-    return (*this)(bind_compute(pipe, set, resources), groups_for(pipe, work_count));
-  }
+  { return (*this)(bind_compute(pipe, set, resources), groups_for(pipe, work_count)); }
 
   template<class Bound, detail::push_constant_type Params>
     requires requires(Bound const &bound, std::uint32_t count) {
@@ -144,9 +140,7 @@ struct compute_pass_t
       { bound.pipe_->groups_for(count) } -> std::same_as<dispatch>;
     }
   [[nodiscard]] auto operator()(Bound const &bound, Params const &params, std::uint32_t work_count) const
-  {
-    return (*this)(bound.bind(), params, bound.pipe_->groups_for(work_count));
-  }
+  { return (*this)(bound.bind(), params, bound.pipe_->groups_for(work_count)); }
 
   template<class Bound>
     requires requires(Bound const &bound, std::uint32_t count) {
@@ -154,9 +148,7 @@ struct compute_pass_t
       { bound.pipe_->groups_for(count) } -> std::same_as<dispatch>;
     }
   [[nodiscard]] auto operator()(Bound const &bound, std::uint32_t work_count) const
-  {
-    return (*this)(bound.bind(), bound.pipe_->groups_for(work_count));
-  }
+  { return (*this)(bound.bind(), bound.pipe_->groups_for(work_count)); }
 
   template<class Pipe, detail::push_constant_type Params>
     requires requires(Pipe const &pipe, VkDescriptorSet set, std::uint32_t count) {
@@ -165,9 +157,7 @@ struct compute_pass_t
     }
   [[nodiscard]] auto
     operator()(Pipe const &pipe, VkDescriptorSet set, Params const &params, std::uint32_t work_count) const
-  {
-    return (*this)(pipe.bind(set), params, pipe.groups_for(work_count));
-  }
+  { return (*this)(pipe.bind(set), params, pipe.groups_for(work_count)); }
 
   template<class Pipe, detail::push_constant_type Params>
     requires requires(Pipe const &pipe, VkDescriptorSet set, resource_table const &resources, std::uint32_t count) {
@@ -179,9 +169,7 @@ struct compute_pass_t
     resource_table const &resources,
     Params const &params,
     std::uint32_t work_count) const -> decltype((*this)(pipe.bind(set, resources), params, pipe.groups_for(work_count)))
-  {
-    return (*this)(pipe.bind(set, resources), params, pipe.groups_for(work_count));
-  }
+  { return (*this)(pipe.bind(set, resources), params, pipe.groups_for(work_count)); }
 
   template<class Pipe>
     requires requires(Pipe const &pipe, VkDescriptorSet set, resource_table const &resources, std::uint32_t count) {
@@ -191,9 +179,7 @@ struct compute_pass_t
   [[nodiscard]] auto
     operator()(Pipe const &pipe, VkDescriptorSet set, resource_table const &resources, std::uint32_t work_count) const
     -> decltype((*this)(pipe.bind(set, resources), pipe.groups_for(work_count)))
-  {
-    return (*this)(pipe.bind(set, resources), pipe.groups_for(work_count));
-  }
+  { return (*this)(pipe.bind(set, resources), pipe.groups_for(work_count)); }
 
   template<class Pipe>
     requires requires(Pipe const &pipe, VkDescriptorSet set, std::uint32_t count) {
@@ -201,9 +187,7 @@ struct compute_pass_t
       pipe.groups_for(count);
     }
   [[nodiscard]] auto operator()(Pipe const &pipe, VkDescriptorSet set, std::uint32_t work_count) const
-  {
-    return (*this)(pipe.bind(set), pipe.groups_for(work_count));
-  }
+  { return (*this)(pipe.bind(set), pipe.groups_for(work_count)); }
 
   template<class... Args>
     requires requires(compute_pass_t const &self, Args &&...args) {
@@ -211,9 +195,7 @@ struct compute_pass_t
     }
   [[nodiscard]] auto operator()(Args &&...args) const
     -> decltype(compute_pass_custom(*this, std::forward<Args>(args)...))
-  {
-    return compute_pass_custom(*this, std::forward<Args>(args)...);
-  }
+  { return compute_pass_custom(*this, std::forward<Args>(args)...); }
 
   template<vkexec_predecessor Sender, class... Args>
     requires requires(compute_pass_t const &self, Sender &&sender, Args &&...args) {
@@ -222,9 +204,7 @@ struct compute_pass_t
   [[nodiscard]] auto operator()(Sender &&sender, Args &&...args) const
     noexcept(noexcept(std::forward<Sender>(sender) | (*this)(std::forward<Args>(args)...)))
       -> decltype(std::forward<Sender>(sender) | (*this)(std::forward<Args>(args)...))
-  {
-    return std::forward<Sender>(sender) | (*this)(std::forward<Args>(args)...);
-  }
+  { return std::forward<Sender>(sender) | (*this)(std::forward<Args>(args)...); }
 };
 
 inline constexpr compute_pass_t compute_pass{};
@@ -240,9 +220,7 @@ inline constexpr compute_pass_t compute_pass{};
 //! Returns workgroup counts covering `work_count` invocations along X.
 [[nodiscard]] inline auto groups_for(handles::compute_pipeline const &pipe, std::uint32_t work_count) noexcept
   -> dispatch
-{
-  return dispatch_groups_for(work_count, std::get<0>(pipe.local_size_));
-}
+{ return dispatch_groups_for(work_count, std::get<0>(pipe.local_size_)); }
 
 //! Convenience overload that binds `pipe` with `set` before building the closure.
 namespace detail {
@@ -272,9 +250,7 @@ namespace detail {
 
 //! Selects the queue before the first pass. Mid-sequence selection is a compile-time error.
 [[nodiscard]] inline auto on_queue(queue_ref queue) -> detail::expr_closure<detail::on_queue_t, queue_ref>
-{
-  return detail::make_expr_closure(detail::on_queue_t{}, queue);
-}
+{ return detail::make_expr_closure(detail::on_queue_t{}, queue); }
 
 //! Record raw Vulkan commands in sequence order. The caller supplies all barriers
 //! and layout transitions. The callback returns void or status.
@@ -303,8 +279,8 @@ template<detail::push_constant_type Params>
 auto compute_pass_t::operator()(compute_bind bind, Params const &params, dispatch groups) const
   -> detail::expr_closure<compute_pass_t, detail::compute_pass_data<Params, dispatch>>
 {
-  return detail::make_expr_closure(*this,
-    detail::compute_pass_data<Params, dispatch>{ .bind_ = std::move(bind), .push_ = params, .dispatch_info_ = groups });
+  return detail::make_expr_closure(
+    *this, detail::compute_pass_data<Params, dispatch>{ .bind_ = bind, .push_ = params, .dispatch_info_ = groups });
 }
 
 template<detail::push_constant_type Params>
@@ -313,8 +289,7 @@ auto compute_pass_t::operator()(compute_bind bind, Params const &params, indirec
   -> detail::expr_closure<compute_pass_t, detail::compute_pass_data<Params, indirect_dispatch>>
 {
   return detail::make_expr_closure(*this,
-    detail::compute_pass_data<Params, indirect_dispatch>{
-      .bind_ = std::move(bind), .push_ = params, .dispatch_info_ = groups });
+    detail::compute_pass_data<Params, indirect_dispatch>{ .bind_ = bind, .push_ = params, .dispatch_info_ = groups });
 }
 
 inline auto compute_pass_t::operator()(compute_bind bind, dispatch groups) const
@@ -322,7 +297,7 @@ inline auto compute_pass_t::operator()(compute_bind bind, dispatch groups) const
 {
   return detail::make_expr_closure(*this,
     detail::compute_pass_data<detail::no_push_constants, dispatch>{
-      .bind_ = std::move(bind), .push_ = {}, .dispatch_info_ = groups });
+      .bind_ = bind, .push_ = {}, .dispatch_info_ = groups });
 }
 
 inline auto compute_pass_t::operator()(compute_bind bind, indirect_dispatch groups) const
@@ -330,7 +305,7 @@ inline auto compute_pass_t::operator()(compute_bind bind, indirect_dispatch grou
 {
   return detail::make_expr_closure(*this,
     detail::compute_pass_data<detail::no_push_constants, indirect_dispatch>{
-      .bind_ = std::move(bind), .push_ = {}, .dispatch_info_ = groups });
+      .bind_ = bind, .push_ = {}, .dispatch_info_ = groups });
 }
 
 template<detail::push_constant_type Params>
@@ -338,24 +313,18 @@ auto compute_pass_t::operator()(handles::compute_pipeline const &pipe,
   VkDescriptorSet set,
   Params const &params,
   dispatch groups) const
-{
-  return (*this)(bind_compute(pipe, set), params, groups);
-}
+{ return (*this)(bind_compute(pipe, set), params, groups); }
 
 template<detail::push_constant_type Params>
 auto compute_pass_t::operator()(handles::compute_pipeline const &pipe,
   VkDescriptorSet set,
   Params const &params,
   std::uint32_t work_count) const
-{
-  return (*this)(pipe, set, params, groups_for(pipe, work_count));
-}
+{ return (*this)(pipe, set, params, groups_for(pipe, work_count)); }
 
 inline auto
   compute_pass_t::operator()(handles::compute_pipeline const &pipe, VkDescriptorSet set, std::uint32_t work_count) const
-{
-  return (*this)(bind_compute(pipe, set), groups_for(pipe, work_count));
-}
+{ return (*this)(bind_compute(pipe, set), groups_for(pipe, work_count)); }
 
 }// namespace vkexec
 

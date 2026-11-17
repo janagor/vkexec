@@ -1,6 +1,5 @@
 #include <vkexec/detail/object_synchronization.hpp>
 #include <vkexec/detail/submission.hpp>
-#include <vkexec/detail/synchronization.hpp>
 
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>

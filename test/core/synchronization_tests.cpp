@@ -5,7 +5,6 @@
 #include <vkexec/detail/object_synchronization.hpp>
 #include <vkexec/detail/submission.hpp>
 #include <vkexec/detail/synchronization.hpp>
-#include <vkexec/device_capabilities.hpp>
 #include <vkexec/queue_submit.hpp>
 
 #include <vulkan/vulkan_core.h>

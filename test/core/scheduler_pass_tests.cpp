@@ -1,17 +1,8 @@
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
-#include <array>
-#include <atomic>
 #include <catch2/catch_test_macros.hpp>
-#include <chrono>
 #include <concepts>
-#include <cstddef>
-#include <cstdint>
-#include <future>
-#include <memory>
-#include <span>
 #include <stdexec/execution.hpp>
-#include <thread>
 #include <tuple>// IWYU pragma: keep
 #include <type_traits>// IWYU pragma: keep
 #include <utility>
@@ -19,18 +10,13 @@
 #include <vulkan/vulkan_core.h>
 
 #include "scheduler_test_support.hpp"
-#include "test_helpers.hpp"
 #include "vkexec/barrier.hpp"
 #include "vkexec/context.hpp"
-#include "vkexec/detail/pass_execution.hpp"
-#include "vkexec/detail/pass_steps.hpp"
 #include "vkexec/detail/pass_types.hpp"
 #include "vkexec/detail/sender_expr.hpp"
 #include "vkexec/pass.hpp"
 #include "vkexec/queue_submit.hpp"// IWYU pragma: keep
-#include "vkexec/result.hpp"
 #include "vkexec/scheduler.hpp"
-#include "vkexec/submit_scope.hpp"
 
 namespace vkexec {
 struct domain;

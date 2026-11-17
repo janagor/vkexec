@@ -315,7 +315,8 @@ TEST_CASE("standard wait distinguishes stopped completion", "[vkexec][sender]")
     return expected_value;
   }),
     stdexec::prop{ stdexec::get_stop_token, stop.get_token() });
-  REQUIRE_FALSE(stdexec::sync_wait(std::move(sender)).has_value());
+  auto const outcome = stdexec::sync_wait(std::move(sender));
+  REQUIRE_FALSE(outcome.has_value());
   REQUIRE_FALSE(invoked);
 }
 
@@ -333,6 +334,6 @@ TEST_CASE("standard wait throws the original vkexec error type", "[vkexec][sende
 {
   auto sender =
     vkexec::detail::defer_result([]() -> vkexec::result<int> { return vkexec::fail(vkexec::errc::unsupported); });
-  REQUIRE_THROWS_AS(stdexec::sync_wait(std::move(sender)), vkexec::error);
+  REQUIRE_THROWS_AS(stdexec::sync_wait(sender), vkexec::error);
 }
 #endif
