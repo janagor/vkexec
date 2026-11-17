@@ -20,16 +20,14 @@
 #include <vkexec_extensions/descriptor_heap/strategy.hpp>
 #include <vkexec_extensions/extension.hpp>
 #include <vkexec_features/bundles/vulkan_13.hpp>
+#include <vkexec_graphics/graphics.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>
-#include <vkexec_vma/graphics.hpp>
 #include <vkexec_vma/image.hpp>
 
 #include "triangle_shaders.hpp"
 #include <stdexec/execution.hpp>
 #include <vkexec/vulkan_requirements.hpp>
-#include <vkexec_graphics/draw_basic.hpp>
-#include <vkexec_graphics/draw_layers.hpp>
-#include <vkexec_graphics/graphics.hpp>
+#include <vkexec_graphics/draw.hpp>
 #include <vkexec_graphics/presenter.hpp>
 
 #include <vulkan/vulkan_core.h>
@@ -40,7 +38,6 @@
 #include <iostream>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace {
 

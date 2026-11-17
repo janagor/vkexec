@@ -20,14 +20,10 @@ using algorithm = owned::compute_pipeline;
 template<detail::push_constant_type Params>
 [[nodiscard]] auto
   dispatch_compute(descriptor_heap_t strategy, algorithm const &algo, Params const &params, std::uint32_t work_count)
-{
-  return compute_pass(strategy, algo, params, work_count);
-}
+{ return compute_pass(strategy, algo, params, work_count); }
 
 [[nodiscard]] inline auto dispatch_compute(descriptor_heap_t strategy, algorithm const &algo, std::uint32_t work_count)
-{
-  return compute_pass(strategy, algo, work_count);
-}
+{ return compute_pass(strategy, algo, work_count); }
 
 }// namespace vkexec
 

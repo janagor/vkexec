@@ -71,7 +71,7 @@ struct sequence_presentation_sync
   VkFence fence_{ VK_NULL_HANDLE };
   //! Invoked after the completion worker finishes observing `fence_`.
   //! Releases the presenter fence-generation lease so the slot may be reset.
-  std::function<void()> release_fence_generation_{};
+  std::function<void()> release_fence_generation_;
 };
 
 //! External swapchain boundary attached to a complete pass sequence.
@@ -101,9 +101,7 @@ struct dispatch
  * @pre local_x > 0
  */
 [[nodiscard]] constexpr auto dispatch_groups_for(std::uint32_t work_count, std::uint32_t local_x) noexcept -> dispatch
-{
-  return dispatch{ .x_ = (work_count / local_x) + static_cast<std::uint32_t>(work_count % local_x != 0U) };
-}
+{ return dispatch{ .x_ = (work_count / local_x) + static_cast<std::uint32_t>(work_count % local_x != 0U) }; }
 
 //! Arguments for `vkCmdDispatchIndirect`.
 struct indirect_dispatch

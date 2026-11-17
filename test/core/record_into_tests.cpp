@@ -14,7 +14,6 @@
 #include <vkexec/barrier_params.hpp>
 #include <vkexec/bind_resources.hpp>
 #include <vkexec/context.hpp>
-#include <vkexec/detail/pass_execution.hpp>
 #include <vkexec/detail/pass_types.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
@@ -240,7 +239,7 @@ TEST_CASE("external image transitions cover mip and layer subresources", "[vkexe
                  .new_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                  .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
                  .dst_access_ = VK_ACCESS_TRANSFER_WRITE_BIT })
-               | vkexec::custom_pass([handle = image.image_, all](VkCommandBuffer cmd) {
+               | vkexec::custom_pass([handle = image.image_, all](VkCommandBuffer cmd) -> void {
                    VkClearColorValue const color{};
                    vkCmdClearColorImage(cmd, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, 1, &all);
                  })
@@ -364,9 +363,11 @@ TEST_CASE("external sequence retains callbacks until caller confirms retirement"
   auto opened = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(opened);
   auto scope = vkexec::expected_take(opened);
-  int recorded{}, completed{}, committed{};
+  int recorded{};
+  int completed{};
+  int committed{};
   std::uint64_t identity{};
-  auto step = [&] {
+  auto step = [&]() -> auto {
     return vkexec::make_pass_adaptor(observed_step{
       .recorded_ = &recorded, .completed_ = &completed, .committed_ = &committed, .identity_ = &identity });
   };

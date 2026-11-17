@@ -1,7 +1,7 @@
 #ifndef VKEXEC_GRAPHICS_DRAW_HPP
 #define VKEXEC_GRAPHICS_DRAW_HPP
 
-#include <vkexec_graphics/draw_layers.hpp>
+#include <vkexec_graphics/draw_layers.hpp>// IWYU pragma: export
 
 namespace vkexec {
 
@@ -17,7 +17,7 @@ struct draw_bind_sender
   VkDescriptorSet set_{ VK_NULL_HANDLE };
   std::uint32_t vertex_count_{ 0 };
 
-  [[nodiscard]] auto get_env() const noexcept -> detail::domain_env { return {}; }
+  [[nodiscard]] static auto get_env() noexcept -> detail::domain_env { return {}; }
 
   template<class Receiver> struct op_state
   {
@@ -87,7 +87,7 @@ struct draw_mesh_bind_sender
   VkDescriptorSet set_{ VK_NULL_HANDLE };
   mesh_draw drawn_{};
 
-  [[nodiscard]] auto get_env() const noexcept -> detail::domain_env { return {}; }
+  [[nodiscard]] static auto get_env() noexcept -> detail::domain_env { return {}; }
 
   template<class Receiver> struct op_state
   {

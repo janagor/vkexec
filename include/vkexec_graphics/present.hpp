@@ -41,7 +41,7 @@ namespace detail {
         return sequence_presentation_sync{ .image_available_wait_ = sync->image_available_wait_,
           .render_finished_signal_ = sync->render_finished_signal_,
           .fence_ = sync->fence_,
-          .release_fence_generation_ = [registration]() noexcept {
+          .release_fence_generation_ = [registration]() noexcept -> void {
             registration->released_.store(true, std::memory_order_release);
           } };
       },

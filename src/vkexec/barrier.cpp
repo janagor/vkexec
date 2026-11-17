@@ -99,7 +99,7 @@ namespace barrier {
       { .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
         .dst_stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
-        .dst_access_ = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT });
+        .dst_access_ = VkAccessFlags{ VK_ACCESS_SHADER_READ_BIT } | VK_ACCESS_SHADER_WRITE_BIT });
   }
 
   auto compute_to_compute_t::operator()(context &ctx, VkCommandBuffer cmd) const -> status
@@ -107,9 +107,11 @@ namespace barrier {
     return memory_barrier(ctx,
       cmd,
       { .src_stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-        .dst_stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+        .dst_stage_ =
+          VkPipelineStageFlags{ VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT } | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
         .src_access_ = VK_ACCESS_SHADER_WRITE_BIT,
-        .dst_access_ = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT });
+        .dst_access_ = VkAccessFlags{ VK_ACCESS_SHADER_READ_BIT } | VK_ACCESS_SHADER_WRITE_BIT
+                       | VK_ACCESS_INDIRECT_COMMAND_READ_BIT });
   }
 
   auto compute_to_graphics_t::operator()(context &ctx, VkCommandBuffer cmd) const -> status
@@ -117,7 +119,7 @@ namespace barrier {
     return memory_barrier(ctx,
       cmd,
       { .src_stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-        .dst_stage_ = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+        .dst_stage_ = VkPipelineStageFlags{ VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT } | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
                       | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
         .src_access_ = VK_ACCESS_SHADER_WRITE_BIT,
         .dst_access_ = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT });

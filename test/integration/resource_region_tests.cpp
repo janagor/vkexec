@@ -1,3 +1,4 @@
+#include <vkexec/result.hpp>
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
 #include "test_helpers.hpp"

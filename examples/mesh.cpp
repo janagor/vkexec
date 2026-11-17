@@ -4,10 +4,8 @@
 #include <span>
 #include <stdexec/execution.hpp>
 #include <string>
-#include <string_view>
 #include <vector>
-#include <vkexec_graphics/draw_basic.hpp>
-#include <vkexec_graphics/draw_layers.hpp>
+#include <vkexec_graphics/draw.hpp>
 #include <vkexec_graphics/graphics.hpp>
 #include <vkexec_graphics/graphics_pipeline_resources.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>

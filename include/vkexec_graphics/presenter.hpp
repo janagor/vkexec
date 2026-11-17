@@ -46,6 +46,10 @@ namespace detail {
     bool owns_fence_{ false };
 
     explicit draw_fence_registration(context_handle state) noexcept : state_(std::move(state)) {}
+    draw_fence_registration(draw_fence_registration const &) = delete;
+    auto operator=(draw_fence_registration const &) -> draw_fence_registration & = delete;
+    draw_fence_registration(draw_fence_registration &&) = delete;
+    auto operator=(draw_fence_registration &&) -> draw_fence_registration & = delete;
     ~draw_fence_registration()
     {
       if (owns_fence_) {
@@ -195,9 +199,7 @@ namespace factory {
      * @param cfg Initial extent, Vulkan options, extensions, and surface factory.
      */
     [[nodiscard]] auto operator()(presenter_config cfg) const
-    {
-      return ::vkexec::detail::defer_result(::vkexec::detail::make_presenter_factory{ .cfg_ = std::move(cfg) });
-    }
+    { return ::vkexec::detail::defer_result(::vkexec::detail::make_presenter_factory{ .cfg_ = std::move(cfg) }); }
   };
 
   inline constexpr make_presenter_t make_presenter{};
@@ -247,20 +249,14 @@ namespace owned {
     [[nodiscard]] auto render_pass() const noexcept -> VkRenderPass { return render_pass_; }
     //! Current swapchain extent (empty when no swapchain).
     [[nodiscard]] auto extent() const noexcept -> VkExtent2D
-    {
-      return swapchain_ ? swapchain_->extent() : VkExtent2D{};
-    }
+    { return swapchain_ ? swapchain_->extent() : VkExtent2D{}; }
     //! Current swapchain color format.
     [[nodiscard]] auto swapchain_format() const noexcept -> VkFormat
-    {
-      return swapchain_ ? swapchain_->format() : VK_FORMAT_UNDEFINED;
-    }
+    { return swapchain_ ? swapchain_->format() : VK_FORMAT_UNDEFINED; }
 
     //! Borrowed swapchain pointer (valid after `factory::make_presenter` completes).
     [[nodiscard]] auto borrowed_swapchain() const noexcept -> swapchain const *
-    {
-      return swapchain_ ? std::addressof(*swapchain_) : nullptr;
-    }
+    { return swapchain_ ? std::addressof(*swapchain_) : nullptr; }
 
     /**
      * Acquires the next swapchain image and begins a primary command buffer.
@@ -321,7 +317,7 @@ namespace owned {
     {
       VkSemaphore image_available_{ VK_NULL_HANDLE };
       VkFence in_flight_{ VK_NULL_HANDLE };
-      std::weak_ptr<detail::draw_fence_registration> draw_completion_{};
+      std::weak_ptr<detail::draw_fence_registration> draw_completion_;
     };
 
     presenter() = default;

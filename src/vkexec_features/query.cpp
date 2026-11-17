@@ -3,11 +3,7 @@
 
 #include <vulkan/vulkan_core.h>
 
-#include <algorithm>
 #include <cstdint>
-#include <cstring>
-#include <iterator>
-#include <vector>
 
 namespace vkexec::feat::detail {
 

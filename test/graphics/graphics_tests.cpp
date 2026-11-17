@@ -1,3 +1,4 @@
+#include <vkexec/domain.hpp>
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
 #include "test_helpers.hpp"// IWYU pragma: keep
@@ -7,22 +8,17 @@
 
 #include <stdexec/execution.hpp>
 #include <vkexec/context.hpp>
-#include <vkexec/detail/pass_execution.hpp>
 #include <vkexec/error.hpp>// IWYU pragma: keep
 #include <vkexec/queue_submit.hpp>// IWYU pragma: keep
-#include <vkexec/resource_table.hpp>
 #include <vkexec/scheduler.hpp>
 #include <vkexec_graphics/draw.hpp>
 #include <vkexec_graphics/draw_layers.hpp>
 #include <vkexec_graphics/graphics_pipeline_resources.hpp>
-#include <vkexec_graphics/pass.hpp>
 #include <vkexec_graphics/swapchain.hpp>
 
 #include <vulkan/vulkan_core.h>
 
 #include <concepts>// IWYU pragma: keep
-#include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <optional>// IWYU pragma: keep
 #include <type_traits>// IWYU pragma: keep

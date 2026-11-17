@@ -14,7 +14,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <string_view>
 #include <utility>
 
 namespace {
@@ -40,9 +39,8 @@ TEST_CASE("profiled compute dispatch reports a valid GPU sample", "[vkexec][prof
       .specialization_ = {},
       .local_size_ = { local_size, local_size, local_size } }));
   auto bind = vkexec::bind_compute(pipeline.resources());
-  auto graph =
-    stdexec::schedule(ctx->get_scheduler())
-    | vkexec::profiling::profiled(*profiler, "dispatch", vkexec::compute_pass(std::move(bind), vkexec::dispatch{}));
+  auto graph = stdexec::schedule(ctx->get_scheduler())
+               | vkexec::profiling::profiled(*profiler, "dispatch", vkexec::compute_pass(bind, vkexec::dispatch{}));
   auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(outcome));
   auto events = profiler->take_completed();

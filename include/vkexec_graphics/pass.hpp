@@ -51,17 +51,14 @@ namespace detail {
 [[nodiscard]] inline auto graphics_pass(graphics_target target, graphics_bind bind, std::uint32_t vertex_count)
   -> detail::graphics_pass_closure<std::uint32_t>
 {
-  return make_pass_adaptor(detail::graphics_pass_step<std::uint32_t>{
-    .target_ = std::move(target), .bind_ = std::move(bind), .draw_ = vertex_count });
+  return make_pass_adaptor(
+    detail::graphics_pass_step<std::uint32_t>{ .target_ = target, .bind_ = bind, .draw_ = vertex_count });
 }
 
 //! Adds an indexed graphics draw; the caller supplies resource synchronization.
 [[nodiscard]] inline auto graphics_pass(graphics_target target, graphics_bind bind, mesh_draw draw)
   -> detail::graphics_pass_closure<mesh_draw>
-{
-  return make_pass_adaptor(
-    detail::graphics_pass_step<mesh_draw>{ .target_ = std::move(target), .bind_ = std::move(bind), .draw_ = draw });
-}
+{ return make_pass_adaptor(detail::graphics_pass_step<mesh_draw>{ .target_ = target, .bind_ = bind, .draw_ = draw }); }
 
 }// namespace vkexec
 

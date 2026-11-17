@@ -50,6 +50,47 @@ struct draw_recovery_state
   bool invalidate_{};
 };
 
+template<class Backend, class Receiver>
+auto finish_draw_failure(Backend &backend,
+  Receiver &receiver,
+  std::shared_ptr<draw_recovery_state> const &recovery,
+  std::unique_ptr<prepared_fence_wait> const &wait,
+  VkFence &submitted,
+  error failure) noexcept -> void
+{
+  if (recovery && recovery->acquired_) {
+    if (submitted != VK_NULL_HANDLE) {
+      recovery->invalidate_ = true;
+      wait->arm(submitted, std::move(failure));
+      return;
+    }
+#if VKEXEC_HAS_EXCEPTIONS
+    try {
+#endif
+      // Submit a clear recovery frame using the existing acquire semaphore.
+      // It has its own retirement, but preserves the original execution error.
+      auto aborted = backend.abort(recovery->frame_, submitted);
+      if (submitted != VK_NULL_HANDLE) {
+        recovery->invalidate_ = !aborted;
+        wait->arm(submitted, std::move(failure));
+        return;
+      }
+#if VKEXEC_HAS_EXCEPTIONS
+    } catch (...) {
+      if (submitted != VK_NULL_HANDLE) {
+        recovery->invalidate_ = true;
+        wait->arm(submitted, std::move(failure));
+        return;
+      }
+    }
+#endif
+    // Cleanup could not submit. Hold the acquire/sync state until recreation;
+    // subsequent begin_frame returns no frame rather than a stuck-open error.
+    backend.invalidate(recovery->frame_);
+  }
+  stdexec::set_error(std::move(receiver), std::move(failure));
+}
+
 // Backend seam keeps lifecycle ordering and frame recovery testable without a device.
 // submit/abort set submitted before anything that can fail after queue submission.
 template<class Backend, class Record, class Receiver>
@@ -58,39 +99,7 @@ auto start_draw_async_impl(bool valid_context, Backend &backend, Record &&record
   std::unique_ptr<prepared_fence_wait> wait;
   std::shared_ptr<draw_recovery_state> recovery;
   VkFence submitted{ VK_NULL_HANDLE };
-  auto finish_failure = [&](error failure) noexcept -> void {
-    if (recovery && recovery->acquired_) {
-      if (submitted != VK_NULL_HANDLE) {
-        recovery->invalidate_ = true;
-        wait->arm(submitted, std::move(failure));
-        return;
-      }
-#if VKEXEC_HAS_EXCEPTIONS
-      try {
-#endif
-        // Submit a clear recovery frame using the existing acquire semaphore.
-        // It has its own retirement, but preserves the original execution error.
-        auto aborted = backend.abort(recovery->frame_, submitted);
-        if (submitted != VK_NULL_HANDLE) {
-          recovery->invalidate_ = !aborted;
-          wait->arm(submitted, std::move(failure));
-          return;
-        }
-#if VKEXEC_HAS_EXCEPTIONS
-      } catch (...) {
-        if (submitted != VK_NULL_HANDLE) {
-          recovery->invalidate_ = true;
-          wait->arm(submitted, std::move(failure));
-          return;
-        }
-      }
-#endif
-      // Cleanup could not submit. Hold the acquire/sync state until recreation;
-      // subsequent begin_frame returns no frame rather than a stuck-open error.
-      backend.invalidate(recovery->frame_);
-    }
-    stdexec::set_error(std::move(receiver), std::move(failure));
-  };
+
 #if VKEXEC_HAS_EXCEPTIONS
   try {
 #endif
@@ -138,24 +147,29 @@ auto start_draw_async_impl(bool valid_context, Backend &backend, Record &&record
     std::forward<Record>(record)(recovery->frame_);
     auto outcome = backend.submit(recovery->frame_, submitted);
     if (!outcome) {
-      finish_failure(std::move(outcome.error()));
+      finish_draw_failure(backend, receiver, recovery, wait, submitted, std::move(outcome.error()));
     } else if (submitted == VK_NULL_HANDLE) {
-      finish_failure(make_error(errc::invalid_argument, "draw backend succeeded without a submission fence"));
+      finish_draw_failure(backend,
+        receiver,
+        recovery,
+        wait,
+        submitted,
+        make_error(errc::invalid_argument, "draw backend succeeded without a submission fence"));
     } else {
       wait->arm(submitted);
     }
 #if VKEXEC_HAS_EXCEPTIONS
   } catch (...) {
-    finish_failure(unexpected_exception_error());
+    finish_draw_failure(backend, receiver, recovery, wait, submitted, unexpected_exception_error());
   }
 #endif
 }
 
 struct draw_backend
 {
-  context &ctx_;
-  owned::presenter &win_;
-  std::shared_ptr<draw_fence_registration> registration_{};
+  context *ctx_;
+  owned::presenter *win_;
+  std::shared_ptr<draw_fence_registration> registration_;
 
   template<class Token, class Done> auto prepare(Token token, Done done) -> result<std::unique_ptr<prepared_fence_wait>>
   {
@@ -163,8 +177,8 @@ struct draw_backend
     if constexpr (!stdexec::unstoppable_token<Token>) {
       stop = [token]() noexcept -> bool { return stop_requested(token); };
     }
-    registration_ = std::make_shared<draw_fence_registration>(context_access::state(ctx_));
-    return ::vkexec::detail::context_access::prepare_borrowed_fence_wait(ctx_,
+    registration_ = std::make_shared<draw_fence_registration>(context_access::state(*ctx_));
+    return ::vkexec::detail::context_access::prepare_borrowed_fence_wait(*ctx_,
       std::move(stop),
       [registration = registration_, done = std::move(done)](
         std::optional<error> failure, bool stopped) mutable noexcept -> void {
@@ -175,48 +189,48 @@ struct draw_backend
       });
   }
 
-  auto begin() -> result<std::optional<frame>>
+  [[nodiscard]] auto begin() const -> result<std::optional<frame>>
   {
-    auto begun = win_.begin_frame();
-    if (begun && begun->has_value()) { win_.track_draw_completion(registration_); }
+    auto begun = win_->begin_frame();
+    if (begun && begun->has_value()) { win_->track_draw_completion(registration_); }
     return begun;
   }
 
-  auto submit(frame const &drawn, VkFence &submitted) -> status
+  auto submit(frame const &drawn, VkFence &submitted) const -> status
   {
-    VKEXEC_TRY(win_.finish_frame_recording(drawn));
+    VKEXEC_TRY(win_->finish_frame_recording(drawn));
     return submit_finished(drawn, submitted);
   }
 
-  auto abort(frame const &drawn, VkFence &submitted) -> status
+  auto abort(frame const &drawn, VkFence &submitted) const -> status
   {
-    VKEXEC_TRY(win_.prepare_draw_abort(drawn));
+    VKEXEC_TRY(win_->prepare_draw_abort(drawn));
     return submit_finished(drawn, submitted);
   }
 
-  auto invalidate(frame const &drawn) noexcept -> void { win_.invalidate_draw_frame(drawn); }
+  auto invalidate(frame const &drawn) const noexcept -> void { win_->invalidate_draw_frame(drawn); }
 
-  auto retirement_recovery() const noexcept
+  [[nodiscard]] auto retirement_recovery() const noexcept
   {
     // The local backend/facade is gone by completion. Capture only the borrowed
     // presenter, whose lifetime extends through the terminal callback.
-    return [win = &win_](frame const &drawn) noexcept -> void { win->invalidate_draw_frame(drawn); };
+    return [win = win_](frame const &drawn) noexcept -> void { win->invalidate_draw_frame(drawn); };
   }
 
-  auto submit_finished(frame const &drawn, VkFence &submitted) -> status
+  [[nodiscard]] auto submit_finished(frame const &drawn, VkFence &submitted) const -> status
   {
-    VKEXEC_TRY_ASSIGN(sync, win_.submission_sync(drawn));
+    VKEXEC_TRY_ASSIGN(sync, win_->submission_sync(drawn));
     if (sync.fence_ == VK_NULL_HANDLE) { return fail(errc::invalid_argument, "draw requires a submission fence"); }
     std::array<VkCommandBuffer, 1> const commands{ drawn.command_buffer_ };
     std::array<semaphore_submit, 1> const waits{ sync.image_available_wait_ };
     std::array<semaphore_submit, 1> const signals{ sync.render_finished_signal_ };
-    VKEXEC_TRY(ctx_.submit(queue_submit{ .command_buffers_ = commands,
+    VKEXEC_TRY(ctx_->submit(queue_submit{ .command_buffers_ = commands,
       .waits_ = waits,
       .signals_ = signals,
       .fence_ = sync.fence_,
-      .queue_ = ctx_.graphics_queue() }));
+      .queue_ = ctx_->graphics_queue() }));
     submitted = sync.fence_;
-    auto presented = win_.present_submitted(drawn);
+    auto presented = win_->present_submitted(drawn);
     if (!presented) { return fail(std::move(presented.error())); }
     if (*presented == VK_NULL_HANDLE || *presented != submitted) {
       return fail(errc::invalid_argument, "presenter returned an invalid submission fence");
@@ -239,7 +253,7 @@ auto start_draw_async(context_handle const &state, owned::presenter *win, Record
     return;
   }
   auto facade = context_access::facade(state);
-  draw_backend backend{ facade, *win };
+  draw_backend backend{ .ctx_ = &facade, .win_ = win, .registration_ = {} };
   start_draw_async_impl(true, backend, std::forward<Record>(record), receiver);
 }
 
@@ -382,7 +396,7 @@ struct draw_sender
   owned::graphics_pipeline *pipeline_{ nullptr };
   std::uint32_t vertex_count_{ 0 };
 
-  [[nodiscard]] auto get_env() const noexcept -> detail::domain_env { return {}; }
+  [[nodiscard]] static auto get_env() noexcept -> detail::domain_env { return {}; }
 
   template<class Receiver> struct op_state
   {
@@ -439,10 +453,10 @@ struct draw_mesh_bind_sender;
 
 namespace detail {
   auto make_draw_sender(context_handle state, draw_data data) -> draw_sender;
-  auto make_draw_sender(context_handle state, draw_mesh_data data) -> draw_mesh_sender;
-  auto make_draw_sender(context_handle state, draw_layers_data data) -> draw_layers_sender;
-  auto make_draw_sender(context_handle state, draw_bind_data data) -> draw_bind_sender;
-  auto make_draw_sender(context_handle state, draw_mesh_bind_data data) -> draw_mesh_bind_sender;
+  auto make_draw_sender(context_handle state, draw_mesh_data closure) -> draw_mesh_sender;
+  auto make_draw_sender(context_handle state, draw_layers_data closure) -> draw_layers_sender;
+  auto make_draw_sender(context_handle state, draw_bind_data closure) -> draw_bind_sender;
+  auto make_draw_sender(context_handle state, draw_mesh_bind_data closure) -> draw_mesh_bind_sender;
 }// namespace detail
 
 inline auto detail::make_draw_sender(detail::context_handle state, draw_data data) -> draw_sender
@@ -459,13 +473,13 @@ namespace vkexec::detail {
 // Draw is a submission boundary. Preserve the predecessor as a child operation;
 // only successful value completion may create and start the frame operation.
 template<class Data, vkexec_predecessor Child, class Env>
-[[nodiscard]] auto lower_vkexec_sender(stdexec::set_value_t, sender_expr<draw_t, Data, Child> expr, Env const &)
+[[nodiscard]] auto
+  lower_vkexec_sender(stdexec::set_value_t /*tag*/, sender_expr<draw_t, Data, Child> expr, Env const & /*env*/)
 {
   auto sched = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(expr.child_));
-  return stdexec::let_value(
-    std::move(expr.child_), [state = scheduler_access::state(sched), data = std::move(expr.data_)](auto &...) mutable {
-      return make_draw_sender(std::move(state), std::move(data));
-    });
+  return stdexec::let_value(std::move(expr.child_),
+    [state = scheduler_access::state(sched), data = std::move(expr.data_)](
+      auto &.../*values*/) mutable -> auto { return make_draw_sender(std::move(state), std::move(data)); });
 }
 
 }// namespace vkexec::detail

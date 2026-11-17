@@ -1,6 +1,21 @@
 #include "frame.hpp"
+#include "../common/ktx_texture.hpp"
+#include "../common/sampler.hpp"
+#include "common/smoke_frames.hpp"
+#include "glfw_presenter.hpp"
+#include "load_gltf_mesh.hpp"
+#include "scene.hpp"
+#include "sync_wait_helpers.hpp"
+#include <cstdint>
+#include <filesystem>
+#include <vkexec/context.hpp>
+#include <vkexec/error.hpp>
+#include <vkexec/error_helpers.hpp>
+#include <vkexec/scheduler.hpp>
+#include <vkexec_graphics/presenter.hpp>
+#include <vkexec_vma/allocator.hpp>
 
-#include <vkexec/barrier.hpp>
+
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
@@ -20,7 +35,7 @@
 #include <vector>
 
 namespace vkexec::examples::async_compute {
-namespace detail {
+namespace {
 
   struct frame_receiver
   {
@@ -30,17 +45,13 @@ namespace detail {
 
     auto set_value() const && noexcept -> void { completion_->set_value(vkexec::status{}); }
     auto set_error(vkexec::error err) const && noexcept -> void
-    {
-      completion_->set_value(vkexec::fail(std::move(err)));
-    }
+    { completion_->set_value(vkexec::fail(std::move(err))); }
     auto set_error(std::exception_ptr const & /*exception*/) const && noexcept -> void
     {
       completion_->set_value(vkexec::fail(vkexec::errc::unexpected_exception, "frame graph failed with an exception"));
     }
     auto set_stopped() const && noexcept -> void
-    {
-      completion_->set_value(vkexec::fail(vkexec::errc::cancelled, "frame graph stopped"));
-    }
+    { completion_->set_value(vkexec::fail(vkexec::errc::cancelled, "frame graph stopped")); }
     // cppcheck-suppress functionStatic
     // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] auto get_env() const noexcept -> stdexec::env<> { return {}; }
@@ -62,10 +73,12 @@ namespace detail {
 
     explicit sequence_frame(frame_sender sender)
       : completed_(completion_.get_future()), op_(stdexec::connect(std::move(sender), frame_receiver{ &completion_ }))
-    {
-      stdexec::start(op_);
-    }
+    { stdexec::start(op_); }
 
+    sequence_frame(sequence_frame const &) = delete;
+    auto operator=(sequence_frame const &) -> sequence_frame & = delete;
+    sequence_frame(sequence_frame &&) = delete;
+    auto operator=(sequence_frame &&) -> sequence_frame & = delete;
     ~sequence_frame() override
     {
       if (completed_.valid()) { completed_.wait(); }
@@ -82,7 +95,7 @@ namespace detail {
   struct submitted_command_guard
   {
     vkexec::context *ctx_{ nullptr };
-    std::vector<VkCommandBuffer> commands_{};
+    std::vector<VkCommandBuffer> commands_;
     VkDevice device_{ VK_NULL_HANDLE };
     VkFence fence_{ VK_NULL_HANDLE };
 
@@ -120,7 +133,7 @@ namespace detail {
       guard.ctx_ = nullptr;
       completed_ = promise.get_future();
       try {
-        waiter_ = std::thread([device, fence, promise = std::move(promise)]() mutable {
+        waiter_ = std::thread([device, fence, promise = std::move(promise)]() mutable -> void {
           VkResult const result = vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX);
           if (result == VK_SUCCESS) {
             promise.set_value({});
@@ -136,6 +149,10 @@ namespace detail {
       }
     }
 
+    separated_frame(separated_frame const &) = delete;
+    auto operator=(separated_frame const &) -> separated_frame & = delete;
+    separated_frame(separated_frame &&) = delete;
+    auto operator=(separated_frame &&) -> separated_frame & = delete;
     ~separated_frame() override
     {
       if (waiter_.joinable()) { waiter_.join(); }
@@ -162,7 +179,8 @@ namespace detail {
     vkexec::acquired_frame present_frame,
     vkexec::examples::glfw_presenter &win) -> frame_sender
   {
-    recorder record = [&ctx, &frame, &scene, vertices, indices, present_frame, &win](VkCommandBuffer cmd) {
+    recorder record = [&ctx, &frame, &scene, vertices, indices, present_frame, &win](
+                        VkCommandBuffer cmd) -> vkexec::status {
       return record_commands(ctx,
         frame,
         scene,
@@ -183,11 +201,13 @@ namespace detail {
   struct command_list
   {
     vkexec::context *ctx_{ nullptr };
-    std::vector<VkCommandBuffer> commands_{};
+    std::vector<VkCommandBuffer> commands_;
 
     explicit command_list(vkexec::context &ctx) : ctx_(&ctx) {}
     command_list(command_list const &) = delete;
     auto operator=(command_list const &) -> command_list & = delete;
+    command_list(command_list &&) = delete;
+    auto operator=(command_list &&) -> command_list & = delete;
     ~command_list()
     {
       if (ctx_ == nullptr) { return; }
@@ -211,7 +231,7 @@ namespace detail {
       return command;
     }
 
-    auto end(VkCommandBuffer command) const -> void
+    static auto end(VkCommandBuffer command) -> void
     {
       if (vkEndCommandBuffer(command) != VK_SUCCESS) { vkexec::examples::fail_check("vkEndCommandBuffer failed"); }
     }
@@ -223,7 +243,7 @@ namespace detail {
     }
   };
 
-  auto submit_or_idle(vkexec::context &ctx, vkexec::status result) -> void
+  auto submit_or_idle(vkexec::context &ctx, vkexec::status const &result) -> void
   {
     if (!result) {
       (void)vkDeviceWaitIdle(ctx.device());
@@ -333,13 +353,13 @@ namespace detail {
       vkexec::examples::abort_with_error(presented.error());
     }
 
-    VkDevice const device = ctx.device();
-    VkFence const fence = sync.fence_;
-    return std::make_unique<detail::separated_frame>(
+    auto *const device = ctx.device();
+    auto *const fence = sync.fence_;
+    return std::make_unique<separated_frame>(
       std::promise<vkexec::status>{}, device, fence, submitted_command_guard{ ctx, commands.release(), device, fence });
   }
 
-}// namespace detail
+}// namespace
 
 auto start_frame(vkexec::context &ctx,
   frame_resources const &frame,
@@ -352,14 +372,13 @@ auto start_frame(vkexec::context &ctx,
   vkexec::queue_ref compute_queue) -> std::unique_ptr<frame_execution>
 {
   if (mode == queue_mode::single) {
-    return std::make_unique<detail::sequence_frame>(
-      detail::render_frame(ctx, frame, scene, vertices, indices, present_frame, win));
+    return std::make_unique<sequence_frame>(render_frame(ctx, frame, scene, vertices, indices, present_frame, win));
   }
-  return detail::submit_separated(ctx, frame, scene, vertices, indices, present_frame, win, compute_queue);
+  return submit_separated(ctx, frame, scene, vertices, indices, present_frame, win, compute_queue);
 }
 
 
-auto drain_frames(frame_executions &in_flight, vkexec::examples::smoke_frames *smoke = nullptr) -> void
+auto drain_frames(frame_executions &in_flight, vkexec::examples::smoke_frames *smoke) -> void
 {
   for (auto &execution : in_flight) {
     if (execution) {

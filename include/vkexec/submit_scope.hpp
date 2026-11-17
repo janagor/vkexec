@@ -60,9 +60,7 @@ struct descriptor_cleanup
 
   //! Records a pool/set pair for later release.
   auto track(VkDescriptorPool pool, VkDescriptorSet set) -> void
-  {
-    allocated_.push_back(allocated_set{ .pool_ = pool, .set_ = set });
-  }
+  { allocated_.push_back(allocated_set{ .pool_ = pool, .set_ = set }); }
 };
 
 static_assert(std::is_nothrow_move_constructible_v<descriptor_cleanup>);
@@ -155,9 +153,7 @@ struct submit_scope
 
   //! Tracks `set` (from `pipe`'s pool) for release with this scope.
   auto track_set(handles::compute_pipeline const &pipe, VkDescriptorSet set) -> void
-  {
-    cleanup_.track(pipe.descriptor_pool_, set);
-  }
+  { cleanup_.track(pipe.descriptor_pool_, set); }
 
   //! Frees the command buffer and descriptor loans; safe to call more than once.
   //!
@@ -269,17 +265,13 @@ struct enter_submit_scope_sender
   // cppcheck-suppress functionStatic
   [[nodiscard]] auto connect(Receiver receiver) & noexcept(std::is_nothrow_move_constructible_v<Receiver>)
     -> op_state<Receiver>
-  {
-    return op_state<Receiver>{ state_, queue_, std::move(receiver) };
-  }
+  { return op_state<Receiver>{ state_, queue_, std::move(receiver) }; }
 
   template<class Receiver>
   // cppcheck-suppress functionStatic
   [[nodiscard]] auto connect(Receiver receiver) && noexcept(std::is_nothrow_move_constructible_v<Receiver>)
     -> op_state<Receiver>
-  {
-    return op_state<Receiver>{ std::move(state_), queue_, std::move(receiver) };
-  }
+  { return op_state<Receiver>{ std::move(state_), queue_, std::move(receiver) }; }
 };
 
 //! Returns a sender that opens a `submit_scope` on `ctx`; null completes with invalid_argument.

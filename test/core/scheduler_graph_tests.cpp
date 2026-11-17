@@ -3,7 +3,6 @@
 #include "scheduler_test_support.hpp"
 #include "test_helpers.hpp"
 #include "vkexec/bind_resources.hpp"
-#include "vkexec/detail/pass_execution.hpp"
 #include "vkexec/detail/pass_steps.hpp"
 #include "vkexec/detail/pass_types.hpp"
 #include "vkexec/error.hpp"
@@ -12,7 +11,6 @@
 #include "vkexec/queue_submit.hpp"
 #include "vkexec/scheduler.hpp"
 #include "vkexec/submit_scope.hpp"
-#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <future>
@@ -20,7 +18,6 @@
 #include <stdexec/stop_token.hpp>
 #include <tuple>
 #include <utility>
-#include <vector>
 #include <vulkan/vulkan_core.h>
 
 TEST_CASE("queue affinity survives static graph composition", "[vkexec][pass]")

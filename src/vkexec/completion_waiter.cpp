@@ -4,8 +4,8 @@
 #include <vkexec/config.hpp>
 
 #include <vkexec/detail/object_synchronization.hpp>
+#include <vkexec/detail/worker_callbacks.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/error_helpers.hpp>
 #include <vkexec/result.hpp>
 
 #include <vulkan/vulkan_core.h>
@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -91,6 +92,7 @@ auto completion_waiter::enqueue(VkSemaphore semaphore, VkFence fence, stop_fn st
       .on_done_ = std::move(on_done),
       .stop_seen_ = false,
       .destroy_sync_ = true,
+      .failure_ = {},
     };
     lock.unlock();
     cv_.notify_one();
@@ -119,6 +121,7 @@ auto completion_waiter::enqueue_borrowed(VkFence fence, stop_fn stop_requested, 
       .on_done_ = std::move(on_done),
       .stop_seen_ = false,
       .destroy_sync_ = false,
+      .failure_ = {},
     };
     lock.unlock();
     cv_.notify_one();
@@ -134,12 +137,13 @@ auto completion_waiter::enqueue_borrowed(VkFence fence, stop_fn stop_requested, 
 
 struct completion_waiter::prepared_job final : prepared_fence_wait
 {
-  completion_waiter &owner_;
+  completion_waiter *owner_;
   std::list<job> reserved_;
 
-  prepared_job(completion_waiter &owner, stop_fn stop, done_fn done) : owner_(owner)
+  prepared_job(completion_waiter &owner, stop_fn stop, done_fn done) : owner_(&owner)
   {
-    reserved_.push_back(job{ .stop_requested_ = std::move(stop), .on_done_ = std::move(done), .destroy_sync_ = false });
+    reserved_.push_back(
+      job{ .stop_requested_ = std::move(stop), .on_done_ = std::move(done), .destroy_sync_ = false, .failure_ = {} });
   }
 
   auto arm(VkFence fence, std::optional<error> failure) noexcept -> void override
@@ -147,11 +151,11 @@ struct completion_waiter::prepared_job final : prepared_fence_wait
     reserved_.front().fence_ = fence;
     reserved_.front().failure_ = std::move(failure);
     {
-      std::scoped_lock const lock(owner_.mutex_);
+      std::scoped_lock const lock(owner_->mutex_);
       // The caller retains the context through completion, so shutdown cannot race arm.
-      owner_.pending_.splice(owner_.pending_.end(), reserved_);
+      owner_->pending_.splice(owner_->pending_.end(), reserved_);
     }
-    owner_.cv_.notify_one();
+    owner_->cv_.notify_one();
   }
 };
 
@@ -222,7 +226,7 @@ auto completion_waiter::wait_any_fence(std::list<job> const &jobs) -> std::optio
   std::uint32_t count{};
   for (auto const &item : jobs) {
     if (item.fence_ != VK_NULL_HANDLE) {
-      fences[count++] = item.fence_;
+      fences.at(count++) = item.fence_;
       if (count == fences.size()) { break; }
     }
   }
@@ -273,7 +277,7 @@ auto completion_waiter::run() -> void
     }
 #if VKEXEC_HAS_EXCEPTIONS
     try {
-#if defined(VKEXEC_TEST_VULKAN_DISPATCH)
+#ifdef VKEXEC_TEST_VULKAN_DISPATCH
       if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device_ == device_
                                                           && dispatch->fail_completion_poll_
                                                           && dispatch->fail_completion_poll_()) {
@@ -282,8 +286,8 @@ auto completion_waiter::run() -> void
 #endif
 #endif
       poll_stop_flags(active);
-      bool const has_fences = std::any_of(
-        active.begin(), active.end(), [](job const &item) noexcept -> bool { return item.fence_ != VK_NULL_HANDLE; });
+      bool const has_fences =
+        std::ranges::any_of(active, [](job const &item) noexcept -> bool { return item.fence_ != VK_NULL_HANDLE; });
       if (!has_fences) {
         complete_without_fences(active);
       } else if (auto wait_error = wait_any_fence(active)) {

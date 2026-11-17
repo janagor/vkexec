@@ -123,9 +123,7 @@ struct move_only_pass_step
 
   static auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/)
     -> vkexec::status
-  {
-    return {};
-  }
+  { return {}; }
 };
 
 struct counting_pass_step

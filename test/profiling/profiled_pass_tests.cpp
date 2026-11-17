@@ -2,12 +2,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vkexec/barrier_params.hpp>
 #include <vkexec/config.hpp>
 #include <vkexec/context.hpp>
-#include <vkexec/detail/pass_execution.hpp>
 #include <vkexec/detail/pass_steps.hpp>
-#include <vkexec/detail/pass_types.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_submit.hpp>
@@ -21,7 +18,6 @@
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
 
-#include <algorithm>
 #include <chrono>
 #include <concepts>
 #include <cstddef>
@@ -44,9 +40,7 @@ struct nonassignable_step
   ~nonassignable_step() = default;
   static auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/)
     -> vkexec::status
-  {
-    return {};
-  }
+  { return {}; }
 };
 
 struct unrelated_publish_step
@@ -54,9 +48,7 @@ struct unrelated_publish_step
   bool *called_{ nullptr };
   static auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/)
     -> vkexec::status
-  {
-    return {};
-  }
+  { return {}; }
   auto publish_after_gpu() const -> void { *called_ = true; }
 };
 

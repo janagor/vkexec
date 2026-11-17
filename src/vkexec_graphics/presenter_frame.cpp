@@ -1,6 +1,7 @@
 #include "vkexec/detail/test_vulkan_dispatch.hpp"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -259,7 +260,7 @@ auto owned::presenter::track_draw_completion(
   std::shared_ptr<detail::draw_fence_registration> const &registration) noexcept -> void
 {
   // Only draw_backend calls this, immediately after a successful begin_frame.
-  auto &sync = frames_[frame_index_];
+  auto &sync = frames_.at(frame_index_);
   registration->fence_ = sync.in_flight_;
   sync.draw_completion_ = registration;
 }

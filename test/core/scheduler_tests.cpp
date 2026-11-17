@@ -19,7 +19,6 @@
 #include <memory>
 #include <optional>
 #include <semaphore>
-#include <stdexcept>
 #include <stdexec/execution.hpp>
 #include <stdexec/stop_token.hpp>
 #include <thread>

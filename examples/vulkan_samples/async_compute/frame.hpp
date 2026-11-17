@@ -4,14 +4,15 @@
 #include "scene.hpp"
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <vector>
 
 namespace vkexec::examples::async_compute {
 
-enum class queue_mode { single, async };
-enum class frame_phase { graphics, compute, composite, all };
+enum class queue_mode : std::uint8_t { single, async };
+enum class frame_phase : std::uint8_t { graphics, compute, composite, all };
 
 struct frame_execution
 {
@@ -19,6 +20,8 @@ struct frame_execution
   virtual ~frame_execution() = default;
   frame_execution(frame_execution const &) = delete;
   auto operator=(frame_execution const &) -> frame_execution & = delete;
+  frame_execution(frame_execution &&) = delete;
+  auto operator=(frame_execution &&) -> frame_execution & = delete;
   virtual auto wait() -> void = 0;
 };
 
