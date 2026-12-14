@@ -16,7 +16,7 @@ The context owns or coordinates the device, queues, command pool, and completion
 
 ## Allocate resources
 
-The optional VMA module supplies an allocator; two owning buffers hold positions and velocities. The initial values are `0.0F` and `initial_velocity`. Their Vulkan handles will later be borrowed by the binding API.
+The optional VMA module supplies an allocator. Two owning buffers hold positions and velocities, initialized to `0.0F` and `initial_velocity`. The example passes their Vulkan handles to the simulation's descriptor set.
 
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
@@ -26,45 +26,33 @@ The optional VMA module supplies an allocator; two owning buffers hold positions
 
 Allocation is independent of context adoption. An application that already owns a device can adopt it and still choose VMA, a custom allocator, or its own raw buffers.
 
-## Create the compute pipeline
+## Create the pipeline and bind the buffers
 
-The precompiled shader updates velocity and position. `layout_desc` describes two read/write storage bindings, push constants, and a workgroup size. `create` returns a result; the example checks it before taking the pipeline resources.
-
-```{literalinclude} ../../examples/compute_execution.cpp
-:language: cpp
-:start-at: using enum vkexec::buffer_access;
-:end-at: auto resources = vkexec::expected_take(resources_result);
-```
-
-The GLSL source and generated SPIR-V header are in `examples/shaders/compute_execution/`. Regenerate committed shader headers with `python3 scripts/regenerate_embedded_shaders.py` (requires `glslangValidator`). Pipeline creation takes SPIR-V words directly.
-
-## Bind the buffers
-
-Each `storage_binding` borrows a buffer handle and supplies the size and shader binding slot. `bind_storage` creates descriptor state matching the pipeline layout.
+The precompiled shader updates velocity and position. The example's `simulation_pipeline` uses Vulkan calls to create the shader module, compute pipeline, pipeline layout, and descriptor set. Its two storage-buffer bindings carry the handles and sizes of the mapped buffers.
 
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
-:start-at: std::array<vkexec::storage_binding, 2> const buffers{
-:end-at: auto bound = vkexec::expected_take(bound_result);
+:start-at: simulation_pipeline resources
+:end-at: .range = velocities.byte_size() } });
 ```
 
-Keep both buffers and descriptor state alive until GPU completion. Binding alone does not submit commands.
+The GLSL source and generated SPIR-V header are in `examples/shaders/compute_execution/`. Regenerate the header with `python3 scripts/regenerate_embedded_shaders.py` using `glslangValidator`. Keep both buffers and descriptor state alive until GPU completion.
 
 ## Compose and execute the sender
 
-The scheduled predecessor selects the context. `compute_pass` adds a semantic GPU operation. Constructing that pipeline still does no GPU work. The compiled example uses a helper to present errors consistently in exception and no-exception builds:
+The scheduler selects the compute queue. The first `record` callback binds the pipeline and descriptor set, pushes simulation parameters, and dispatches. The second callback adds a barrier from shader writes to host reads. The adjacent recordings share one submission.
 
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
 :start-at: sim_params const params
-:end-at: static_cast<std::uint32_t>(element_count)));
+:end-at: vkexec::examples::sync_wait_graph(std::move(work));
 ```
 
-The public blocking boundary is `vkexec::sync_wait(sender)`; `vkexec::try_sync_wait(sender)` always returns an outcome containing values, error, or stopped state. A receiver can instead connect to the sender and call `start()` to initiate work without blocking. Successful GPU submission returns from `start()` asynchronously. Read [the execution model](../concepts/execution-model.md) before replacing the blocking boundary.
+Use `stdexec::sync_wait(sender)` to wait on the calling thread or connect a receiver to observe completion asynchronously. The example helper presents errors consistently in exception and no-exception builds. Read [the execution model](../concepts/execution-model.md) for the sender lifecycle.
 
 ## Check the result
 
-After waiting, the example checks the beginning, middle, and end of the output buffers against the expected position and damped velocity. The wait is what makes those host reads safe.
+After waiting for GPU retirement, the example invalidates both mapped buffers and checks their beginning, middle, and end against the expected position and damped velocity.
 
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
@@ -74,12 +62,6 @@ After waiting, the example checks the beginning, middle, and end of the output b
 
 ## Release resources
 
-The example frees descriptor state and pipeline resources explicitly. Owning VMA buffers and the allocator then destruct before the context. For an adopted context, the embedder's Vulkan objects must outlive the vkexec context and every submitted operation.
-
-```{literalinclude} ../../examples/compute_execution.cpp
-:language: cpp
-:start-at: vkexec::free_compute_set(*ctx, resources, bound.set_);
-:end-at: vkexec::destroy(*ctx, resources);
-```
+The example's pipeline and descriptor state, VMA buffers, and allocator are destroyed before the context. For an adopted context, the embedder's Vulkan objects must outlive the vkexec context and every submitted operation.
 
 Continue with [multi-pass execution](../examples/multi-pass.md) and [resource ownership](../concepts/ownership.md).
