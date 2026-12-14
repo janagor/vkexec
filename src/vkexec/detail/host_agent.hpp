@@ -13,7 +13,7 @@
 
 namespace vkexec::detail {
 
-// Context-owned host run queue. `scheduler::schedule` posts value completions here.
+// Context-owned host run queue for Vulkan submission and value completions.
 class host_agent
 {
 public:
@@ -30,6 +30,9 @@ public:
   // Runs `task` on the agent thread. Runs inline when already on that thread to
   // avoid self-deadlock if a completion enqueues more work.
   auto enqueue(task_fn task) -> status;
+
+  // Always defer the task, including when a task is already running on the agent.
+  auto post(task_fn task) -> status;
 
   // Drains remaining tasks and joins the agent thread. Safe to call more than once.
   auto shutdown() -> void;

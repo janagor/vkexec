@@ -74,7 +74,9 @@ namespace detail {
   {
   };
   struct context_access;
-  [[nodiscard]] auto enqueue_host(context_handle const &state, host_task_fn task) -> status;
+  [[nodiscard]] auto post_host(context_handle state, host_task_fn task) -> status;
+  [[nodiscard]] auto submit_queue_marker(context_handle const &state, queue_ref queue, stop_fn stop, done_fn done)
+    -> status;
   [[nodiscard]] auto retirement_future(context_handle const &state) -> std::shared_future<void>;
   struct submit_scope;
 }// namespace detail
@@ -221,7 +223,7 @@ public:
   context(context &&) noexcept = delete;
   auto operator=(context &&) noexcept -> context & = delete;
 
-  //! Returns a scheduler whose completions run on this context's host agent.
+  //! Returns a scheduler for the compute queue with value completion on the context host agent.
   [[nodiscard]] auto get_scheduler() noexcept -> scheduler;
 
   //! Borrowed Vulkan instance handle.

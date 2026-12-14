@@ -10,7 +10,6 @@
 #include <vkexec/image_view.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/resource_allocator.hpp>
-#include <vkexec/result.hpp>
 #include <vkexec/vulkan_requirements.hpp>
 #include <vkexec_features/dynamic_rendering.hpp>
 #include <vkexec_features/feature.hpp>
@@ -43,7 +42,7 @@ TEST_CASE("dynamic rendering begins and ends on a color target", "[vkexec][rende
   requirements.api_version_minor_ = 3;
   vkexec::feat::configure<vkexec::feat::dynamic_rendering>(requirements);
 
-  auto ctx = vkexec::test::sync_wait_value(vkexec::factory::make_context({ .requirements_ = std::move(requirements) }));
+  auto ctx = vkexec::test::require_context({ .requirements_ = std::move(requirements) });
   // Core commands. Vulkan 1.2 + VK_KHR_dynamic_rendering uses the KHR entry points.
   REQUIRE(ctx->api_version() >= VK_API_VERSION_1_3);
   REQUIRE(ctx->graphics_queue() != VK_NULL_HANDLE);
@@ -56,46 +55,52 @@ TEST_CASE("dynamic rendering begins and ends on a color target", "[vkexec][rende
     }));
   auto view = vkexec::test::sync_wait_value(vkexec::vma::factory::make_image_view(*ctx, img));
 
-  auto cmd_result = ctx->allocate_command_buffer(ctx->graphics_queue_ref());
-  REQUIRE(cmd_result.has_value());
-  auto *cmd = vkexec::expected_take(cmd_result);
-  VkCommandBufferBeginInfo begin{};
-  begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-  begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-  REQUIRE(vkBeginCommandBuffer(cmd, &begin) == VK_SUCCESS);
+  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::on_queue(ctx->graphics_queue_ref())
+              | vkexec::record([image = img.handle()](VkCommandBuffer cmd) -> void {
+                  VkImageMemoryBarrier barrier{};
+                  barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                  barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+                  barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+                  barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                  barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                  barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                  barrier.image = image;
+                  barrier.subresourceRange = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                    .baseMipLevel = 0,
+                    .levelCount = 1,
+                    .baseArrayLayer = 0,
+                    .layerCount = 1 };
+                  vkCmdPipelineBarrier(cmd,
+                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    0,
+                    0,
+                    nullptr,
+                    0,
+                    nullptr,
+                    1,
+                    &barrier);
+                })
+              | vkexec::record([target = view.handle(), extent = img.extent()](VkCommandBuffer cmd) -> void {
+                  VkRenderingAttachmentInfo color{};
+                  color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+                  color.imageView = target;
+                  color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                  color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+                  color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+                  color.clearValue.color = { { clear_r, clear_g, clear_b, clear_a } };
 
-  REQUIRE(vkexec::image_barrier(*ctx,
-    cmd,
-    {
-      .image_ = img.handle(),
-      .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
-      .new_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-      .src_stage_ = 0,
-      .dst_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-      .src_access_ = 0,
-      .dst_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-    }));
-
-  VkRenderingAttachmentInfo color{};
-  color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-  color.imageView = view.handle();
-  color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-  color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-  color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-  color.clearValue.color = { { clear_r, clear_g, clear_b, clear_a } };
-
-  VkRenderingInfo rendering{};
-  rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-  rendering.renderArea.extent = img.extent();
-  rendering.layerCount = 1;
-  rendering.colorAttachmentCount = 1;
-  rendering.pColorAttachments = &color;
-  vkCmdBeginRendering(cmd, &rendering);
-  vkCmdEndRendering(cmd);
-
-  REQUIRE(vkEndCommandBuffer(cmd) == VK_SUCCESS);
-  REQUIRE(ctx->submit_and_wait(cmd, ctx->graphics_queue_ref()));
-  ctx->free_command_buffer(cmd);
+                  VkRenderingInfo rendering{};
+                  rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+                  rendering.renderArea.extent = extent;
+                  rendering.layerCount = 1;
+                  rendering.colorAttachmentCount = 1;
+                  rendering.pColorAttachments = &color;
+                  vkCmdBeginRendering(cmd, &rendering);
+                  vkCmdEndRendering(cmd);
+                });
+  auto const completed = stdexec::sync_wait(std::move(work));
+  REQUIRE(completed.has_value());
 }
 
 TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[vkexec][rendering][gpu][ranges]")
@@ -161,11 +166,11 @@ TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[v
                  .new_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                  .dst_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                  .dst_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT })
-               | vkexec::custom_pass([handle, base](VkCommandBuffer cmd) -> void {
+               | vkexec::record([handle, base](VkCommandBuffer cmd) -> void {
                    VkClearColorValue const color{ .float32 = { 0.0F, 1.0F, 0.0F, 1.0F } };
                    vkCmdClearColorImage(cmd, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, one, &base);
                  })
-               | vkexec::custom_pass([target_view](VkCommandBuffer cmd) -> void {
+               | vkexec::record([target_view](VkCommandBuffer cmd) -> void {
                    VkRenderingAttachmentInfo color{};
                    color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
                    color.imageView = target_view;
@@ -198,7 +203,7 @@ TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[v
                  .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
                  .src_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                  .dst_access_ = VK_ACCESS_TRANSFER_READ_BIT })
-               | vkexec::custom_pass([handle, output](VkCommandBuffer cmd) -> void {
+               | vkexec::record([handle, output](VkCommandBuffer cmd) -> void {
                    std::array<VkBufferImageCopy, mip_count> const copies{
                      VkBufferImageCopy{ .bufferOffset = 0,
                        .bufferRowLength = 0,

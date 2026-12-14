@@ -9,11 +9,14 @@
 #include <stdexec/execution.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/error.hpp>// IWYU pragma: keep
+#include <vkexec/pass.hpp>
 #include <vkexec/queue_submit.hpp>// IWYU pragma: keep
 #include <vkexec/scheduler.hpp>
 #include <vkexec_graphics/draw.hpp>
 #include <vkexec_graphics/draw_layers.hpp>
 #include <vkexec_graphics/graphics_pipeline_resources.hpp>
+#include <vkexec_graphics/present.hpp>
+#include <vkexec_graphics/presenter.hpp>
 #include <vkexec_graphics/swapchain.hpp>
 
 #include <vulkan/vulkan_core.h>
@@ -40,6 +43,35 @@ TEST_CASE("present_options carries an extension-neutral pNext chain", "[vkexec][
   vkexec::present_options const options{ .p_next_ = &present_id };
 
   REQUIRE(options.p_next_ == &present_id);
+}
+
+TEST_CASE("native recordings compose after an independent presentation submission", "[vkexec][graphics]")
+{
+  using native = decltype(vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}));
+  using presentation =
+    decltype(stdexec::schedule(std::declval<vkexec::scheduler>()) | vkexec::on_queue(std::declval<vkexec::queue_ref>())
+             | std::declval<native>()
+             | vkexec::present(std::declval<vkexec::owned::presenter &>(), vkexec::acquired_frame{}));
+  using lowered = decltype(stdexec::transform_sender(std::declval<presentation>(), stdexec::env<>{}));
+  using direct_followup =
+    decltype(stdexec::transform_sender(std::declval<presentation>() | std::declval<native>(), stdexec::env<>{}));
+  using lowered_followup =
+    decltype(stdexec::transform_sender(std::declval<lowered>() | std::declval<native>(), stdexec::env<>{}));
+  STATIC_REQUIRE(std::same_as<direct_followup, lowered_followup>);
+  STATIC_REQUIRE(stdexec::sender_in<direct_followup>);
+  STATIC_REQUIRE_FALSE(vkexec::detail::is_pass_sequence_sender_v<direct_followup>);
+}
+
+TEST_CASE("legacy draw does not establish a recording queue for following adaptors", "[vkexec][graphics]")
+{
+  using draw_expr =
+    decltype(stdexec::schedule(std::declval<vkexec::scheduler>()) | std::declval<vkexec::draw_closure>());
+  using after_then = decltype(std::declval<draw_expr>() | stdexec::then([]() noexcept -> void {})
+                              | stdexec::then([]() noexcept -> void {}));
+  STATIC_REQUIRE(vkexec::vkexec_predecessor<draw_expr>);
+  STATIC_REQUIRE(vkexec::vkexec_predecessor<after_then>);
+  STATIC_REQUIRE_FALSE(vkexec::detail::record_queue_is_known<draw_expr>());
+  STATIC_REQUIRE_FALSE(vkexec::detail::record_queue_is_known<after_then>());
 }
 
 TEST_CASE("swapchain create info carries Vulkan create flags", "[vkexec][graphics]")

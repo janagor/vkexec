@@ -140,10 +140,12 @@ struct completion_waiter::prepared_job final : prepared_fence_wait
   completion_waiter *owner_;
   std::list<job> reserved_;
 
-  prepared_job(completion_waiter &owner, stop_fn stop, done_fn done) : owner_(&owner)
+  prepared_job(completion_waiter &owner, stop_fn stop, done_fn done, bool destroy_fence) : owner_(&owner)
   {
-    reserved_.push_back(
-      job{ .stop_requested_ = std::move(stop), .on_done_ = std::move(done), .destroy_sync_ = false, .failure_ = {} });
+    reserved_.push_back(job{ .stop_requested_ = std::move(stop),
+      .on_done_ = std::move(done),
+      .destroy_sync_ = destroy_fence,
+      .failure_ = {} });
   }
 
   auto arm(VkFence fence, std::optional<error> failure) noexcept -> void override
@@ -159,7 +161,8 @@ struct completion_waiter::prepared_job final : prepared_fence_wait
   }
 };
 
-auto completion_waiter::prepare_borrowed(stop_fn stop, done_fn done) -> result<std::unique_ptr<prepared_fence_wait>>
+auto completion_waiter::prepare(stop_fn stop, done_fn done, bool destroy_fence)
+  -> result<std::unique_ptr<prepared_fence_wait>>
 {
 #if VKEXEC_HAS_EXCEPTIONS && defined(VKEXEC_TEST_VULKAN_DISPATCH)
   if (auto dispatch = current_test_vulkan_dispatch();
@@ -169,7 +172,8 @@ auto completion_waiter::prepare_borrowed(stop_fn stop, done_fn done) -> result<s
 #endif
   std::scoped_lock const lock(mutex_);
   if (shutting_down_) { return fail(errc::invalid_argument, "completion_waiter prepare after shutdown"); }
-  return std::unique_ptr<prepared_fence_wait>{ new prepared_job(*this, std::move(stop), std::move(done)) };
+  return std::unique_ptr<prepared_fence_wait>{ new prepared_job(
+    *this, std::move(stop), std::move(done), destroy_fence) };
 }
 
 auto completion_waiter::shutdown() -> void

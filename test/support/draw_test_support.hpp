@@ -216,7 +216,7 @@ inline std::atomic<bool> fail_draw_finish{ false };
 inline auto VKAPI_CALL draw_submit_fault(VkQueue queue, std::uint32_t count, VkSubmitInfo const *info, VkFence fence)
   -> VkResult
 {
-  if (fail_draw_submit.exchange(false)) { return VK_ERROR_OUT_OF_HOST_MEMORY; }
+  if (count != 0 && fail_draw_submit.exchange(false)) { return VK_ERROR_OUT_OF_HOST_MEMORY; }
   return vkQueueSubmit(queue, count, info, fence);
 }
 
@@ -294,7 +294,8 @@ inline auto VKAPI_CALL draw_slot_submit(VkQueue queue, std::uint32_t count, VkSu
   -> VkResult
 {
   auto const result = vkQueueSubmit(queue, count, info, fence);
-  if (result == VK_SUCCESS) { record_draw_slot_submit(fence); }
+  // Empty scheduler markers precede a draw through continues_on.
+  if (result == VK_SUCCESS && count != 0) { record_draw_slot_submit(fence); }
   return result;
 }
 

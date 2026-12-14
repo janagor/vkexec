@@ -11,6 +11,7 @@
 #include <vkexec/result.hpp>
 
 #include "detail/retirement_wait.hpp"
+#include "detail/test_vulkan_dispatch.hpp"
 
 #include <vulkan/vulkan_core.h>
 
@@ -180,7 +181,7 @@ namespace detail {
     allocate_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     allocate_info.commandBufferCount = 1;
     VkCommandBuffer cmd_buf{ VK_NULL_HANDLE };
-    if (VkResult const result = vkAllocateCommandBuffers(host.device(), &allocate_info, &cmd_buf);
+    if (VkResult const result = dispatch_allocate_command_buffers(host.device(), &allocate_info, &cmd_buf);
       result != VK_SUCCESS) {
       host.release_command_pool(queue.family_, pool);
       return fail(result, "vkAllocateCommandBuffers failed");

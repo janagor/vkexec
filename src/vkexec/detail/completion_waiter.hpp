@@ -41,7 +41,8 @@ public:
   // Waits for a caller-owned fence; never destroys it (window per-frame fences).
   auto enqueue_borrowed(VkFence fence, stop_fn stop_requested, done_fn on_done) -> status;
 
-  [[nodiscard]] auto prepare_borrowed(stop_fn stop, done_fn done) -> result<std::unique_ptr<prepared_fence_wait>>;
+  [[nodiscard]] auto prepare(stop_fn stop, done_fn done, bool destroy_fence)
+    -> result<std::unique_ptr<prepared_fence_wait>>;
 
   // Drains outstanding waits and joins the agent thread. Safe to call more than once.
   auto shutdown() -> void;
