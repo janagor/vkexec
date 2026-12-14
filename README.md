@@ -5,26 +5,32 @@
 [![CodeQL](https://github.com/janagor/vkexec/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/janagor/vkexec/actions/workflows/codeql-analysis.yml)
 [![Documentation](https://github.com/janagor/vkexec/actions/workflows/docs.yml/badge.svg)](https://janagor.github.io/vkexec/)
 
-vkexec is a C++20 stdexec backend for composing asynchronous Vulkan compute and graphics work. It is an evolving project; review the public headers and examples when adopting an API.
+vkexec is a C++20 stdexec backend for composing asynchronous Vulkan compute and graphics work. It is an evolving project. Review the public headers and examples when adopting an API.
 
 ## Example
 
-A sender scheduled on a vkexec context can compose a compute pass:
+Use `vkexec::record` with a caller-owned Vulkan pipeline and descriptor set.
 
 ```cpp
-auto graph = stdexec::schedule(ctx->get_scheduler())
-  | vkexec::compute_pass(resources, bound.set_, params, work_count);
-auto completion = vkexec::sync_wait(std::move(graph));
+auto work = stdexec::schedule(ctx->get_scheduler())
+  | vkexec::record([=](VkCommandBuffer cmd) {
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout,
+                              0, 1, &set, 0, nullptr);
+      vkCmdDispatch(cmd, group_count, 1, 1);
+    });
+auto completion = stdexec::sync_wait(std::move(work));
 ```
 
-The pipeline and bindings come from the [compiled compute example](examples/compute_execution.cpp). The public `sync_wait` call is an explicit host blocking boundary and always returns an optional value tuple. On sender error it throws `std::system_error` when exceptions are available and terminates otherwise; use `try_sync_wait` to inspect an error value. The [first program](docs/getting-started/first-program.md) walks through the setup and result check.
+Keep borrowed handles valid through GPU completion. The [compiled compute example](examples/compute_execution.cpp) includes an explicit memory barrier and mapped-memory invalidation before reading the GPU results. See the [first program](docs/getting-started/first-program.md) for the setup and result check.
 
 ## Execution model
 
 - Construction and connection are lazy with respect to Vulkan execution.
-- A typed pass sequence records in order into one command buffer on one queue and submits once.
+- Adjacent compatible recordings run in order in one command buffer and submit once.
 - Developers supply barriers, image layout transitions, and cross-submission synchronization explicitly.
-- `start()` initiates submitted work asynchronously.
+- `start()` queues native recording and submission on the context host agent. Value completion follows GPU retirement.
+- A standalone `schedule` sender submits a fenced marker to its queue and completes after it retires.
 - `sync_wait()` is an explicit blocking boundary.
 
 ## What vkexec provides

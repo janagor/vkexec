@@ -9,7 +9,7 @@
 
 ## `scheduler`
 
-`vkexec::scheduler` is associated with a context. `stdexec::schedule(ctx->get_scheduler())` produces a sender whose environment advertises both the vkexec domain and the context scheduler for value completion. Its value completion runs on the context's host agent. `schedule()` does not execute GPU commands; the sender environment carries the context information used for lowering subsequent GPU operations.
+`vkexec::scheduler` identifies a context and queue. `stdexec::schedule(ctx->get_scheduler())` selects the compute queue. When started on its own, the sender submits a fenced marker with zero command buffers. It delivers `set_value` on the context host agent after the GPU reaches that marker. An immediately attached recording chain folds the marker into its submission.
 
 ## Scheduler environments
 
@@ -21,14 +21,14 @@ Semantic expressions are normalized into typed pass steps before pass-sequence m
 
 ## Pass sequences
 
-A pass sequence owns its ordered steps. `connect()` creates an operation state containing those steps and the receiver. It still does not submit work.
+A pass sequence owns its ordered steps. `record(callback)` decays and stores its callable by value and invokes it as an lvalue with a recording `VkCommandBuffer`. `connect()` transfers or copies the steps into the operation state. Construction and connection can allocate host storage and do no Vulkan work. Captured Vulkan handles and explicit references remain caller-owned through completion.
 
 ## Submission and completion
 
-On `start()`, the operation checks for a requested stop, opens and records a command buffer, then starts the fence-backed submission sender. The successful path submits and returns without waiting for GPU completion. After the fence signals, `stdexec::continues_on(fence_sender, ctx->get_scheduler())` transfers completion to the context host scheduler. `after_gpu` callbacks run there before the downstream receiver completes. The completion agent observes GPU progress; it is not an arbitrary executor for downstream user code.
+On `start()`, a sequence containing `record` posts command-buffer recording and submission to the context host agent. The existing fence worker observes GPU progress and releases the command buffer. The operation then delivers value completion on the context host agent, including any legacy `after_gpu` callbacks.
 
 `start() != wait for GPU`. `sync_wait(...)` is an explicit blocking boundary.
 
 ## Cancellation and completion channels
 
-The receiver observes `set_value` on success, `set_error(vkexec::error)` on failure, and `set_stopped` on cancellation. A stop requested before submission can prevent work from being submitted. Submitted work still follows the fence completion path; cancellation is not an error.
+The receiver observes `set_value()` on success, `set_error(vkexec::error)` on Vulkan failure, and `set_stopped()` on cancellation. A throwing `record` callback discards the unfinished command buffer and delivers `set_error(std::exception_ptr)` in exception-enabled builds. A stop observed before submission can prevent work from being submitted. Submitted work retires before completion.

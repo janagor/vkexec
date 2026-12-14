@@ -1,6 +1,8 @@
 # stdexec composition
 
-Use ordered typed pass sequences with explicit barriers. Runtime-variable work belongs in `custom_pass(callback)` using ordinary C++ loops. Independent operations compose with `stdexec::when_all`; dependent host sequencing uses `stdexec::let_value`.
+Use `record(callback)` for native Vulkan commands and explicit barriers. Runtime-variable recordings can use ordinary C++ loops inside the callback. Independent operations compose with `stdexec::when_all`. Use `stdexec::let_value` to compose a new Vulkan sender from upstream values.
+
+The existing `custom_pass` and compute wrappers remain available until the compute API migration in PR 3. Graphics wrappers are scheduled for PR 2, allocator and context changes for PRs 4 and 5, and the custom wait and external recording APIs for PR 6.
 
 ## Drawing
 

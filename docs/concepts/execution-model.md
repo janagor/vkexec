@@ -10,11 +10,11 @@ CPU scheduler -> semantic sender pipeline -> Vulkan queue
 
 ## From description to submission
 
-Composing `stdexec::schedule(ctx->get_scheduler()) | vkexec::compute_pass(...)` retains the pass arguments and borrowed resource references. `connect()` produces operation state, but still does not submit. `start()` checks for an early stop, records a command buffer, submits it, and returns without waiting when submission succeeds. Multiple statically composed passes can be collected into one typed pass sequence.
+Composing `stdexec::schedule(ctx->get_scheduler()) | vkexec::record(callback)` stores the callable by value. Construction and connection can allocate host storage. On start, the host agent records and submits one command buffer for each compatible chain of adjacent recordings. The caller keeps borrowed Vulkan handles and references valid through completion.
 
 ## GPU completion and host continuation
 
-The completion agent observes the submission fence. Once GPU work finishes, value completion moves to the context host scheduler. Any `after_gpu` actions run there before the downstream receiver sees `set_value`. A pass-local GPU barrier orders memory accesses within a sequence; it is separate from this host completion step.
+The completion agent observes the submission fence. Once GPU work finishes, value completion moves to the context host agent. A `stdexec::then` continuation runs on the host after the preceding submission retires. Recordings after such a continuation use a new submission on the known queue. When the predecessor can switch queues, use `stdexec::let_value` to build a fresh chain starting at the intended Vulkan scheduler, or explicitly transfer to that scheduler with `stdexec::continues_on`. Within a batch, applications record explicit Vulkan barriers to order GPU accesses.
 
 Use `stdexec::sync_wait` when the current thread must see results before continuing. Use `vkexec::wait_outcome` for explicit typed error and stop inspection, including builds without exceptions, or connect the sender to a receiver for asynchronous completion. [The first program](../getting-started/first-program.md) demonstrates the blocking boundary. [Execution architecture](../architecture/execution.md) describes the implementation path.
 
