@@ -5,8 +5,10 @@
 //! Compute pass recording, pass sequences, and stdexec pipe adaptors.
 
 #include <vkexec/detail/pass_sequence_submit.hpp>
+#include <vkexec/detail/stdexec_compat.hpp>
 
 #include <algorithm>
+#include <exec/sender_for.hpp>
 #include <initializer_list>
 
 namespace vkexec {
@@ -14,8 +16,7 @@ namespace vkexec {
 /**
  * Sender that records a list of pass steps and submits them for GPU execution.
  *
- * `start()` records and submits the sequence, then returns without waiting for GPU
- * completion on the successful path. After the submission fence signals,
+ * Sequences containing `record` run on the context host agent. After the submission fence signals,
  * completion is transferred to the context host scheduler, where `after_gpu`
  * callbacks run and the receiver is completed.
  *
@@ -34,7 +35,7 @@ namespace vkexec {
 template<detail::static_pass_step... Steps> struct pass_sequence_sender
 {
   using sender_concept = stdexec::sender_t;
-  using completion_signatures = pass_completion_signatures;
+  using completion_signatures = detail::pass_sequence_completion_signatures<Steps...>;
 
   detail::context_handle state_;
   std::tuple<Steps...> steps_;
@@ -43,7 +44,7 @@ template<detail::static_pass_step... Steps> struct pass_sequence_sender
 
   using step_storage_t = std::tuple<Steps...>;
 
-  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return scheduler_env{ .state_ = state_ }; }
+  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return { .state_ = state_, .queue_ = queue_ }; }
 
   template<class Receiver> using op_state = detail::pass_sequence_op_state<step_storage_t, Receiver>;
 
@@ -246,11 +247,91 @@ namespace detail {
     VKEXEC_NO_UNIQUE_ADDRESS Step step_;
   };
 
+  template<class Sender>
+  inline constexpr bool sender_binds_recording_queue =
+    std::same_as<Sender, schedule_sender> || is_pass_sequence_sender_v<Sender>;
+
+  template<class Tag> inline constexpr bool expression_preserves_recording_queue = std::same_as<Tag, on_queue_t>;
+
+  template<class Sender> [[nodiscard]] consteval auto record_queue_is_known() -> bool
+  {
+    using sender_type = std::remove_cvref_t<Sender>;
+    if constexpr (sender_binds_recording_queue<sender_type> || exec::sender_for<sender_type, stdexec::continues_on_t>) {
+      return true;
+    } else if constexpr (exec::sender_for<sender_type, stdexec::then_t>) {
+      return record_queue_is_known<stdexec_compat::child_of_t<sender_type>>();
+    } else if constexpr (is_sender_expr_v<sender_type>) {
+      using traits = sender_expr_traits<sender_type>;
+      using tag_type = traits::tag_type;
+      using data_type = traits::data_type;
+      using child_type = traits::child_type;
+      // Primitive steps record into the same queue. Other expressions can start
+      // a different submission even when their environment forwards the child's scheduler.
+      if constexpr (expression_preserves_recording_queue<tag_type>
+                    || (requires(tag_type tag, data_type data, stdexec::env<> const &env) {
+                          lower_vkexec_pass_step(tag, std::move(data), env);
+                        } && !requires(tag_type tag, data_type data, child_type child, stdexec::env<> const &env) {
+                          lower_vkexec_expression(tag, std::move(data), std::move(child), env);
+                        })) {
+        return record_queue_is_known<child_type>();
+      }
+    }
+    return false;
+  }
+
+  template<class Record> struct record_closure : stdexec::sender_adaptor_closure<record_closure<Record>>
+  {
+    VKEXEC_NO_UNIQUE_ADDRESS Record record_fn_;
+
+    template<vkexec_predecessor Sender>
+      requires std::constructible_from<std::decay_t<Sender>, Sender>
+    [[nodiscard]] auto operator()(Sender &&sender) &&
+    { return make_expression(std::forward<Sender>(sender), std::move(record_fn_)); }
+
+    template<vkexec_predecessor Sender>
+      requires std::copy_constructible<Record> && std::constructible_from<std::decay_t<Sender>, Sender>
+    [[nodiscard]] auto operator()(Sender &&sender) const &
+    { return make_expression(std::forward<Sender>(sender), record_fn_); }
+
+  private:
+    template<class Sender, class Callable>
+    [[nodiscard]] static auto make_expression(Sender &&sender, Callable &&callable)
+    {
+      static_assert(record_queue_is_known<Sender>(),
+        "vkexec::record cannot determine the predecessor's Vulkan queue. Use stdexec::let_value to start a new chain "
+        "with stdexec::schedule on the desired Vulkan scheduler.");
+      return make_sender_expr(native_record_t{},
+        custom_pass_data<Record>{ .record_fn_ = std::forward<Callable>(callable) },
+        std::forward<Sender>(sender));
+    }
+  };
+
 }// namespace detail
 
 //! Selects the queue before the first pass. Mid-sequence selection is a compile-time error.
 [[nodiscard]] inline auto on_queue(queue_ref queue) -> detail::expr_closure<detail::on_queue_t, queue_ref>
 { return detail::make_expr_closure(detail::on_queue_t{}, queue); }
+
+/**
+ * Records native commands on the Vulkan queue selected by the predecessor.
+ *
+ * A decayed copy or move of the callable is stored and invoked as an lvalue with a
+ * recording `VkCommandBuffer`. The callable returns `void`. Explicit references
+ * and captured Vulkan handles remain caller-owned through GPU completion.
+ * Sender construction and connection may allocate host storage.
+ *
+ * Start with `stdexec::schedule(ctx.get_scheduler())`. Consecutive compatible
+ * recordings share a command buffer and a submission. A `stdexec::then` can
+ * keep the known queue as a new submission boundary. After a sender with an
+ * ambiguous queue, use `stdexec::let_value` to choose a scheduler explicitly.
+ */
+template<class Record>
+  requires std::move_constructible<std::decay_t<Record>> && std::constructible_from<std::decay_t<Record>, Record>
+           && requires(std::decay_t<Record> &callable, VkCommandBuffer cmd) {
+                { std::invoke(callable, cmd) } -> std::same_as<void>;
+              }
+[[nodiscard]] auto record(Record &&callable) -> detail::record_closure<std::decay_t<Record>>
+{ return { {}, std::forward<Record>(callable) }; }
 
 //! Record raw Vulkan commands in sequence order. The caller supplies all barriers
 //! and layout transitions. The callback returns void or status.

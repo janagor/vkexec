@@ -68,14 +68,18 @@ auto host_agent::thread_id() const noexcept -> std::thread::id { return thread_i
 
 auto host_agent::enqueue(task_fn task) -> status
 {
-  if (!task) { return {}; }
   // Inline execution avoids deadlock when a completion enqueues more work on the same agent.
-  if (on_agent_thread()) {
+  if (task && on_agent_thread()) {
     current_agent_guard const guard{ this };
     std::move(task)();
     return {};
   }
+  return post(std::move(task));
+}
 
+auto host_agent::post(task_fn task) -> status
+{
+  if (!task) { return {}; }
   {
     std::scoped_lock const lock(mutex_);
     if (shutting_down_) { return fail(errc::invalid_argument, "host_agent enqueue after shutdown"); }

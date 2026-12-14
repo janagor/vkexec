@@ -18,12 +18,28 @@ namespace detail {
   {
   };
 
+  template<> inline constexpr bool expression_preserves_recording_queue<present_graph_t> = true;
+
   struct present_graph_data
   {
     owned::presenter *win_;
     acquired_frame frame_;
     present_options options_;
   };
+
+  // A presented sequence is a predecessor for subsequent work, outside the
+  // regular pass_sequence_sender fusion overload.
+  template<class Sequence> struct presented_sequence_sender : Sequence
+  {
+  };
+
+  template<class Sequence>
+  inline constexpr bool sender_binds_recording_queue<presented_sequence_sender<Sequence>> = true;
+
+  template<class Sequence>
+  [[nodiscard]] auto materialize_pass_chain(pass_chain<presented_sequence_sender<Sequence>> &&chain)
+    -> presented_sequence_sender<Sequence>
+  { return std::move(chain).pred_; }
 
   template<class Graph>
     requires is_pass_sequence_sender_v<Graph>
@@ -58,16 +74,13 @@ namespace detail {
   }
 
   template<class Child, class Env>
-  [[nodiscard]] auto lower_vkexec_sender(stdexec::set_value_t /*tag*/,
-    sender_expr<present_graph_t, present_graph_data, Child> expr,
-    Env const &env)
-    -> decltype(materialize_pass_chain(
-      collect_pass_chain(normalize_vkexec_expression(std::move(expr.child_), env), env)))
+  [[nodiscard]] auto
+    lower_vkexec_expression(present_graph_t /*tag*/, present_graph_data const &data, Child &&child, Env const &env)
   {
-    auto normalized = normalize_vkexec_expression(std::move(expr.child_), env);
+    auto normalized = normalize_vkexec_expression(std::forward<Child>(child), env);
     auto graph = materialize_pass_chain(collect_pass_chain(std::move(normalized), env));
-    attach_presentation(graph, expr.data_);
-    return graph;
+    attach_presentation(graph, data);
+    return presented_sequence_sender<decltype(graph)>{ std::move(graph) };
   }
 
 }// namespace detail
@@ -78,6 +91,7 @@ namespace detail {
  * semaphore is signaled for presentation. Recording must leave the swapchain image in
  * VK_IMAGE_LAYOUT_PRESENT_SRC_KHR using a render pass or an explicit image barrier.
  * The presenter must outlive the operation. Completion follows GPU retirement.
+ * A following `record` starts a new submission after this sequence completes.
  */
 [[nodiscard]] inline auto present(owned::presenter &win, acquired_frame frame, present_options options = {})
   -> detail::expr_closure<detail::present_graph_t, detail::present_graph_data>

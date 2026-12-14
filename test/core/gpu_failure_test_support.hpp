@@ -143,6 +143,9 @@ struct recording_receiver
     counts_->error_code_.store(err.code_.value(), std::memory_order_relaxed);
     counts_->signal(counts_->errors_);
   }
+#if VKEXEC_HAS_EXCEPTIONS
+  auto set_error(std::exception_ptr /*exception*/) && noexcept -> void { counts_->signal(counts_->errors_); }
+#endif
   auto set_stopped() && noexcept -> void { counts_->signal(counts_->stopped_); }
 
   [[nodiscard]] auto get_env() const noexcept -> decltype(stdexec::prop{ stdexec::get_stop_token, token_ })

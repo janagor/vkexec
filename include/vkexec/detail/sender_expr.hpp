@@ -23,10 +23,17 @@ template<class Tag, class Data, class Child> struct sender_expr
   VKEXEC_NO_UNIQUE_ADDRESS Data data_;
   VKEXEC_NO_UNIQUE_ADDRESS Child child_;
 
-  // Semantic expressions are transparent to scheduler and domain queries
-  // until vkexec::domain lowers them into an execution sender.
-  [[nodiscard]] auto get_env() const noexcept(noexcept(stdexec::get_env(child_))) -> decltype(stdexec::get_env(child_))
-  { return stdexec::get_env(child_); }
+  // Forward the child's environment unless this operation changes its scheduler.
+  [[nodiscard]] auto get_env() const noexcept -> decltype(auto)
+  {
+    if constexpr (requires {
+                    { tag_.get_env(data_, child_) } noexcept;
+                  }) {
+      return tag_.get_env(data_, child_);
+    } else {
+      return stdexec::get_env(child_);
+    }
+  }
 };
 
 template<class Tag, class Data, class Child>

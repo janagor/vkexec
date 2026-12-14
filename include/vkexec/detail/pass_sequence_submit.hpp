@@ -3,6 +3,8 @@
 
 #include <vkexec/detail/pass_execution.hpp>
 
+#include <exception>
+
 namespace vkexec {
 
 using pass_completion_signatures =
@@ -10,30 +12,53 @@ using pass_completion_signatures =
 
 namespace detail {
 
+#if VKEXEC_HAS_EXCEPTIONS
+  template<class... Steps>
+  using pass_sequence_completion_signatures = std::conditional_t<(is_native_record_step<Steps> || ...),
+    stdexec::completion_signatures<stdexec::set_value_t(),
+      stdexec::set_error_t(error),
+      stdexec::set_error_t(std::exception_ptr),
+      stdexec::set_stopped_t()>,
+    pass_completion_signatures>;
+#else
+  template<class... Steps> using pass_sequence_completion_signatures = pass_completion_signatures;
+#endif
+
   template<class StepStorage, class Receiver> struct pass_sequence_after_gpu_receiver
   {
     using receiver_concept = stdexec::receiver_t;
     Receiver *rcvr_{ nullptr };
     StepStorage *steps_{ nullptr };
+    context_handle const *state_{ nullptr };
 
     auto set_value() && noexcept -> void
     {
+      detail::dispatch_host(
+        *state_, *rcvr_, [receiver = rcvr_, steps = steps_]() noexcept -> void { complete(*receiver, *steps); });
+    }
+
+    static auto complete(Receiver &receiver, StepStorage &steps) noexcept -> void
+    {
+      if (detail::receiver_stop_requested(receiver)) {
+        stdexec::set_stopped(std::move(receiver));
+        return;
+      }
 #if VKEXEC_HAS_EXCEPTIONS
       try {
 #endif
-        auto completed = detail::run_after_gpu(*steps_);
+        auto completed = detail::run_after_gpu(steps);
         if (!completed) {
-          stdexec::set_error(std::move(*rcvr_), std::move(completed.error()));
+          stdexec::set_error(std::move(receiver), std::move(completed.error()));
           return;
         }
-        detail::commit_after_gpu(*steps_);
+        detail::commit_after_gpu(steps);
 #if VKEXEC_HAS_EXCEPTIONS
       } catch (...) {
-        stdexec::set_error(std::move(*rcvr_), unexpected_exception_error());
+        stdexec::set_error(std::move(receiver), unexpected_exception_error());
         return;
       }
 #endif
-      stdexec::set_value(std::move(*rcvr_));
+      stdexec::set_value(std::move(receiver));
     }
 
     auto set_error(error err) && noexcept -> void { stdexec::set_error(std::move(*rcvr_), std::move(err)); }
@@ -208,52 +233,32 @@ namespace detail {
     }
   };
 
-  template<class StepStorage, class Receiver> struct pass_sequence_op_state
+  template<class StepStorage, class Receiver> struct pass_sequence_op_state;
+
+  template<class... Steps, class Receiver> struct pass_sequence_op_state<std::tuple<Steps...>, Receiver>
   {
+    using step_storage_t = std::tuple<Steps...>;
     context_handle state_;
-    StepStorage steps_;
+    step_storage_t steps_;
     queue_affinity queue_;
     std::optional<sequence_presentation> presentation_;
     Receiver receiver_;
-    using child_receiver_t = pass_sequence_after_gpu_receiver<StepStorage, Receiver>;
-    using fence_sender_t = detail::sequence_submit_sender;
-    using completion_sender_t =
-      decltype(stdexec::continues_on(std::declval<fence_sender_t>(), std::declval<scheduler>()));
-    using submit_op_t =
-      decltype(stdexec::connect(std::declval<completion_sender_t>(), std::declval<child_receiver_t>()));
+    using child_receiver_t = pass_sequence_after_gpu_receiver<step_storage_t, Receiver>;
+    using submit_op_t = detail::sequence_submit_sender::op_state<child_receiver_t>;
 
-    // stdexec's operation state can contain implementation types with internal linkage.
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wsubobject-linkage"
-#endif
-    struct submit_op_holder
-    {
-      submit_op_t op_;
-      submit_op_holder(detail::sequence_submit_sender sender, scheduler sched, child_receiver_t child)
-        : op_(stdexec::connect(stdexec::continues_on(std::move(sender), std::move(sched)), std::move(child)))
-      {}
-      ~submit_op_holder() = default;
-      submit_op_holder(submit_op_holder const &) = delete;
-      auto operator=(submit_op_holder const &) -> submit_op_holder & = delete;
-      submit_op_holder(submit_op_holder &&) = delete;
-      auto operator=(submit_op_holder &&) -> submit_op_holder & = delete;
-    };
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
+    std::optional<submit_op_t> submit_op_;
 
-    std::optional<submit_op_holder> submit_op_;
-
-    auto fail_before_submit(error failure) noexcept -> void
+    template<class Error> auto fail_before_submit(Error failure) noexcept -> void
     {
       if (presentation_) {
-        if (auto abandoned = presentation_->abort_(presentation_abort_state::acquired_only); !abandoned) {
-          failure = std::move(abandoned.error());
-        }
+        auto abandoned = presentation_->abort_(presentation_abort_state::acquired_only);
         if (presentation_->sync_.release_fence_generation_) {
           presentation_->sync_.release_fence_generation_();
           presentation_->sync_.release_fence_generation_ = {};
+        }
+        if (!abandoned) {
+          stdexec::set_error(std::move(receiver_), std::move(abandoned.error()));
+          return;
         }
       }
       stdexec::set_error(std::move(receiver_), std::move(failure));
@@ -277,6 +282,28 @@ namespace detail {
     }
 
     auto start() noexcept -> void
+    {
+      if constexpr ((is_native_record_step<Steps> || ...)) {
+        if (!presentation_ && detail::receiver_stop_requested(receiver_)) {
+          stdexec::set_stopped(std::move(receiver_));
+          return;
+        }
+#if VKEXEC_HAS_EXCEPTIONS
+        try {
+#endif
+          auto queued = detail::post_host(state_, [this]() noexcept -> void { record_and_submit(); });
+          if (!queued) { fail_before_submit(std::move(queued.error())); }
+#if VKEXEC_HAS_EXCEPTIONS
+        } catch (...) {
+          fail_before_submit(std::current_exception());
+        }
+#endif
+      } else {
+        record_and_submit();
+      }
+    }
+
+    auto record_and_submit() noexcept -> void
     {
       if (detail::receiver_stop_requested(receiver_)) {
         if (presentation_) {
@@ -313,14 +340,17 @@ namespace detail {
           return;
         }
         auto &child = submit_op_.emplace(
-          detail::sequence_submit_sender{ .scope_ = std::move(scope), .presentation_ = presentation_ },
-          scheduler_access::make(state_),
-          child_receiver_t{ .rcvr_ = &receiver_, .steps_ = &steps_ });
+          stdexec::connect(detail::sequence_submit_sender{ .scope_ = std::move(scope), .presentation_ = presentation_ },
+            child_receiver_t{ .rcvr_ = &receiver_, .steps_ = &steps_, .state_ = &state_ }));
         presentation_.reset();
-        stdexec::start(child.op_);
+        stdexec::start(child);
 #if VKEXEC_HAS_EXCEPTIONS
       } catch (...) {
-        fail_before_submit(unexpected_exception_error());
+        if constexpr ((is_native_record_step<Steps> || ...)) {
+          fail_before_submit(std::current_exception());
+        } else {
+          fail_before_submit(unexpected_exception_error());
+        }
       }
 #endif
     }

@@ -11,9 +11,19 @@ struct no_push_constants
 
 struct on_queue_t
 {
+  template<vkexec_predecessor Child>
+  [[nodiscard]] static auto get_env(queue_ref queue, Child const &child) noexcept -> scheduler_env
+  {
+    auto const sched = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(child));
+    return { .state_ = scheduler_access::state(sched), .queue_ = queue };
+  }
 };
 
 struct custom_pass_t
+{
+};
+
+struct native_record_t
 {
 };
 
@@ -28,7 +38,7 @@ template<class Record> struct custom_pass_step
 
   auto record(context & /*ctx*/, VkCommandBuffer cmd, pass_cleanup & /*cleanup*/) -> status
   {
-    if constexpr (std::same_as<std::invoke_result_t<Record &, VkCommandBuffer>, status>) {
+    if constexpr (std::same_as<decltype(std::invoke(record_fn_, cmd)), status>) {
       return std::invoke(record_fn_, cmd);
     } else {
       std::invoke(record_fn_, cmd);
@@ -36,6 +46,13 @@ template<class Record> struct custom_pass_step
     }
   }
 };
+
+template<class Record> struct native_record_step : custom_pass_step<Record>
+{
+};
+
+template<class Step> inline constexpr bool is_native_record_step = false;
+template<class Record> inline constexpr bool is_native_record_step<native_record_step<Record>> = true;
 
 template<class T> struct is_byte_span : std::false_type
 {

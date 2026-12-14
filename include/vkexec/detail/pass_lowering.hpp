@@ -4,11 +4,14 @@
 // Implementation tail included by pass.hpp after the pass sender and step types
 // are complete. This header is intentionally not a standalone public include.
 
+#include <exec/env.hpp>
+
 #include <cassert>
 #include <iterator>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 
 namespace vkexec::detail {
 
@@ -23,7 +26,11 @@ template<class Pred, class Env>
 [[nodiscard]] auto collect_pass_chain(Pred &&pred, Env const & /*env*/) -> pass_chain<std::decay_t<Pred>>
 {
   queue_affinity const queue = [&]() -> queue_affinity {
-    if constexpr (is_pass_sequence_sender_v<Pred>) { return pred.queue_; }
+    if constexpr (is_pass_sequence_sender_v<Pred> || std::same_as<std::remove_cvref_t<Pred>, schedule_sender>) {
+      return pred.queue_;
+    } else if constexpr (vkexec_predecessor<Pred>) {
+      return scheduler_access::queue(stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(pred)));
+    }
     return {};
   }();
   return { .pred_ = std::forward<Pred>(pred), .steps_ = {}, .queue_ = queue };
@@ -107,6 +114,12 @@ template<class Tag, class Data, class Child, class Env>
     chain.queue_ = expr.data_;
     return chain;
   } else {
+    if constexpr (std::same_as<Tag, native_record_t>) {
+      using pred_t = decltype(chain.pred_);
+      using values_t = stdexec::value_types_of_t<pred_t, Env, std::tuple, std::variant>;
+      static_assert(std::same_as<values_t, std::variant<std::tuple<>>>,
+        "vkexec::record requires a Vulkan predecessor completing with set_value(). Use let_value for upstream values.");
+    }
     auto step = lower_vkexec_pass_step(std::move(expr.tag_), std::move(expr.data_), env);
     return append_lowered_step(std::move(chain), std::move(step));
   }
@@ -128,14 +141,17 @@ template<static_pass_step... Steps> struct materialize_pass_sequence_fn
 
 template<vkexec_predecessor Pred, static_pass_step... Steps>
 // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
-[[nodiscard]] auto materialize_pass_chain(pass_chain<Pred, Steps...> &&chain)
-  -> decltype(stdexec::let_value(std::declval<Pred>(), std::declval<materialize_pass_sequence_fn<Steps...>>()))
+[[nodiscard]] auto materialize_pass_chain(pass_chain<Pred, Steps...> &&chain) -> decltype(exec::write_attrs(
+  stdexec::let_value(std::declval<Pred>(), std::declval<materialize_pass_sequence_fn<Steps...>>()),
+  scheduler_env{}))
 {
   scheduler const sched = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(chain.pred_));
-  auto state = scheduler_access::state(sched);
-  return stdexec::let_value(std::move(chain.pred_),
+  auto attrs = scheduler_env{ .state_ = scheduler_access::state(sched), .queue_ = chain.queue_ };
+  auto work = stdexec::let_value(std::move(chain.pred_),
     materialize_pass_sequence_fn<Steps...>{
-      .state_ = std::move(state), .steps_ = std::move(chain.steps_), .queue_ = chain.queue_ });
+      .state_ = attrs.state_, .steps_ = std::move(chain.steps_), .queue_ = attrs.queue_ });
+  // The final batch may select a different queue than the predecessor.
+  return exec::write_attrs(std::move(work), std::move(attrs));
 }
 
 template<static_pass_step... Steps>
@@ -170,6 +186,11 @@ template<class Record, class Env>
 [[nodiscard]] auto lower_vkexec_pass_step(custom_pass_t /*tag*/, custom_pass_data<Record> data, Env const & /*env*/)
   -> custom_pass_step<Record>
 { return { .record_fn_ = std::move(data.record_fn_) }; }
+
+template<class Record, class Env>
+[[nodiscard]] auto lower_vkexec_pass_step(native_record_t /*tag*/, custom_pass_data<Record> data, Env const & /*env*/)
+  -> native_record_step<Record>
+{ return { { .record_fn_ = std::move(data.record_fn_) } }; }
 
 template<push_constant_type Push, dispatch_kind Dispatch, class Env>
 [[nodiscard]] auto lower_vkexec_pass_step(compute_pass_t /*tag*/,

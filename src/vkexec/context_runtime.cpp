@@ -198,7 +198,7 @@ auto context::prepare_borrowed_fence_wait(detail::stop_fn stop, detail::done_fn 
       impl_->device_.device, impl_->compute_queue_, impl_->queue_synchronization_.state(impl_->compute_queue_));
   }
   if (!impl_->completion_waiter_) { return fail(errc::invalid_argument, "completion waiter requires a VkDevice"); }
-  return impl_->completion_waiter_->prepare_borrowed(std::move(stop), std::move(done));
+  return impl_->completion_waiter_->prepare(std::move(stop), std::move(done), false);
 }
 
 auto context::do_enqueue_host(detail::host_task_fn task) -> status
@@ -207,11 +207,38 @@ auto context::do_enqueue_host(detail::host_task_fn task) -> status
   return impl_->host_agent_->enqueue(std::move(task));
 }
 
-auto detail::enqueue_host(context_handle const &state, host_task_fn task) -> status
+// The task can complete and release its runtime owners before post() returns.
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
+auto detail::post_host(context_handle state, host_task_fn task) -> status
 {
-  if (!state) { return fail(errc::invalid_argument, "scheduler has no context"); }
+  if (!state || !state->host_agent_) { return fail(errc::invalid_argument, "scheduler has no context host agent"); }
+  return state->host_agent_->post(std::move(task));
+}
+
+auto detail::submit_queue_marker(context_handle const &state, queue_ref queue, stop_fn stop, done_fn done) -> status
+{
   auto facade = context_access::facade(state);
-  return ::vkexec::detail::context_access::enqueue_host(facade, std::move(task));
+  if (!state->completion_waiter_ || queue.queue_ == VK_NULL_HANDLE) {
+    return fail(errc::invalid_argument, "schedule requires a device and queue");
+  }
+  // Reserve completion storage and acquire the shared queue lock before creating the fence.
+  auto prepared = state->completion_waiter_->prepare(std::move(stop), std::move(done), true);
+  if (!prepared) { return fail(prepared); }
+  VkFence fence{ VK_NULL_HANDLE };
+  {
+    auto const guard = facade.lock_queue(queue.queue_);
+    VkFenceCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    if (auto created = vkCreateFence(facade.device(), &info, nullptr, &fence); created != VK_SUCCESS) {
+      return fail(created, "vkCreateFence failed for schedule");
+    }
+    if (auto submitted = dispatch_queue_submit(queue.queue_, 0, nullptr, fence); submitted != VK_SUCCESS) {
+      vkDestroyFence(facade.device(), fence, nullptr);
+      return fail(submitted, "vkQueueSubmit failed for schedule");
+    }
+  }
+  (*prepared)->arm(fence);
+  return {};
 }
 
 auto detail::retirement_future(context_handle const &state) -> std::shared_future<void>

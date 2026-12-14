@@ -359,15 +359,20 @@ TEST_CASE("presentation graph submits and presents an acquired frame", "[vkexec]
   REQUIRE(sync.has_value());
   VkFence fence = sync->fence_;
 
+  bool retired_before_followup{};
   auto graph = stdexec::schedule(fixture.win_.ctx().get_scheduler())
                | vkexec::on_queue(fixture.win_.ctx().graphics_queue_ref())
-               | vkexec::custom_pass([&](VkCommandBuffer cmd) -> void {
+               | vkexec::record([&](VkCommandBuffer cmd) -> void {
                    fixture.pipeline_.record_pass(
                      cmd, fixture.win_.render_pass(), frame.framebuffer_, frame.extent_, triangle_vertices);
                  })
-               | vkexec::present(fixture.win_, frame);
+               | vkexec::present(fixture.win_, frame) | vkexec::record([&](VkCommandBuffer /*cmd*/) -> void {
+                   retired_before_followup = !fixture.win_.submission_sync(frame)
+                                             && vkGetFenceStatus(fixture.win_.ctx().device(), fence) == VK_SUCCESS;
+                 });
   auto const outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(outcome));
+  CHECK(retired_before_followup);
   REQUIRE(vkGetFenceStatus(fixture.win_.ctx().device(), fence) == VK_SUCCESS);
 
   auto retry = fixture.win_.acquire_frame();
@@ -571,11 +576,14 @@ TEST_CASE("draw slot reuse preserves fences while completion is delayed", "[vkex
   }
   // D starts on the worker from A's completion, while B's registration is still
   // pending. Reuse must not wait for the same worker to deliver B's completion.
-  auto d = stdexec::connect(fixture.draw_sender(), draw_slot_receiver{ outcomes[3] });
-  auto a =
-    stdexec::connect(fixture.draw_sender(), draw_slot_receiver{ outcomes[0], [&]() noexcept { stdexec::start(d); } });
-  auto b = stdexec::connect(fixture.draw_sender(), draw_slot_receiver{ outcomes[1] });
-  auto c = stdexec::connect(fixture.draw_sender(), draw_slot_receiver{ outcomes[2] });
+  vkexec::draw_sender const direct_draw{ .state_ = vkexec::detail::context_access::state(fixture.win_.ctx()),
+    .win_ = &fixture.win_,
+    .pipeline_ = &fixture.pipeline_,
+    .vertex_count_ = triangle_vertices };
+  auto d = stdexec::connect(direct_draw, draw_slot_receiver{ outcomes[3] });
+  auto a = stdexec::connect(direct_draw, draw_slot_receiver{ outcomes[0], [&]() noexcept { stdexec::start(d); } });
+  auto b = stdexec::connect(direct_draw, draw_slot_receiver{ outcomes[1] });
+  auto c = stdexec::connect(direct_draw, draw_slot_receiver{ outcomes[2] });
   draw_completion_guard guard_a{ completed[0] };
   draw_completion_guard guard_b{ completed[1] };
   draw_completion_guard guard_c{ completed[2] };

@@ -1,20 +1,27 @@
 #include "gpu_failure_test_support.hpp"
 
-#include <vkexec/barrier.hpp>
-
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <semaphore>
+#include <stdexcept>
+#include <thread>
 #include <vector>
 #include <vulkan/vulkan_core.h>
 
 namespace {
-std::vector<int> *record_order{};
 VkQueue observed_queue{};
 std::uint32_t observed_commands{};
 std::atomic<int> sequence_submits{};
-std::atomic<int> explicit_barriers{};
+std::atomic<int> command_allocations{};
 std::binary_semaphore *submission_accepted{};
+
+auto VKAPI_CALL observe_allocation(VkDevice device, VkCommandBufferAllocateInfo const *info, VkCommandBuffer *commands)
+  -> VkResult
+{
+  command_allocations.fetch_add(1, std::memory_order_relaxed);
+  return vkAllocateCommandBuffers(device, info, commands);
+}
 
 auto count_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo const *submits, VkFence fence) -> VkResult
 {
@@ -29,44 +36,40 @@ auto observe_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo const *subm
   observed_commands = count == 1 ? submits->commandBufferCount : 0;
   return count_submit(queue, count, submits, fence);
 }
-auto observe_barrier(VkCommandBuffer cmd,
-  VkPipelineStageFlags src,
-  VkPipelineStageFlags dst,
-  VkDependencyFlags flags,
-  std::uint32_t mc,
-  VkMemoryBarrier const *m,
-  std::uint32_t bc,
-  VkBufferMemoryBarrier const *b,
-  std::uint32_t ic,
-  VkImageMemoryBarrier const *i) -> void
+auto wait_for_host_event(VkCommandBuffer cmd, VkEvent gate) -> void
 {
-  explicit_barriers.fetch_add(1, std::memory_order_relaxed);
-  record_order->push_back(9);
-  vkCmdPipelineBarrier(cmd, src, dst, flags, mc, m, bc, b, ic, i);
+  vkCmdWaitEvents(
+    cmd, 1, &gate, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, nullptr, 0, nullptr, 0, nullptr);
 }
 }// namespace
 
-TEST_CASE("ordered sequence records three passes and exactly one requested barrier in one submission",
-  "[vkexec][gpu][sequence]")
+TEST_CASE("native recording connects lazily and fuses three callbacks in order", "[vkexec][gpu][sequence]")
 {
   auto ctx = vkexec::test::require_context();
   std::vector<int> order;
-  record_order = &order;
   sequence_submits.store(0, std::memory_order_relaxed);
-  explicit_barriers.store(0, std::memory_order_relaxed);
+  command_allocations.store(0, std::memory_order_relaxed);
   submission_accepted = nullptr;
   vkexec::detail::test_vulkan_dispatch dispatch;
+  dispatch.allocate_command_buffers_ = observe_allocation;
   dispatch.queue_submit_ = observe_submit;
-  dispatch.cmd_pipeline_barrier_ = observe_barrier;
   dispatch_reset const installed{ dispatch, *ctx };
-  auto step = [&](int value) { return vkexec::custom_pass([&, value](VkCommandBuffer) { order.push_back(value); }); };
-  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::on_queue(ctx->compute_queue_ref()) | step(1)
-              | vkexec::barrier::compute_to_compute() | step(2) | step(3);
+  auto step = [&](int value) -> auto {
+    return vkexec::record([&, value](VkCommandBuffer /*cmd*/) -> void { order.push_back(value); });
+  };
+  auto work = stdexec::schedule(ctx->get_scheduler()) | step(1) | step(2) | step(3);
+  terminal_counts counts;
+  stdexec::inplace_stop_source source;
+  auto operation = stdexec::connect(work, recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
   CHECK(order.empty());
-  auto result = vkexec::test::sync_wait_sender(std::move(work));
-  REQUIRE(vkexec::test::sync_wait_completed(result));
-  CHECK(order == std::vector<int>{ 1, 9, 2, 3 });
-  CHECK(explicit_barriers.load(std::memory_order_relaxed) == 1);
+  CHECK(command_allocations.load(std::memory_order_relaxed) == 0);
+  CHECK(sequence_submits.load(std::memory_order_relaxed) == 0);
+  stdexec::start(operation);
+  REQUIRE(counts.wait());
+  CHECK(counts.values_.load() == one_completion);
+  CHECK(counts.exactly_one());
+  CHECK(order == std::vector<int>{ 1, 2, 3 });
+  CHECK(command_allocations.load(std::memory_order_relaxed) == 1);
   CHECK(sequence_submits.load(std::memory_order_relaxed) == 1);
   CHECK(observed_commands == 1);
   CHECK(observed_queue == ctx->compute_queue());
@@ -81,8 +84,8 @@ TEST_CASE("when_all submits independent sequences separately", "[vkexec][gpu][se
   dispatch.queue_submit_ = count_submit;
   dispatch_reset const installed{ dispatch, *ctx };
   std::atomic<int> recorded{};
-  auto make = [&] {
-    return stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([&](VkCommandBuffer) {
+  auto make = [&]() -> auto {
+    return stdexec::schedule(ctx->get_scheduler()) | vkexec::record([&](VkCommandBuffer /*cmd*/) -> void {
       for (int index = 0; index < 7; ++index) { recorded.fetch_add(1, std::memory_order_relaxed); }
     });
   };
@@ -94,7 +97,7 @@ TEST_CASE("when_all submits independent sequences separately", "[vkexec][gpu][se
   CHECK(sequence_submits.load(std::memory_order_relaxed) == 2);
 }
 
-TEST_CASE("sequence cancellation waits for event-blocked GPU retirement", "[vkexec][gpu][sequence][failure]")
+TEST_CASE("native recording waits for event-blocked GPU retirement", "[vkexec][gpu][sequence][failure]")
 {
   auto ctx = vkexec::test::require_context();
 
@@ -112,37 +115,137 @@ TEST_CASE("sequence cancellation waits for event-blocked GPU retirement", "[vkex
 
   stdexec::inplace_stop_source source;
   terminal_counts counts;
+  bool cancel{};
+  SECTION("value") {}
+  SECTION("cancel after submission") { cancel = true; }
+  std::thread::id recorded_on{};
   auto operation =
-    stdexec::connect((stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([&](VkCommandBuffer cmd) {
-      vkCmdWaitEvents(cmd,
-        1,
-        &gate,
-        VK_PIPELINE_STAGE_HOST_BIT,
-        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-        0,
-        nullptr,
-        0,
-        nullptr,
-        0,
-        nullptr);
+    stdexec::connect((stdexec::schedule(ctx->get_scheduler()) | vkexec::record([&](VkCommandBuffer cmd) -> void {
+      recorded_on = std::this_thread::get_id();
+      wait_for_host_event(cmd, gate);
     })),
       recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
   stdexec::start(operation);
-  REQUIRE(accepted.try_acquire_for(std::chrono::seconds(5)));
-  source.request_stop();
-  bool const completed_while_blocked = counts.completions_.load(std::memory_order_acquire) != 0;
+  bool const was_submitted = accepted.try_acquire_for(completion_timeout);
+  if (cancel) { source.request_stop(); }
+  bool const early = counts.done_.try_acquire_for(std::chrono::milliseconds(20));
 
   VkResult const signaled = vkSetEvent(ctx->device(), gate);
-  bool const completed = counts.wait();
+  bool const completed = early || counts.wait();
+  auto const idle = vkDeviceWaitIdle(ctx->device());
   submission_accepted = nullptr;
   vkDestroyEvent(ctx->device(), gate, nullptr);
 
   REQUIRE(signaled == VK_SUCCESS);
-  REQUIRE_FALSE(completed_while_blocked);
+  REQUIRE(idle == VK_SUCCESS);
+  REQUIRE(was_submitted);
+  REQUIRE_FALSE(early);
   REQUIRE(completed);
-  REQUIRE(counts.stopped_.load() == one_completion);
+  CHECK(recorded_on == ctx->host_agent_thread_id());
+  CHECK(sequence_submits.load(std::memory_order_relaxed) == 1);
+  CHECK(counts.stopped_.load() == static_cast<int>(cancel));
+  CHECK(counts.values_.load() == static_cast<int>(!cancel));
   REQUIRE(counts.exactly_one());
 }
+
+TEST_CASE("standalone schedule submits a marker and waits behind outstanding queue work", "[vkexec][gpu][sequence]")
+{
+  auto ctx = vkexec::test::require_context();
+  VkEventCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO;
+  VkEvent gate{ VK_NULL_HANDLE };
+  REQUIRE(vkCreateEvent(ctx->device(), &info, nullptr, &gate) == VK_SUCCESS);
+  auto scope = event_blocked_scope(*ctx, gate);
+  std::array<VkCommandBuffer, 1> const commands{ scope.cmd_ };
+  REQUIRE(ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands }));
+
+  std::binary_semaphore accepted{ 0 };
+  submission_accepted = &accepted;
+  sequence_submits.store(0, std::memory_order_relaxed);
+  vkexec::detail::test_vulkan_dispatch dispatch;
+  dispatch.queue_submit_ = observe_submit;
+  dispatch_reset const installed{ dispatch, *ctx };
+  terminal_counts counts;
+  stdexec::inplace_stop_source source;
+  auto operation = stdexec::connect(
+    stdexec::schedule(ctx->get_scheduler()), recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
+  CHECK(sequence_submits.load(std::memory_order_relaxed) == 0);
+  stdexec::start(operation);
+  bool const was_submitted = accepted.try_acquire_for(completion_timeout);
+  bool const early = counts.done_.try_acquire_for(std::chrono::milliseconds(20));
+  VkResult const signaled = vkSetEvent(ctx->device(), gate);
+  bool const completed = early || counts.wait();
+  auto const idle = vkDeviceWaitIdle(ctx->device());
+  submission_accepted = nullptr;
+  vkDestroyEvent(ctx->device(), gate, nullptr);
+
+  REQUIRE(signaled == VK_SUCCESS);
+  REQUIRE(idle == VK_SUCCESS);
+  REQUIRE(was_submitted);
+  REQUIRE_FALSE(early);
+  REQUIRE(completed);
+  CHECK(counts.values_.load() == one_completion);
+  CHECK(counts.exactly_one());
+  CHECK(sequence_submits.load(std::memory_order_relaxed) == 1);
+  CHECK(observed_commands == 0);
+  CHECK(observed_queue == ctx->compute_queue());
+}
+
+TEST_CASE("then runs after the first native submission and before the next record", "[vkexec][gpu][sequence]")
+{
+  auto ctx = vkexec::test::require_context();
+  VkEventCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO;
+  VkEvent gpu_progress{ VK_NULL_HANDLE };
+  REQUIRE(vkCreateEvent(ctx->device(), &info, nullptr, &gpu_progress) == VK_SUCCESS);
+  sequence_submits.store(0, std::memory_order_relaxed);
+  submission_accepted = nullptr;
+  vkexec::detail::test_vulkan_dispatch dispatch;
+  dispatch.queue_submit_ = count_submit;
+  dispatch_reset const installed{ dispatch, *ctx };
+  bool observed_gpu_progress{};
+  bool second_record_after_host{};
+  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::record([gpu_progress](VkCommandBuffer cmd) -> void {
+    vkCmdSetEvent(cmd, gpu_progress, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+  }) | stdexec::then([&]() noexcept -> void {
+    observed_gpu_progress = vkGetEventStatus(ctx->device(), gpu_progress) == VK_EVENT_SET
+                            && sequence_submits.load(std::memory_order_relaxed) == 1;
+  }) | vkexec::record([&](VkCommandBuffer /*cmd*/) -> void { second_record_after_host = observed_gpu_progress; });
+  auto const completed = stdexec::sync_wait(std::move(work));
+  vkDestroyEvent(ctx->device(), gpu_progress, nullptr);
+  REQUIRE(completed.has_value());
+  CHECK(second_record_after_host);
+  CHECK(sequence_submits.load(std::memory_order_relaxed) == 2);
+}
+
+#if VKEXEC_HAS_EXCEPTIONS
+TEST_CASE("throwing native recording reports the original exception without submitting", "[vkexec][gpu][sequence]")
+{
+  auto ctx = vkexec::test::require_context();
+  sequence_submits.store(0, std::memory_order_relaxed);
+  submission_accepted = nullptr;
+  vkexec::detail::test_vulkan_dispatch dispatch;
+  dispatch.queue_submit_ = count_submit;
+  dispatch_reset const installed{ dispatch, *ctx };
+  bool later_record{};
+  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::record([](VkCommandBuffer cmd) -> void {
+    vkCmdPipelineBarrier(cmd,
+      VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+      VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+      0,
+      0,
+      nullptr,
+      0,
+      nullptr,
+      0,
+      nullptr);
+  }) | vkexec::record([](VkCommandBuffer /*cmd*/) -> void { throw std::runtime_error("record threw"); })
+              | vkexec::record([&](VkCommandBuffer /*cmd*/) -> void { later_record = true; });
+  CHECK_THROWS_AS(stdexec::sync_wait(std::move(work)), std::runtime_error);
+  CHECK_FALSE(later_record);
+  CHECK(sequence_submits.load(std::memory_order_relaxed) == 0);
+}
+#endif
 
 TEST_CASE("sequence reports submission and fence errors once", "[vkexec][gpu][failure][sequence]")
 {
