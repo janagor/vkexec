@@ -114,7 +114,9 @@ function(vkexec_setup_dependencies)
       "STDEXEC_ENABLE_IO_URING OFF")
   endif()
 
-  if(vkexec_BUILD_EXAMPLES AND NOT TARGET glfw)
+  if(vkexec_BUILD_EXAMPLES
+     AND vkexec_BUILD_VMA
+     AND NOT TARGET glfw)
     cpmaddpackage(
       NAME
       glfw
@@ -167,7 +169,9 @@ function(vkexec_setup_dependencies)
       "VMA_ENABLE_INSTALL ${_vkexec_install_dependencies}")
   endif()
 
-  if(vkexec_BUILD_EXAMPLES AND NOT TARGET tinygltf::tinygltf)
+  if(vkexec_BUILD_EXAMPLES
+     AND vkexec_BUILD_VMA
+     AND NOT TARGET tinygltf::tinygltf)
     cpmaddpackage(
       NAME
       tinygltf

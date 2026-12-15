@@ -208,26 +208,6 @@ if(vkexec_BUILD_PROFILING)
 endif()
 
 vkexec_add_test_executable(
-  vkexec_graphics_tests
-  graphics
-  LIBRARIES
-  vkexec::vkexec_graphics
-  SOURCES
-  graphics/graphics_tests.cpp
-  graphics/draw_completion_tests.cpp)
-
-vkexec_add_test_executable(
-  vkexec_descriptor_heap_tests
-  descriptor_heap
-  LIBRARIES
-  vkexec::ext_descriptor_heap
-  SOURCES
-  extensions/descriptor_heap/push_data_tests.cpp
-  extensions/descriptor_heap/extension_tests.cpp
-  extensions/descriptor_heap/resource_allocator_tests.cpp
-  extensions/descriptor_heap/vulkan_requirements_tests.cpp)
-
-vkexec_add_test_executable(
   vkexec_concurrency_tests
   concurrency
   LIBRARIES
@@ -256,18 +236,11 @@ if(vkexec_BUILD_VMA)
     SOURCES
     vma/features/gpu_buffer_device_address_tests.cpp)
   vkexec_add_test_executable(
-    vkexec_descriptor_heap_vma_tests
-    descriptor_heap_vma
-    LIBRARIES
-    vkexec::ext_descriptor_heap
-    vkexec::vma
-    SOURCES
-    integration/descriptor_heap_tests.cpp)
-  vkexec_add_test_executable(
     vkexec_dynamic_rendering_vma_tests
     dynamic_rendering_vma
     LIBRARIES
-    vkexec::features
+    vkexec_private_headers
+    vk-bootstrap::vk-bootstrap
     vkexec::vma
     SOURCES
     integration/rendering_tests.cpp)
@@ -279,28 +252,9 @@ if(vkexec_BUILD_VMA)
     pipeline_vma
     LIBRARIES
     vkexec::vkexec
-    vkexec::vkexec_graphics
-    vkexec::ext_descriptor_heap
     vkexec::vma
     SOURCES
-    integration/descriptor_heap_pipeline_tests.cpp
     integration/gpu_tests.cpp)
-  # Presentation regression tests use a real window-system surface.
-  if(TARGET glfw)
-    vkexec_add_test_executable(
-      vkexec_pipeline_graphics_vma_tests
-      pipeline_graphics_vma
-      LIBRARIES
-      vkexec::vkexec_graphics
-      vkexec::vma
-      glfw
-      SOURCES
-      integration/draw_stop_tests.cpp)
-    if(vkexec_ENABLE_FAULT_TESTING)
-      target_compile_definitions(vkexec_pipeline_graphics_vma_tests PRIVATE VKEXEC_TEST_VULKAN_DISPATCH=1)
-      target_link_libraries(vkexec_pipeline_graphics_vma_tests PRIVATE vkexec_private_headers)
-    endif()
-  endif()
 endif()
 if(vkexec_BUILD_PROFILING)
   vkexec_add_test_executable(
@@ -351,12 +305,9 @@ endfunction()
 
 vkexec_add_header_checks(vkexec_core_header_checks vkexec::vkexec ${VKEXEC_CORE_HEADERS})
 vkexec_add_header_checks(vkexec_features_header_checks vkexec::features ${VKEXEC_FEATURE_HEADERS})
-vkexec_add_header_checks(vkexec_graphics_header_checks vkexec::vkexec_graphics ${VKEXEC_GRAPHICS_HEADERS})
 if(vkexec_BUILD_PROFILING)
   vkexec_add_header_checks(vkexec_profiling_header_checks vkexec::profiling ${VKEXEC_PROFILING_HEADERS})
 endif()
-vkexec_add_header_checks(vkexec_descriptor_heap_header_checks vkexec::ext_descriptor_heap
-                         ${VKEXEC_DESCRIPTOR_HEAP_HEADERS})
 if(vkexec_BUILD_VMA)
   vkexec_add_header_checks(vkexec_vma_header_checks vkexec::vma ${VKEXEC_VMA_HEADERS})
 endif()

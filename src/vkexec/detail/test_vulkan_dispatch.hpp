@@ -23,7 +23,6 @@ struct test_vulkan_dispatch
   PFN_vkWaitForFences wait_for_fences_{ vkWaitForFences };
   PFN_vkQueueWaitIdle queue_wait_idle_{ vkQueueWaitIdle };
   PFN_vkEndCommandBuffer end_command_buffer_{ vkEndCommandBuffer };
-  PFN_vkQueuePresentKHR queue_present_{ vkQueuePresentKHR };
 #if VKEXEC_HAS_EXCEPTIONS
   bool (*fail_enqueue_)() = nullptr;
   bool (*fail_completion_poll_)() = nullptr;
@@ -102,16 +101,6 @@ inline auto dispatch_pipeline_barrier(VkDevice device,
   (void)device;
 #endif
   return vkEndCommandBuffer(command_buffer);
-}
-
-[[nodiscard]] inline auto dispatch_queue_present(VkQueue queue, VkPresentInfoKHR const *info) -> VkResult
-{
-#ifdef VKEXEC_TEST_VULKAN_DISPATCH
-  if (auto dispatch = current_test_vulkan_dispatch(); dispatch && targets_queue(*dispatch, queue)) {
-    return dispatch->queue_present_(queue, info);
-  }
-#endif
-  return vkQueuePresentKHR(queue, info);
 }
 
 [[nodiscard]] inline auto dispatch_get_fence_status(VkDevice device, VkFence fence) -> VkResult

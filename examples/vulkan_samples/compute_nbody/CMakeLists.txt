@@ -4,10 +4,9 @@ target_link_libraries(
   PRIVATE vkexec::vkexec_options
           vkexec::vkexec_warnings
           vkexec::vkexec
-          vkexec::vkexec_graphics
           vkexec::features
           vkexec::vma
-          vkexec_examples_glfw
+          vkexec_example_window
           vkexec_exception_options)
 target_include_directories(vkexec_vs_compute_nbody PRIVATE "${PROJECT_SOURCE_DIR}/examples"
                                                            "${CMAKE_CURRENT_SOURCE_DIR}/..")

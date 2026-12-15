@@ -1,22 +1,8 @@
 # Presentation
 
-The graphics module offers presenter, swapchain, pipeline, and draw helpers. The application chooses the window system and supplies a surface factory. This keeps GLFW or another window library outside vkexec's public execution API.
+Applications own the window, surface, swapchain, image views, and presentation policy. The examples create these resources with GLFW and Vulkan 1.3 and borrow the finished device and queues through `factory::adopt_context`.
 
-## Supply a surface factory
-
-The compiled triangle example uses a GLFW adapter in `examples/glfw_presenter.hpp`. It gathers required instance extensions, creates a Vulkan surface from the GLFW window, and passes that callback to `factory::make_presenter`. The presenter configuration also accepts Vulkan requirements and a depth-attachment factory.
-
-```{literalinclude} ../../examples/glfw_presenter.hpp
-:language: cpp
-:start-at: created.presenter_ = std::make_unique<owned::presenter>
-:end-at: return created;
-```
-
-The window and surface must remain valid while the presenter uses them. Recreate swapchain-dependent resources when the window size or surface state changes; the presenter and adapter own the corresponding cleanup path.
-
-## Draw through the scheduler
-
-The [triangle program](https://github.com/janagor/vkexec/blob/main/examples/triangle.cpp) creates a graphics pipeline and composes a draw sender for each frame. It explicitly waits per frame in this example; the sender model also supports asynchronous composition when the application manages frame overlap and lifetimes.
+The triangle example waits for the image-acquisition fence, records on the graphics queue, and waits for GPU completion before calling `vkQueuePresentKHR`. It keeps each image in `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` when handing it to Vulkan for presentation. The example continues using a suboptimal swapchain. On resize or out-of-date status, it waits for rendering to retire before recreating the swapchain. It keeps older swapchains and their present semaphores alive until it reacquires the replacement’s first presented image and waits on the acquisition fence.
 
 ```{literalinclude} ../../examples/triangle.cpp
 :language: cpp
@@ -24,4 +10,10 @@ The [triangle program](https://github.com/janagor/vkexec/blob/main/examples/tria
 :end-at: win.wait_idle();
 ```
 
-See [Graphics API](../api/graphics.md) for the public presenter and pipeline types.
+The async compute example submits its split-queue work with explicit binary semaphore dependencies. Presentation waits on the semaphore assigned to that swapchain image. The example reuses the semaphore only after reacquiring the image and waiting for acquisition. A presentation call returning successfully does not establish that the presentation engine has finished using the image or its semaphore.
+
+At shutdown the example uses the legacy device-idle fallback for the remaining swapchains and present semaphores. Presentation can outlive device idle, so this fallback is best effort. Applications that need that guarantee at shutdown can use present fences from swapchain maintenance1. See [Swapchain Recreation](https://docs.vulkan.org/samples/latest/samples/api/swapchain_recreation/README.html#_swapchain_recreation).
+
+## Planned WSI senders
+
+PR 8 will add asynchronous image acquisition and presentation over caller-owned Vulkan handles. They will carry an image index on successful acquisition, propagate Vulkan status including suboptimal or out-of-date results, and allow explicit binary semaphore handoff. Applications will continue to select queues, create and recreate swapchains, and manage frame and resource lifetimes.

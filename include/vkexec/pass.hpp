@@ -39,7 +39,6 @@ template<detail::static_pass_step... Steps> struct pass_sequence_sender
 
   detail::context_handle state_;
   std::tuple<Steps...> steps_;
-  std::optional<sequence_presentation> presentation_;
   queue_affinity queue_;
 
   using step_storage_t = std::tuple<Steps...>;
@@ -51,15 +50,13 @@ template<detail::static_pass_step... Steps> struct pass_sequence_sender
   template<class Receiver>
     requires(std::copy_constructible<Steps> && ...)
   [[nodiscard]] auto connect(Receiver receiver) const & noexcept(
-    std::is_nothrow_copy_constructible_v<step_storage_t>
-    && std::is_nothrow_copy_constructible_v<decltype(presentation_)> && std::is_nothrow_move_constructible_v<Receiver>)
+    std::is_nothrow_copy_constructible_v<step_storage_t> && std::is_nothrow_move_constructible_v<Receiver>)
     -> op_state<Receiver>
   {
     return op_state<Receiver>{
       .state_ = state_,
       .steps_ = steps_,
       .queue_ = queue_,
-      .presentation_ = presentation_,
       .receiver_ = std::move(receiver),
       .submit_op_ = std::nullopt,
     };
@@ -74,7 +71,6 @@ template<detail::static_pass_step... Steps> struct pass_sequence_sender
       .state_ = std::move(state_),
       .steps_ = std::move(steps_),
       .queue_ = queue_,
-      .presentation_ = std::move(presentation_),
       .receiver_ = std::move(receiver),
       .submit_op_ = std::nullopt,
     };

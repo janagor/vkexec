@@ -1,3 +1,4 @@
+#include "graphics_pipeline.hpp"
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -5,13 +6,11 @@
 #include <stdexec/execution.hpp>
 #include <string>
 #include <vector>
-#include <vkexec_graphics/draw.hpp>
-#include <vkexec_graphics/graphics.hpp>
-#include <vkexec_graphics/graphics_pipeline_resources.hpp>
+#include <vkexec/pass.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>
 #include <vulkan/vulkan_core.h>
 
-#include "glfw_presenter.hpp"
+#include "glfw_window.hpp"
 #include "load_gltf_mesh.hpp"
 #include "sync_wait_helpers.hpp"
 #include "vkexec/context.hpp"
@@ -34,8 +33,11 @@ constexpr char const *gltf_path = VKEXEC_MESH_GLTF_PATH;
 // NOLINTNEXTLINE(bugprone-exception-escape)
 static auto run() -> int
 {
-  auto win = vkexec::examples::glfw_presenter::create(
-    { .width_ = window_width, .height_ = window_height, .title_ = "vkexec mesh", .validation_layers_ = true });
+  vkexec::examples::glfw_window win({ .width_ = window_width,
+    .height_ = window_height,
+    .title_ = "vkexec mesh",
+    .validation_layers_ = true,
+    .depth_ = true });
   auto mesh_data = vkexec::examples::sync_wait_value(vkexec::examples::load_gltf_mesh(gltf_path));
   auto allocator = vkexec::examples::make_vma_allocator(win.ctx());
   auto vertices = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
@@ -52,24 +54,38 @@ static auto run() -> int
     }));
   std::memcpy(vertices.mapped().data(), mesh_data.vertices_.data(), vertices.mapped().size());
   std::memcpy(indices.mapped().data(), mesh_data.indices_.data(), indices.mapped().size());
-  vkexec::mesh_draw const drawn{
-    .vertex_buffer_ = vertices.handle(),
-    .index_buffer_ = indices.handle(),
-    .index_count_ = static_cast<std::uint32_t>(mesh_data.indices_.size()),
-  };
+  if (auto flushed = vertices.flush(); !flushed) { vkexec::examples::abort_with_error(flushed.error()); }
+  if (auto flushed = indices.flush(); !flushed) { vkexec::examples::abort_with_error(flushed.error()); }
 
-  vkexec::graphics_pipeline_config const cfg{
-    .depth_test_ = true,
-    .use_mesh_vertices_ = true,
-  };
-  auto pipeline = vkexec::examples::sync_wait_value(
-    vkexec::factory::make_graphics_pipeline(win.ctx(), win.render_pass(), cfg, mesh_vert, mesh_frag));
+  auto &ctx = win.ctx();
+  vkexec::examples::graphics_pipeline const pipeline(
+    ctx.device(), win.render_pass(), { .depth_test_ = true, .mesh_vertices_ = true }, mesh_vert, mesh_frag);
 
   std::cout << "vkexec indexed mesh (gltf: " << gltf_path << ") - close the window to exit\n";
   while (!win.should_close()) {
     win.poll_events();
-    vkexec::examples::sync_wait_graph(
-      stdexec::schedule(win.ctx().get_scheduler()) | vkexec::draw(win.target(), pipeline, drawn));
+    auto const image = win.acquire();
+    if (!image) { continue; }
+    auto work =
+      stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+      | vkexec::record([image = *image,
+                         pass = win.render_pass(),
+                         handle = pipeline.handle(),
+                         vertex = vertices.handle(),
+                         index = indices.handle(),
+                         count = static_cast<std::uint32_t>(mesh_data.indices_.size())](VkCommandBuffer cmd) -> void {
+          VkClearColorValue const clear{ .float32 = { 0.08F, 0.09F, 0.12F, 1.0F } };
+          vkexec::examples::begin_color_pass(cmd, pass, image.framebuffer_, image.extent_, clear);
+          vkexec::examples::set_viewport(cmd, image.extent_);
+          vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, handle);
+          VkDeviceSize const offset = 0;
+          vkCmdBindVertexBuffers(cmd, 0, 1, &vertex, &offset);
+          vkCmdBindIndexBuffer(cmd, index, 0, VK_INDEX_TYPE_UINT32);
+          vkCmdDrawIndexed(cmd, count, 1, 0, 0, 0);
+          vkCmdEndRenderPass(cmd);
+        });
+    vkexec::examples::sync_wait_graph(std::move(work));
+    win.present(*image);
   }
   win.wait_idle();
   return 0;

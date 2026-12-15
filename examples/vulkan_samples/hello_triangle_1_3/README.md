@@ -10,8 +10,8 @@ is a workload adaptation rather than a visual reproduction of the upstream sampl
 ## Workload
 
 One graphics draw of three vertices into the swapchain, followed by presentation.
-The application schedules `vkexec::draw` and leaves command submission and
-presentation to vkexec.
+The example acquires a swapchain image with Vulkan, records the triangle through
+`vkexec::record`, and presents after waiting for GPU completion.
 
 ## Building and running
 
@@ -22,7 +22,7 @@ Vulkan-capable display. Resize the window or close it to exit.
 ## Differences from upstream
 
 The shaders use vkexec's existing triangle colors and positions. This sample
-uses the repository's GLFW presenter and render-pass path.
+uses example-local GLFW and swapchain setup and a Vulkan render pass.
 
 ## Licensing
 

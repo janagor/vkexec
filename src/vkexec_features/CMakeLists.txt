@@ -1,9 +1,4 @@
-add_library(
-  vkexec_features
-  query.cpp
-  buffer_device_address.cpp
-  dynamic_rendering.cpp
-  shader_demote_to_helper_invocation.cpp)
+add_library(vkexec_features query.cpp buffer_device_address.cpp shader_demote_to_helper_invocation.cpp)
 add_library(vkexec::features ALIAS vkexec_features)
 set_target_properties(vkexec_features PROPERTIES EXPORT_NAME features)
 

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.29)
 project(
   vkexec
   VERSION 0.2.0
-  DESCRIPTION "stdexec Vulkan compute backend with optional extensions and graphics helpers"
+  DESCRIPTION "stdexec Vulkan execution backend"
   HOMEPAGE_URL "https://github.com/janagor/vkexec"
   LANGUAGES CXX C)
 
@@ -62,26 +62,9 @@ file(
   "${PROJECT_SOURCE_DIR}/include/vkexec_features/*.hpp")
 file(
   GLOB_RECURSE
-  VKEXEC_GRAPHICS_HEADERS
-  CONFIGURE_DEPENDS
-  "${PROJECT_SOURCE_DIR}/include/vkexec_graphics/*.hpp")
-file(
-  GLOB_RECURSE
   VKEXEC_PROFILING_HEADERS
   CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/include/vkexec_profiling/*.hpp")
-file(
-  GLOB_RECURSE
-  VKEXEC_DESCRIPTOR_HEAP_HEADERS
-  CONFIGURE_DEPENDS
-  "${PROJECT_SOURCE_DIR}/include/vkexec_extensions/common/*.hpp"
-  "${PROJECT_SOURCE_DIR}/include/vkexec_extensions/descriptor_heap/*.hpp")
-list(
-  APPEND
-  VKEXEC_DESCRIPTOR_HEAP_HEADERS
-  "${PROJECT_SOURCE_DIR}/include/vkexec_extensions/descriptor_heap.hpp"
-  "${PROJECT_SOURCE_DIR}/include/vkexec_extensions/extension.hpp")
-
 target_sources(
   vkexec
   PUBLIC FILE_SET
@@ -114,16 +97,6 @@ target_sources(
          "${PROJECT_SOURCE_DIR}/include"
          FILES
          ${VKEXEC_FEATURE_HEADERS})
-target_sources(
-  vkexec_graphics
-  PUBLIC FILE_SET
-         public_headers
-         TYPE
-         HEADERS
-         BASE_DIRS
-         "${PROJECT_SOURCE_DIR}/include"
-         FILES
-         ${VKEXEC_GRAPHICS_HEADERS})
 if(vkexec_BUILD_PROFILING)
   target_sources(
     vkexec_profiling
@@ -136,17 +109,6 @@ if(vkexec_BUILD_PROFILING)
            FILES
            ${VKEXEC_PROFILING_HEADERS})
 endif()
-target_sources(
-  vkexec_ext_descriptor_heap
-  PUBLIC FILE_SET
-         public_headers
-         TYPE
-         HEADERS
-         BASE_DIRS
-         "${PROJECT_SOURCE_DIR}/include"
-         FILES
-         ${VKEXEC_DESCRIPTOR_HEAP_HEADERS})
-
 if(vkexec_BUILD_EXAMPLES AND vkexec_BUILD_VMA)
   add_subdirectory(examples)
 elseif(vkexec_BUILD_EXAMPLES)
@@ -210,11 +172,7 @@ if(PROJECT_IS_TOP_LEVEL)
   if(NOT CMAKE_SKIP_INSTALL_RULES)
     include(CMakePackageConfigHelpers)
 
-    set(VKEXEC_INSTALL_TARGETS
-        vkexec
-        vkexec_features
-        vkexec_ext_descriptor_heap
-        vkexec_graphics)
+    set(VKEXEC_INSTALL_TARGETS vkexec vkexec_features)
     if(vkexec_BUILD_PROFILING)
       list(APPEND VKEXEC_INSTALL_TARGETS vkexec_profiling)
     endif()

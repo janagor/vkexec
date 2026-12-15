@@ -1,6 +1,7 @@
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
 #include "test_helpers.hpp"
+#include "vkexec/detail/vk_bootstrap_feature.hpp"
 #include "vma_test_helpers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -11,8 +12,6 @@
 #include <vkexec/pass.hpp>
 #include <vkexec/resource_allocator.hpp>
 #include <vkexec/vulkan_requirements.hpp>
-#include <vkexec_features/dynamic_rendering.hpp>
-#include <vkexec_features/feature.hpp>
 #include <vkexec_vma/image.hpp>
 
 #include <stdexec/execution.hpp>
@@ -33,16 +32,23 @@ constexpr float clear_g = 0.2F;
 constexpr float clear_b = 0.3F;
 constexpr float clear_a = 1.0F;
 
-}// namespace
-
-TEST_CASE("dynamic rendering begins and ends on a color target", "[vkexec][rendering][gpu]")
+auto make_rendering_context() -> std::unique_ptr<vkexec::context>
 {
   vkexec::vulkan_requirements requirements{};
   requirements.api_version_major_ = 1;
   requirements.api_version_minor_ = 3;
-  vkexec::feat::configure<vkexec::feat::dynamic_rendering>(requirements);
+  VkPhysicalDeviceDynamicRenderingFeatures feature{};
+  feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES;
+  feature.dynamicRendering = VK_TRUE;
+  vkexec::detail::require_extension_feature(requirements, feature);
+  return vkexec::test::require_context({ .requirements_ = std::move(requirements) });
+}
 
-  auto ctx = vkexec::test::require_context({ .requirements_ = std::move(requirements) });
+}// namespace
+
+TEST_CASE("dynamic rendering begins and ends on a color target", "[vkexec][rendering][gpu]")
+{
+  auto ctx = make_rendering_context();
   // Core commands. Vulkan 1.2 + VK_KHR_dynamic_rendering uses the KHR entry points.
   REQUIRE(ctx->api_version() >= VK_API_VERSION_1_3);
   REQUIRE(ctx->graphics_queue() != VK_NULL_HANDLE);
@@ -105,8 +111,6 @@ TEST_CASE("dynamic rendering begins and ends on a color target", "[vkexec][rende
 
 TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[vkexec][rendering][gpu][ranges]")
 {
-  constexpr std::uint32_t api_major = 1;
-  constexpr std::uint32_t api_minor = 3;
   constexpr std::uint32_t base_extent = 4;
   constexpr std::uint32_t target_extent = 2;
   constexpr std::uint32_t target_mip = 1;
@@ -121,11 +125,7 @@ TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[v
   constexpr std::byte full_channel{ 255 };
   constexpr std::array<std::byte, channels> base_color{ std::byte{}, full_channel, std::byte{}, full_channel };
   constexpr std::array<std::byte, channels> target_color{ full_channel, std::byte{}, std::byte{}, full_channel };
-  vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major_ = api_major;
-  requirements.api_version_minor_ = api_minor;
-  vkexec::feat::configure<vkexec::feat::dynamic_rendering>(requirements);
-  auto ctx = vkexec::test::require_context({ .requirements_ = std::move(requirements) });
+  auto ctx = make_rendering_context();
   REQUIRE(ctx->api_version() >= VK_API_VERSION_1_3);
   REQUIRE(ctx->graphics_queue() != VK_NULL_HANDLE);
   auto allocator = vkexec::test::require_allocator(*ctx);

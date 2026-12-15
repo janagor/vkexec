@@ -132,11 +132,7 @@ template<static_pass_step... Steps> struct materialize_pass_sequence_fn
   queue_affinity queue_;
 
   template<class... Values> [[nodiscard]] auto operator()(Values &&.../*values*/) -> pass_sequence_sender<Steps...>
-  {
-    return {
-      .state_ = std::move(state_), .steps_ = std::move(steps_), .presentation_ = std::nullopt, .queue_ = queue_
-    };
-  }
+  { return { .state_ = std::move(state_), .steps_ = std::move(steps_), .queue_ = queue_ }; }
 };
 
 template<vkexec_predecessor Pred, static_pass_step... Steps>
@@ -158,12 +154,7 @@ template<static_pass_step... Steps>
 // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
 [[nodiscard]] auto materialize_pass_chain(pass_chain<schedule_sender, Steps...> &&chain)
   -> pass_sequence_sender<Steps...>
-{
-  return { .state_ = std::move(chain.pred_.state_),
-    .steps_ = std::move(chain.steps_),
-    .presentation_ = std::nullopt,
-    .queue_ = chain.queue_ };
-}
+{ return { .state_ = std::move(chain.pred_.state_), .steps_ = std::move(chain.steps_), .queue_ = chain.queue_ }; }
 
 template<static_pass_step... Old, static_pass_step... Steps>
 // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
@@ -173,7 +164,6 @@ template<static_pass_step... Old, static_pass_step... Steps>
   auto state = std::move(chain.pred_.state_);
   return { .state_ = std::move(state),
     .steps_ = std::tuple_cat(std::move(chain.pred_.steps_), std::move(chain.steps_)),
-    .presentation_ = std::move(chain.pred_.presentation_),
     .queue_ = chain.queue_ };
 }
 

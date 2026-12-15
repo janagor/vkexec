@@ -40,7 +40,6 @@ concept descriptor_backend = requires(context const *ctx,
   descriptor_layout_info const &layout_info,
   std::span<std::byte const> push,
   VkPipelineBindPoint bind_point) {
-  { Backend::pipeline_create_flags() } -> std::convertible_to<VkPipelineCreateFlags2>;
   { Backend::create_set_and_pipeline_layout(device, resources, layout_info) } -> std::same_as<status>;
   { Backend::create_descriptor_pool(device, resources, layout_info) } -> std::same_as<status>;
   { Backend::destroy_binding_objects(device, resources) } -> std::same_as<void>;
@@ -53,7 +52,6 @@ struct set_descriptor_backend
   using bound_type = VkDescriptorSet;
   using lower_env = empty_table_lower_env;
 
-  [[nodiscard]] static constexpr auto pipeline_create_flags() noexcept -> VkPipelineCreateFlags2 { return 0; }
 
   template<class Resources>
   [[nodiscard]] static auto

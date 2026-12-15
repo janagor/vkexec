@@ -59,12 +59,7 @@ private:
   detail::queue_synchronization_state::guard guard_;
 };
 
-namespace owned {
-  class presenter;
-}// namespace owned
-
 class scheduler;
-class window;
 class context;
 
 namespace detail {
@@ -251,8 +246,6 @@ public:
   [[nodiscard]] auto owns_instance() const noexcept -> bool;
   //! True when the retained runtime destroys the Vulkan device at final release.
   [[nodiscard]] auto owns_device() const noexcept -> bool;
-  //! True when graphics/present queues were configured for swapchain use.
-  [[nodiscard]] auto presentation_enabled() const noexcept -> bool;
   //! Features enabled and usable on this logical device.
   [[nodiscard]] auto capabilities() const noexcept -> device_capabilities const &;
   //! Negotiated Vulkan API version for this device.
@@ -405,7 +398,6 @@ public:
 private:
   explicit context(detail::context_handle state, detail::runtime_facade_tag /*tag*/) noexcept : impl_(std::move(state))
   {}
-  friend class owned::presenter;
   friend struct detail::submit_scope;
   friend class detail::descriptor_pool_access;
   // MSVC misparses trailing-return friend decls named like the enclosing class.
@@ -414,9 +406,6 @@ private:
 
   //! Empty tags for staged construction; only friends can name them.
   struct uninitialized_tag
-  {
-  };
-  struct instance_only_tag
   {
   };
 
@@ -429,25 +418,19 @@ private:
     factory_access() = default;
     friend struct detail::make_context_factory;
     friend struct detail::adopt_context_factory;
-    friend class owned::presenter;
   };
 
 public:
   explicit context(factory_access /*access*/, uninitialized_tag tag);
-  explicit context(factory_access /*access*/,
-    instance_only_tag tag,
-    context_options const &opts,
-    std::vector<char const *> const &instance_extensions);
 
 private:
   auto init_headless(context_options const &opts) -> status;
   auto init_adopted(context_adopt_info const &info) -> status;
   auto init_common_resources() -> status;
-  auto complete_for_surface(VkSurfaceKHR surface) -> status;
 
   [[nodiscard]] auto acquire_command_pool(std::uint32_t family) -> result<VkCommandPool>;
   auto release_command_pool(std::uint32_t family, VkCommandPool pool) noexcept -> void;
-  auto fetch_queues(bool want_present) -> status;
+  auto fetch_queues() -> status;
   auto load_device_procs() -> status;
   [[nodiscard]] auto extension_procs_entry(std::string_view key,
     std::function<std::shared_ptr<void>()> const &load) const -> std::shared_ptr<void> const &;

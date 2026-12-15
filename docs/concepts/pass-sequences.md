@@ -20,6 +20,4 @@ Construction and connection may allocate CPU data but perform no Vulkan executio
 
 Use `stdexec::when_all` to join independent GPU senders. It joins host-observed completions and does not create Vulkan semaphore dependencies or memory barriers. `stdexec::let_value` can start dependent work after a preceding sender retires; this adds a host completion boundary. For GPU concurrency or efficient dependent submissions, use `context::submit(queue_submit)` with explicit binary or timeline semaphore waits and signals, barriers, and ownership transfers.
 
-`present()` attaches acquire waiting, render-finished signaling, and a borrowed presenter fence to the single graphics-queue submission. Render passes or explicit barriers must establish `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR`; the acquire wait covers color-attachment output, so earlier swapchain-image accesses require suitable explicit acquisition synchronization.
-
 For caller-owned command buffers see [external recording](../record_into.md).

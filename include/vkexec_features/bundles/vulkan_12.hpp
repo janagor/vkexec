@@ -11,8 +11,6 @@ namespace vkexec::feat {
 
 /**
  * Configures buffer device address on `req`.
- *
- * @see configure_vulkan_13
  */
 inline auto configure_vulkan_12(vulkan_requirements &req) -> void { configure<buffer_device_address>(req); }
 

@@ -9,6 +9,4 @@ core
 execution
 resources
 vma
-graphics
-extensions
 ```

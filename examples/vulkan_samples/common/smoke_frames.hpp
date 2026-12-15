@@ -64,7 +64,7 @@ public:
     schedule();
     complete();
   }
-  // Call only after the presenter has waited for all scheduled GPU work.
+  // Call after all scheduled GPU work has retired.
   auto mark_all_drained() -> void
   {
     while (completed_ < scheduled_) { complete(); }

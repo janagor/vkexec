@@ -44,7 +44,6 @@ TEST_CASE("adopted context uses declared capabilities", "[vkexec][capabilities][
   REQUIRE(adopted->capabilities().api_version_ == owner->capabilities().api_version_);
   REQUIRE(adopted->capabilities().buffer_device_address_ == owner->capabilities().buffer_device_address_);
   REQUIRE(vkexec::feat::available<vkexec::feat::buffer_device_address>(*adopted));
-  REQUIRE(adopted->capabilities().dynamic_rendering_ == owner->capabilities().dynamic_rendering_);
   REQUIRE_FALSE(adopted->owns_device());
 
   adopted.reset();

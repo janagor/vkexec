@@ -9,7 +9,6 @@
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
 #include <vkexec/pipeline.hpp>
-#include <vkexec/presentation_abort_state.hpp>
 #include <vkexec/push.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
@@ -25,7 +24,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -61,28 +59,6 @@ struct pass_recording_info
   }
 
   [[nodiscard]] auto allocate_region_index() const noexcept -> std::uint32_t { return next_region_index_++; }
-};
-
-//! Synchronization borrowed from a presenter for one graph execution.
-struct sequence_presentation_sync
-{
-  semaphore_submit image_available_wait_;
-  semaphore_submit render_finished_signal_;
-  VkFence fence_{ VK_NULL_HANDLE };
-  //! Invoked after the completion worker finishes observing `fence_`.
-  //! Releases the presenter fence-generation lease so the slot may be reset.
-  std::function<void()> release_fence_generation_;
-};
-
-//! External swapchain boundary attached to a complete pass sequence.
-struct sequence_presentation
-{
-  queue_ref queue_;
-  VkImage image_{ VK_NULL_HANDLE };
-  std::function<result<sequence_presentation_sync>()> prepare_;
-  std::function<status()> present_;
-  std::function<status(presentation_abort_state)> abort_;
-  sequence_presentation_sync sync_;
 };
 
 //! Workgroup counts for `vkCmdDispatch` (X/Y/Z).

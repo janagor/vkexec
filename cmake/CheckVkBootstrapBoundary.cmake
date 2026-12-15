@@ -18,8 +18,7 @@ file(
 foreach(_vkexec_source IN LISTS _vkexec_implementation_sources)
   if(_vkexec_source MATCHES "/src/vkexec/context.cpp$"
      OR _vkexec_source MATCHES "/src/vkexec/context_runtime.cpp$"
-     OR _vkexec_source MATCHES "/src/vkexec/detail/vk_bootstrap_[^/]+$"
-     OR _vkexec_source MATCHES "/src/vkexec_graphics/swapchain.cpp$")
+     OR _vkexec_source MATCHES "/src/vkexec/detail/vk_bootstrap_[^/]+$")
     continue()
   endif()
   file(READ "${_vkexec_source}" _vkexec_contents)

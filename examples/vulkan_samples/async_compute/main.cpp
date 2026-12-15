@@ -6,15 +6,12 @@
 #include "../common/ktx_texture.hpp"
 #include "../common/sampler.hpp"
 #include "common/smoke_frames.hpp"
-#include "common/vulkan_requirements.hpp"
-#include "glfw_presenter.hpp"
+#include "glfw_window.hpp"
 #include "load_gltf_mesh.hpp"
 #include "sync_wait_helpers.hpp"
 
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/result.hpp>
-#include <vkexec_graphics/presenter.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>
 
 #include <stdexec/execution.hpp>
@@ -136,19 +133,21 @@ namespace {
   auto run(int argc, char const *const *argv) -> int
   {
     auto frames_to_run = vkexec::examples::smoke_frames::parse(argc, argv);
-    auto requirements = vkexec::examples::vulkan_sample_requirements();
-    if (!frames_to_run.uncompressed()) { requirements.features_.textureCompressionASTC_LDR = VK_TRUE; }
-    requirements.features_.shaderStorageImageExtendedFormats = VK_TRUE;
-    auto win = vkexec::examples::glfw_presenter::create({
+    queue_mode const requested_mode = parse_queue_mode(argc, argv);
+    VkPhysicalDeviceFeatures features{};
+    features.textureCompressionASTC_LDR = frames_to_run.uncompressed() ? VK_FALSE : VK_TRUE;
+    features.shaderStorageImageExtendedFormats = VK_TRUE;
+    vkexec::examples::glfw_window win({
       .width_ = window_width,
       .height_ = window_height,
       .title_ = "vkexec Vulkan Samples: Async Compute",
       .validation_layers_ = true,
-      .requirements_ = std::move(requirements),
+      .compute_on_graphics_ = requested_mode == queue_mode::single,
+      .async_present_ = true,
+      .features_ = features,
     });
     auto &ctx = win.ctx();
     check_image_formats(ctx, frames_to_run.uncompressed());
-    queue_mode const requested_mode = parse_queue_mode(argc, argv);
     vkexec::queue_ref const compute_queue = choose_compute_queue(ctx, requested_mode);
     check_queue_expectations(argc, argv, requested_mode, ctx, compute_queue);
     print_queue_mode(ctx, requested_mode, compute_queue);
@@ -186,7 +185,7 @@ namespace {
         ctx, allocator, asset_dir / "bonza" / texture_path, frames_to_run.uncompressed()));
     }
     auto uploads = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
-                   | vkexec::custom_pass([&ctx, &textures](VkCommandBuffer cmd) -> void {
+                   | vkexec::record([&ctx, &textures](VkCommandBuffer cmd) -> void {
                        for (auto const &texture : textures) {
                          vkexec::examples::record_ktx_texture_upload(ctx, cmd, texture);
                        }
@@ -219,7 +218,7 @@ namespace {
     while (!win.should_close() && frames_to_run.should_continue()) {
       win.poll_events();
       if (!frames_to_run.automated()) { camera.update(win.native_window()); }
-      VkExtent2D const window_extent = win.target().extent();
+      VkExtent2D const window_extent = win.extent();
       if (window_extent.width == 0 || window_extent.height == 0) { continue; }
       VkExtent2D const wanted_extent = scaled_extent(window_extent);
       if (frames.front().hdr_.extent().width != wanted_extent.width
@@ -241,10 +240,9 @@ namespace {
         frames_to_run.complete();
         in_flight.at(frame_index).reset();
       }
-      auto acquired = win.target().acquire_frame();
-      if (!acquired) { vkexec::examples::abort_with_error(acquired.error()); }
-      if (!acquired->has_value()) { continue; }
-      vkexec::acquired_frame const present_frame = **acquired;
+      auto const acquired = win.acquire();
+      if (!acquired) { continue; }
+      auto const &present_frame = *acquired;
       frame_resources &frame = frames.at(frame_index);
       vkexec::examples::camera_data const camera_uniform = camera.data(frame.hdr_.extent());
       std::memcpy(frame.camera_buffer_.mapped().data(), &camera_uniform, sizeof(camera_uniform));
@@ -252,6 +250,7 @@ namespace {
       in_flight.at(frame_index) = start_frame(
         ctx, frame, scene, vertices.handle(), indices.handle(), present_frame, win, requested_mode, compute_queue);
       frames_to_run.schedule();
+      if (!in_flight.at(frame_index)) { frames_to_run.complete(); }
       frame.initialized_ = true;
       frame_index = (frame_index + 1) % frames_in_flight;
     }

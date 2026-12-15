@@ -8,9 +8,7 @@ namespace vkexec::detail {
 enum class capability_id : std::uint8_t {
   none,
   buffer_device_address,
-  dynamic_rendering,
   shader_demote_to_helper_invocation,
-  shader_untyped_pointers,
 };
 
 }// namespace vkexec::detail

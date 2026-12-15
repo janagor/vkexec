@@ -56,7 +56,6 @@ struct detail::context_state
   std::vector<std::pair<std::uint32_t, VkCommandPool>> available_command_pools_;
   std::mutex command_buffer_mutex_;
   std::unordered_map<VkCommandBuffer, std::pair<std::uint32_t, VkCommandPool>> command_buffer_pools_;
-  bool presentation_enabled_{ false };
   bool has_instance_{ false };
   bool has_device_{ false };
   bool owns_instance_{ false };

@@ -81,14 +81,10 @@ template<descriptor_backend Backend>
   }
 
   auto const specialization = make_uint32_specialization(info.specialization_);
-  VkPipelineCreateFlags2CreateInfo flags_info{};
-  flags_info.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO;
-  flags_info.flags = Backend::pipeline_create_flags();
 
   // NOLINTNEXTLINE(bugprone-invalid-enum-default-initialization)
   VkComputePipelineCreateInfo pipeline_info{};
   pipeline_info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-  pipeline_info.pNext = flags_info.flags == 0 ? nullptr : &flags_info;
   pipeline_info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
   pipeline_info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
   pipeline_info.stage.module = resources.shader_;

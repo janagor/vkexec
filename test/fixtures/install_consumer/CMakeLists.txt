@@ -28,11 +28,25 @@ if(NOT vkexec_from_test_prefix)
   message(FATAL_ERROR "vkexec was found outside the relocated test prefix: ${vkexec_DIR}")
 endif()
 
-set(vkexec_required_targets
-    vkexec::vkexec
-    vkexec::features
-    vkexec::vkexec_graphics
-    vkexec::ext_descriptor_heap)
+set(vkexec_required_targets vkexec::vkexec vkexec::features)
+if(TARGET vkexec::vkexec_graphics OR TARGET vkexec::ext_descriptor_heap)
+  message(FATAL_ERROR "Removed graphics or descriptor-heap target in package")
+endif()
+get_target_property(vkexec_headers vkexec::vkexec INTERFACE_INCLUDE_DIRECTORIES)
+foreach(include_directory IN LISTS vkexec_headers)
+  foreach(
+    removed IN
+    ITEMS vkexec_graphics
+          vkexec_extensions
+          vkexec/presentation_abort_state.hpp
+          vkexec_features/dynamic_rendering.hpp
+          vkexec_vma/graphics.hpp
+          vkexec_vma/offscreen_target.hpp)
+    if(EXISTS "${include_directory}/${removed}")
+      message(FATAL_ERROR "Removed graphics or descriptor-heap header installed: ${removed}")
+    endif()
+  endforeach()
+endforeach()
 if(VKEXEC_EXPECT_VMA)
   list(APPEND vkexec_required_targets vkexec::vma)
 elseif(TARGET vkexec::vma)
@@ -117,8 +131,6 @@ endfunction()
 
 vkexec_add_install_consumer(core vkexec::vkexec)
 vkexec_add_install_consumer(features vkexec::features)
-vkexec_add_install_consumer(graphics vkexec::vkexec_graphics)
-vkexec_add_install_consumer(ext_descriptor_heap vkexec::ext_descriptor_heap)
 if(VKEXEC_EXPECT_VMA)
   vkexec_add_install_consumer(vma vkexec::vma)
 endif()

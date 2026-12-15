@@ -1,5 +1,5 @@
-#ifndef VKEXEC_VMA_OFFSCREEN_TARGET_HPP
-#define VKEXEC_VMA_OFFSCREEN_TARGET_HPP
+#ifndef VKEXEC_EXAMPLES_OFFSCREEN_TARGET_HPP
+#define VKEXEC_EXAMPLES_OFFSCREEN_TARGET_HPP
 
 //! Allocator-backed offscreen color and optional depth attachments.
 
@@ -13,7 +13,7 @@
 #include <memory>
 #include <vector>
 
-namespace vkexec::vma {
+namespace vkexec::examples {
 
 struct offscreen_target_config
 {
@@ -32,7 +32,7 @@ public:
   auto operator=(offscreen_target &&) noexcept -> offscreen_target &;
   ~offscreen_target();
 
-  [[nodiscard]] static auto create(context &ctx, allocator &alloc, offscreen_target_config const &config)
+  [[nodiscard]] static auto create(context &ctx, vma::allocator &alloc, offscreen_target_config const &config)
     -> result<offscreen_target>;
 
   [[nodiscard]] auto render_pass() const noexcept -> VkRenderPass;
@@ -50,6 +50,6 @@ private:
   std::unique_ptr<state> state_;
 };
 
-}// namespace vkexec::vma
+}// namespace vkexec::examples
 
-#endif// VKEXEC_VMA_OFFSCREEN_TARGET_HPP
+#endif// VKEXEC_EXAMPLES_OFFSCREEN_TARGET_HPP

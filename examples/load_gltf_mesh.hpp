@@ -1,15 +1,26 @@
 #ifndef VKEXEC_EXAMPLES_LOAD_GLTF_MESH_HPP
 #define VKEXEC_EXAMPLES_LOAD_GLTF_MESH_HPP
 
+#include <array>
 #include <vkexec/error.hpp>
 #include <vkexec/sender.hpp>
-#include <vkexec_graphics/mesh.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace vkexec::examples {
+
+inline constexpr std::size_t mesh_vertex_components = 3;
+
+struct mesh_vertex
+{
+  std::array<float, mesh_vertex_components> position_{};
+  std::array<float, mesh_vertex_components> color_{};
+  std::array<float, mesh_vertex_components> normal_{};
+  std::array<float, 2> texcoord_{};
+};
 
 struct gltf_mesh_data
 {

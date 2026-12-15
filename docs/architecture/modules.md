@@ -22,4 +22,4 @@ vk-bootstrap is an implementation mechanism for instance/device discovery and cr
 
 ## Optional dependency boundaries
 
-VMA stays in `vkexec_vma`; extension implementation state and entry points stay in their extension modules. Core allocation and descriptor semantics do not depend on either mechanism.
+VMA stays in `vkexec_vma`. GLFW and the swapchain setup are confined to the examples. Applications enable Vulkan extensions and resolve their commands as part of their device setup.

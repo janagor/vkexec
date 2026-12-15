@@ -4,7 +4,7 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wnull-dereference"
 #endif
-#include <vkexec_vma/offscreen_target.hpp>
+#include "offscreen_target.hpp"
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-namespace vkexec::vma {
+namespace vkexec::examples {
 
 struct offscreen_target::state
 {
@@ -38,9 +38,9 @@ struct offscreen_target::state
   auto operator=(state &&) -> state & = delete;
   context *ctx_{ nullptr };
   VkExtent2D extent_{};
-  std::vector<image> colors_;
+  std::vector<vma::image> colors_;
   std::vector<owned::image_view> color_views_;
-  std::optional<image> depth_;
+  std::optional<vma::image> depth_;
   std::optional<owned::image_view> depth_view_;
   VkRenderPass pass_{ VK_NULL_HANDLE };
   VkFramebuffer framebuffer_{ VK_NULL_HANDLE };
@@ -57,7 +57,7 @@ offscreen_target::offscreen_target(offscreen_target &&) noexcept = default;
 auto offscreen_target::operator=(offscreen_target &&) noexcept -> offscreen_target & = default;
 offscreen_target::~offscreen_target() = default;
 
-auto offscreen_target::create(context &ctx, allocator &alloc, offscreen_target_config const &config)
+auto offscreen_target::create(context &ctx, vma::allocator &alloc, offscreen_target_config const &config)
   -> result<offscreen_target>
 {
   if (config.extent_.width == 0 || config.extent_.height == 0
@@ -83,7 +83,7 @@ auto offscreen_target::create(context &ctx, allocator &alloc, offscreen_target_c
         .queue_families_ = {} }));
     if (!allocated) { return fail(allocated); }
     target->colors_.push_back(std::move(*allocated));
-    auto view = try_sync_wait_value(factory::make_image_view(ctx, target->colors_.back()));
+    auto view = try_sync_wait_value(vma::factory::make_image_view(ctx, target->colors_.back()));
     if (!view) { return fail(view); }
     target->color_views_.push_back(std::move(*view));
     framebuffer_views.push_back(target->color_views_.back().handle());
@@ -115,7 +115,7 @@ auto offscreen_target::create(context &ctx, allocator &alloc, offscreen_target_c
         .queue_families_ = {} }));
     if (!allocated) { return fail(allocated); }
     target->depth_.emplace(std::move(*allocated));
-    auto view = try_sync_wait_value(factory::make_image_view(ctx, *target->depth_));
+    auto view = try_sync_wait_value(vma::factory::make_image_view(ctx, *target->depth_));
     if (!view) { return fail(view); }
     target->depth_view_.emplace(std::move(*view));
     framebuffer_views.push_back(target->depth_view_->handle());
@@ -186,4 +186,4 @@ auto offscreen_target::clear_values() const -> std::vector<VkClearValue>
   return clears;
 }
 
-}// namespace vkexec::vma
+}// namespace vkexec::examples

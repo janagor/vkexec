@@ -38,7 +38,7 @@ Keep borrowed handles valid through GPU completion. The [compiled compute exampl
 - stdexec scheduler, semantic sender adaptors, and typed pass sequences.
 - Compute passes, resource binding, and GPU barriers.
 - Allocator-neutral resource interfaces with optional VMA-backed ownership.
-- Graphics and presentation helpers plus optional Vulkan extensions.
+- Native Vulkan graphics, transfer, and enabled extension commands through the same recording adaptor.
 
 ## Modules
 
@@ -47,8 +47,7 @@ Keep borrowed handles valid through GPU completion. The [compiled compute exampl
 | `vkexec::vkexec` | Core execution and allocator-neutral resources |
 | `vkexec::vma` | Optional VMA allocation |
 | `vkexec::features` | Vulkan capability helpers |
-| `vkexec::vkexec_graphics` | Graphics and presentation |
-| `vkexec::ext_descriptor_heap` | Descriptor heap backend |
+| `vkexec::profiling` | Optional GPU timestamp profiling |
 
 The [module architecture](docs/architecture/modules.md) explains their boundaries; CMake target definitions are authoritative for build options and dependencies.
 

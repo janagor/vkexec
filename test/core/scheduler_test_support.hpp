@@ -269,9 +269,8 @@ static_assert(std::same_as<vkexec::detail::submit_and_wait_sender::completion_si
   stdexec::
     completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(vkexec::error), stdexec::set_stopped_t()>>);
 
-// Copying the optional presentation boundary can allocate.
 static_assert(
-  !noexcept(std::declval<vkexec::pass_sequence_sender<> const &>().connect(std::declval<completion_probe_receiver>())));
+  noexcept(std::declval<vkexec::pass_sequence_sender<> const &>().connect(std::declval<completion_probe_receiver>())));
 
 static_assert(advertises_completion_scheduler<vkexec::pass_sequence_sender<>, stdexec::set_value_t>);
 static_assert(!advertises_completion_scheduler<vkexec::pass_sequence_sender<>, stdexec::set_error_t>);

@@ -12,7 +12,6 @@
 #include <vector>
 #include <vkexec/error.hpp>
 #include <vkexec/result.hpp>
-#include <vkexec_graphics/mesh.hpp>
 
 #include "load_gltf_mesh_math.hpp"
 

@@ -4,9 +4,8 @@ target_link_libraries(
   PRIVATE vkexec::vkexec_options
           vkexec::vkexec_warnings
           vkexec::vkexec
-          vkexec::vkexec_graphics
           vkexec::vma
-          vkexec_examples_glfw
+          vkexec_example_window
           vkexec_exception_options)
 target_include_directories(vkexec_vs_triangle PRIVATE "${PROJECT_SOURCE_DIR}/examples" "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set_target_properties(vkexec_vs_triangle PROPERTIES CXX_SCAN_FOR_MODULES OFF)
