@@ -5,7 +5,6 @@ target_link_libraries(
   PRIVATE vkexec::vkexec_options
           vkexec::vkexec_warnings
           vkexec::vkexec
-          vkexec::features
           vkexec_example_window
           tinygltf::tinygltf
           vkexec_exception_options)

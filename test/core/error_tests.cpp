@@ -4,11 +4,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vkexec/context.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/sync_wait.hpp>
-#include <vkexec/vulkan_requirements.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -86,34 +85,8 @@ TEST_CASE("make_vk_error attaches optional context detail", "[vkexec][error][vul
   REQUIRE(without_context.message() == "device lost");
 }
 
-TEST_CASE("vulkan library floors document instance and device requests", "[vkexec][vulkan]")
-{
-  REQUIRE(vkexec::vulkan_library::required_instance_extensions().empty());
-  REQUIRE(vkexec::vulkan_library::required_device_extensions().empty());
 
-  vkexec::vulkan_requirements const defaults{};
-  REQUIRE(defaults.api_version_major_ == 1);
-  REQUIRE(defaults.api_version_minor_ == 0);
-  REQUIRE(defaults.instance_extensions_.empty());
-  REQUIRE(defaults.device_extensions_.empty());
-  REQUIRE(defaults.optional_device_extensions_.empty());
-  REQUIRE(defaults.required_extension_features_.empty());
-  REQUIRE(defaults.optional_extension_features_.empty());
-}
-
-TEST_CASE("factory::make_context returns unsupported when requirements cannot be met", "[vkexec][error][gpu]")
-{
-  vkexec::vulkan_requirements requirements{};
-  requirements.device_extensions_.push_back("VK_VKEXEC_does_not_exist_EXT");
-
-  auto outcome = vkexec::try_sync_wait(vkexec::factory::make_context({ .requirements_ = std::move(requirements) }));
-  REQUIRE(outcome.failed());
-  vkexec::error const err = outcome.take_error();
-  REQUIRE(err.code_ == vkexec::make_error_code(vkexec::errc::unsupported));
-  REQUIRE_FALSE(err.message().empty());
-}
-
-TEST_CASE("factory::make_context succeeds for default requirements", "[vkexec][error][gpu]")
+TEST_CASE("borrowed queue context accepts a valid Vulkan device", "[vkexec][error][gpu]")
 {
   auto ctx = vkexec::test::require_context();
   REQUIRE(ctx->device() != VK_NULL_HANDLE);

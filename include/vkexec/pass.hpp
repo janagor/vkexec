@@ -2,15 +2,11 @@
 #define VKEXEC_PASS_HPP
 
 //! \file
-//! Native Vulkan command recording and queue selection.
+//! Native Vulkan command recording.
 
 #include <vkexec/detail/recording_sender.hpp>
 
 namespace vkexec {
-
-//! Selects the queue before the first pass. Mid-sequence selection is a compile-time error.
-[[nodiscard]] inline auto on_queue(queue_ref queue) -> detail::expr_closure<detail::on_queue_t, queue_ref>
-{ return detail::make_expr_closure(detail::on_queue_t{}, queue); }
 
 /**
  * Records native commands on the Vulkan queue selected by the predecessor.

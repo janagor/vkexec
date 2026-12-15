@@ -2,10 +2,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vkexec/context.hpp>
 #include <vkexec/detail/move_only_function.hpp>
 #include <vkexec/detail/worker_callbacks.hpp>
 #include <vkexec/error.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -114,14 +114,15 @@ struct throwing_destructor_done
 };
 
 template<class Task>
-concept host_enqueuable =
-  requires(vkexec::context &ctx, Task task) { ::vkexec::detail::context_access::enqueue_host(ctx, std::move(task)); };
+concept host_enqueuable = requires(vkexec::queue_context &ctx, Task task) {
+  ::vkexec::detail::context_access::enqueue_host(ctx, std::move(task));
+};
 
 template<class Token, class Done>
-concept fence_enqueuable = requires(vkexec::context &ctx, Token token, Done done) {
+concept fence_enqueuable = requires(vkexec::queue_context &ctx, Token token, Done done) {
   ::vkexec::detail::context_access::enqueue_fence_wait(
     ctx, VK_NULL_HANDLE, VK_NULL_HANDLE, std::move(token), std::move(done));
-  ::vkexec::detail::context_access::enqueue_borrowed_fence_wait(ctx, VK_NULL_HANDLE, std::move(token), std::move(done));
+  ::vkexec::detail::context_access::prepare_borrowed_fence_wait(ctx, vkexec::detail::stop_fn{}, std::move(done));
 };
 
 using task_fn = vkexec::detail::host_task_fn;

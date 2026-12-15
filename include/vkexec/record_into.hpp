@@ -15,34 +15,28 @@ struct record_into_options
 //! image layouts must describe actual entry layouts. No state persists between
 //! calls. On recording failure discard/reset cmd before using it again.
 template<class Graph>
-[[nodiscard]] auto record_into(context &ctx, VkCommandBuffer cmd, Graph &&expression, record_into_options options)
+[[nodiscard]] auto record_into(queue_context &ctx, VkCommandBuffer cmd, Graph &&expression, record_into_options options)
   -> result<recorded_sequence>
 {
 #if VKEXEC_HAS_EXCEPTIONS
   try {
 #endif
-    auto state = detail::context_access::state(ctx);
-    if (!state || ctx.device() == VK_NULL_HANDLE || cmd == VK_NULL_HANDLE || options.queue_.queue_ == VK_NULL_HANDLE
+    if (cmd == VK_NULL_HANDLE || options.queue_.queue_ == VK_NULL_HANDLE
         || options.queue_.family_ == VK_QUEUE_FAMILY_IGNORED) {
       return fail(errc::invalid_argument, "record_into requires a context, command buffer and queue");
     }
-    if (!detail::same_queue(options.queue_, ctx.compute_queue_ref())
-        && !detail::same_queue(options.queue_, ctx.graphics_queue_ref())
-        && !detail::same_queue(options.queue_, ctx.present_queue_ref())) {
+    if (!detail::same_queue(options.queue_, detail::context_access::queue_info(ctx))) {
       return fail(errc::invalid_argument, "queue does not belong to context");
     }
     auto graph = [&]() -> auto {
       if constexpr (!detail::is_pass_sequence_sender_v<Graph>) {
-        auto env = scheduler_env{ .state_ = state };
+        auto env = scheduler_env{ .state_ = &ctx };
         return detail::materialize_pass_chain(detail::collect_pass_chain(std::forward<Graph>(expression), env));
       } else {
         return std::forward<Graph>(expression);
       }
     }();
-    if (graph.state_ != state) { return fail(errc::invalid_argument, "graph belongs to a different context"); }
-    if (!detail::same_queue(graph.queue_.value_or(options.queue_), options.queue_)) {
-      return fail(errc::invalid_argument, "sequence queue differs from external command buffer queue");
-    }
+    if (graph.state_ != &ctx) { return fail(errc::invalid_argument, "graph belongs to a different context"); }
     return recorded_sequence::record(ctx, cmd, options.queue_, std::move(graph.steps_));
 #if VKEXEC_HAS_EXCEPTIONS
   } catch (...) {

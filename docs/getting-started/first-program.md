@@ -4,15 +4,15 @@ This walkthrough follows the compiled [`compute_execution.cpp`](https://github.c
 
 ## Create a context
 
-`factory::make_context` creates vkexec's Vulkan execution context. The example enables validation layers. Its example helper waits for the factory sender and extracts the context; applications can use the public `vkexec::sync_wait` or `vkexec::try_sync_wait_value` boundaries.
+The example creates a Vulkan 1.3 device with validation when available. It then supplies the device, its compute queue and the queue family index to `vkexec::queue_context`.
 
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
-:start-at: auto ctx = vkexec::examples::sync_wait_value
-:end-at: auto ctx = vkexec::examples::sync_wait_value
+:start-at: auto device = vkexec::examples::require_value
+:end-at: vkexec::queue_context ctx{
 ```
 
-The context owns or coordinates the device, queues, command pool, and completion machinery. Its scheduler carries the vkexec execution domain into later sender composition.
+The queue context owns its command pools and completion workers. Its scheduler carries the vkexec execution domain into later sender composition.
 
 ## Allocate resources
 
@@ -24,7 +24,7 @@ The example allocates and maps two host-visible buffers with Vulkan. They hold p
 :end-at: initial_velocity));
 ```
 
-Allocation is independent of context adoption. An application that already owns a device can adopt it and still choose VMA, a custom allocator, or its own raw buffers.
+The application chooses how to allocate Vulkan buffers, including raw Vulkan allocation, VMA, or a custom allocator.
 
 ## Create the pipeline and bind the buffers
 
@@ -62,6 +62,6 @@ After waiting for GPU retirement, the example invalidates both mapped buffers an
 
 ## Release resources
 
-The example's pipeline, descriptor state, and buffers are destroyed before the context. For an adopted context, the embedder's Vulkan objects must outlive the vkexec context and every submitted operation.
+The example's pipeline, descriptor state, and buffers are destroyed before the context. The Vulkan device outlives the queue context. Each object captured by a recording stays valid until its submission retires.
 
 Continue with [multi-pass execution](../examples/multi-pass.md) and [resource ownership](../concepts/ownership.md).

@@ -1,9 +1,10 @@
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
+#include "native_device.hpp"
 #include "native_memory.hpp"
 #include "sync_wait_helpers.hpp"
-#include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -34,23 +35,26 @@ struct sim_params
 // NOLINTNEXTLINE(bugprone-exception-escape)
 static auto run() -> int
 {
-  auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context({ .validation_layers_ = true }));
-  auto positions = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, 0.0F));
-  auto velocities =
-    vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, initial_velocity));
+  auto device = vkexec::examples::require_value(vkexec::examples::native_device::make({ .validation_layers_ = true }));
+  auto const queue = device.queue();
+  vkexec::queue_context ctx{ device.device(), queue.queue_, queue.family_ };
+  auto positions = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(device.physical_device(), device.device(), element_count, 0.0F));
+  auto velocities = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(device.physical_device(), device.device(), element_count, initial_velocity));
 
   using vkexec::examples::storage_buffer;
   std::array const bindings{ storage_buffer(positions.handle(), positions.byte_size()),
     storage_buffer(velocities.handle(), velocities.byte_size()) };
   vkexec::examples::native_compute const pipe{
-    ctx->device(), sim_spirv, vkexec::examples::descriptor_types(bindings), sizeof(sim_params)
+    ctx.device(), sim_spirv, vkexec::examples::descriptor_types(bindings), sizeof(sim_params)
   };
   auto *const set = pipe.allocate(bindings);
 
   sim_params const params{ .dt_ = timestep, .damping_ = damping };
 
   vkexec::examples::sync_wait_graph(
-    stdexec::schedule(ctx->get_scheduler()) | vkexec::record([&pipe, set, params](VkCommandBuffer cmd) -> void {
+    stdexec::schedule(ctx.get_scheduler()) | vkexec::record([&pipe, set, params](VkCommandBuffer cmd) -> void {
       pipe.bind(cmd, set);
       vkCmdPushConstants(cmd, pipe.layout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
       vkCmdDispatch(cmd, (static_cast<std::uint32_t>(element_count) + local_size_x - 1) / local_size_x, 1, 1);

@@ -1,3 +1,4 @@
+#include "native_device.hpp"
 #include "recording_buffer.hpp"
 #include <atomic>
 #include <cstdint>
@@ -5,7 +6,7 @@
 #include <cstdlib>
 #include <string_view>
 #include <utility>
-#include <vkexec/context.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/submit_scope.hpp>
 #include <vkexec/sync_wait.hpp>
@@ -52,36 +53,37 @@ struct messenger
 // It deliberately records a hazard, observes validation, then discards the buffer.
 auto main() -> int
 {
-  vkexec::context_options options{};
+  vkexec::examples::device_options options{};
   options.validation_layers_ = true;
-  auto made = vkexec::try_sync_wait_value(vkexec::factory::make_context(options));
+  auto made = vkexec::examples::native_device::make(options);
   if (!made) {
     (void)std::fputs("Validation context unavailable\n", stderr);
     return EXIT_FAILURE;
   }
-  auto ctx = std::move(*made);
+  auto const queue = made->queue();
+  vkexec::queue_context ctx{ made->device(), queue.queue_, queue.family_ };
   // Vulkan entry point loading requires conversion to the extension function pointer type.
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   auto create = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
-    vkGetInstanceProcAddr(ctx->instance(), "vkCreateDebugUtilsMessengerEXT"));
+    vkGetInstanceProcAddr(made->instance(), "vkCreateDebugUtilsMessengerEXT"));
   // Vulkan entry point loading requires conversion to the extension function pointer type.
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   auto destroy = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
-    vkGetInstanceProcAddr(ctx->instance(), "vkDestroyDebugUtilsMessengerEXT"));
+    vkGetInstanceProcAddr(made->instance(), "vkDestroyDebugUtilsMessengerEXT"));
   if (create == nullptr || destroy == nullptr) { return EXIT_FAILURE; }
   std::atomic<bool> detected{};
-  messenger debug{ ctx->instance(), destroy };
+  messenger debug{ made->instance(), destroy };
   VkDebugUtilsMessengerCreateInfoEXT info{};
   info.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
   info.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
   info.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
   info.pfnUserCallback = observe;
   info.pUserData = &detected;
-  if (create(ctx->instance(), &info, nullptr, &debug.handle_) != VK_SUCCESS) { return EXIT_FAILURE; }
-  auto allocated = vkexec::test::recording_buffer::make(*ctx);
+  if (create(made->instance(), &info, nullptr, &debug.handle_) != VK_SUCCESS) { return EXIT_FAILURE; }
+  auto allocated = vkexec::test::recording_buffer::make(made->physical_device(), ctx.device());
   if (!allocated) { return EXIT_FAILURE; }
   auto buffer = std::move(*allocated);
-  auto opened = vkexec::detail::submit_scope::open(*ctx);
+  auto opened = vkexec::detail::submit_scope::open(ctx);
   if (!opened) { return EXIT_FAILURE; }
   auto scope = vkexec::expected_take(opened);
   vkCmdFillBuffer(scope.cmd_, buffer->buffer_, 0, buffer->byte_size, first_fill_value);

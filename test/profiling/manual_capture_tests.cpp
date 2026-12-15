@@ -41,12 +41,12 @@ struct scoped_fence_status_override
 TEST_CASE("manual capture reports a completed timestamp pair", "[vkexec][profiling][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(*ctx);
+  auto profiler = vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device());
   REQUIRE(profiler);
-  auto const queue = ctx->compute_queue_ref();
+  auto const queue = vkexec::detail::context_access::queue_info(*ctx);
   if (!profiler->supported(queue)) { SKIP("compute queue has no timestamp support"); }
 
-  auto scope = vkexec::detail::submit_scope::open(*ctx, queue);
+  auto scope = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(scope);
   auto capture = vkexec::profiling::manual_capture::create(*profiler, *ctx, scope->cmd_, queue);
   REQUIRE(capture);
@@ -64,7 +64,7 @@ TEST_CASE("manual capture reports a completed timestamp pair", "[vkexec][profili
   submit_info.commandBufferCount = 1;
   submit_info.pCommandBuffers = &scope->cmd_;
   {
-    auto guard = ctx->lock_queue(queue.queue_);
+    auto guard = ctx->lock_queue();
     REQUIRE(vkQueueSubmit(queue.queue_, 1, &submit_info, fence) == VK_SUCCESS);
   }
   REQUIRE(capture->mark_submitted(fence));
@@ -86,12 +86,12 @@ TEST_CASE("manual capture reports a completed timestamp pair", "[vkexec][profili
 TEST_CASE("two manual captures can be submitted before either resolves", "[vkexec][profiling][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(*ctx, { .queries_per_pool_ = 4 });
+  auto profiler = vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device(), { .queries_per_pool_ = 4 });
   REQUIRE(profiler);
-  auto const queue = ctx->compute_queue_ref();
+  auto const queue = vkexec::detail::context_access::queue_info(*ctx);
   if (!profiler->supported(queue)) { SKIP("compute queue has no timestamp support"); }
-  auto first_scope = vkexec::detail::submit_scope::open(*ctx, queue);
-  auto second_scope = vkexec::detail::submit_scope::open(*ctx, queue);
+  auto first_scope = vkexec::detail::submit_scope::open(*ctx);
+  auto second_scope = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(first_scope);
   REQUIRE(second_scope);
   auto first = vkexec::profiling::manual_capture::create(*profiler, *ctx, first_scope->cmd_, queue);
@@ -120,7 +120,7 @@ TEST_CASE("two manual captures can be submitted before either resolves", "[vkexe
   submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
   submit_info.commandBufferCount = 1;
   {
-    auto guard = ctx->lock_queue(queue.queue_);
+    auto guard = ctx->lock_queue();
     submit_info.pCommandBuffers = &first_scope->cmd_;
     REQUIRE(vkQueueSubmit(queue.queue_, 1, &submit_info, first_fence) == VK_SUCCESS);
     submit_info.pCommandBuffers = &second_scope->cmd_;
@@ -144,7 +144,7 @@ TEST_CASE("two manual captures can be submitted before either resolves", "[vkexe
   REQUIRE(events.at(0).submission_id_ != events.at(1).submission_id_);
   REQUIRE(events.at(0).submission_id_ > events.at(1).submission_id_);
   REQUIRE(events.at(1).submission_id_ == events.at(2).submission_id_);
-  auto third_scope = vkexec::detail::submit_scope::open(*ctx, queue);
+  auto third_scope = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(third_scope);
   auto third = vkexec::profiling::manual_capture::create(*profiler, *ctx, third_scope->cmd_, queue);
   REQUIRE(third);
@@ -157,7 +157,7 @@ TEST_CASE("two manual captures can be submitted before either resolves", "[vkexe
   REQUIRE(vkCreateFence(ctx->device(), &fence_info, nullptr, &third_fence) == VK_SUCCESS);
   submit_info.pCommandBuffers = &third_scope->cmd_;
   {
-    auto guard = ctx->lock_queue(queue.queue_);
+    auto guard = ctx->lock_queue();
     REQUIRE(vkQueueSubmit(queue.queue_, 1, &submit_info, third_fence) == VK_SUCCESS);
   }
   REQUIRE(third->mark_submitted(third_fence));
@@ -173,11 +173,11 @@ TEST_CASE("two manual captures can be submitted before either resolves", "[vkexe
 TEST_CASE("device loss makes a submitted capture terminal", "[vkexec][profiling][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(*ctx);
+  auto profiler = vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device());
   REQUIRE(profiler);
-  auto const queue = ctx->compute_queue_ref();
+  auto const queue = vkexec::detail::context_access::queue_info(*ctx);
   if (!profiler->supported(queue)) { SKIP("compute queue has no timestamp support"); }
-  auto scope = vkexec::detail::submit_scope::open(*ctx, queue);
+  auto scope = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(scope);
   auto capture = vkexec::profiling::manual_capture::create(*profiler, *ctx, scope->cmd_, queue);
   REQUIRE(capture);
@@ -195,7 +195,7 @@ TEST_CASE("device loss makes a submitted capture terminal", "[vkexec][profiling]
   submit_info.commandBufferCount = 1;
   submit_info.pCommandBuffers = &scope->cmd_;
   {
-    auto guard = ctx->lock_queue(queue.queue_);
+    auto guard = ctx->lock_queue();
     REQUIRE(vkQueueSubmit(queue.queue_, 1, &submit_info, fence) == VK_SUCCESS);
   }
   REQUIRE(capture->mark_submitted(fence));
@@ -214,11 +214,11 @@ TEST_CASE("device loss makes a submitted capture terminal", "[vkexec][profiling]
 TEST_CASE("unsubmitted manual captures can be moved and abandoned", "[vkexec][profiling][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(*ctx);
+  auto profiler = vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device());
   REQUIRE(profiler);// NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
-  auto const queue = ctx->compute_queue_ref();
+  auto const queue = vkexec::detail::context_access::queue_info(*ctx);
   if (!profiler->supported(queue)) { SKIP("compute queue has no timestamp support"); }
-  auto scope = vkexec::detail::submit_scope::open(*ctx, queue);
+  auto scope = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(scope);
   {
     auto capture = vkexec::profiling::manual_capture::create(*profiler, *ctx, scope->cmd_, queue);

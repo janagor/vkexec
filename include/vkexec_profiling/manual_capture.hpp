@@ -1,7 +1,7 @@
 #ifndef VKEXEC_PROFILING_MANUAL_CAPTURE_HPP
 #define VKEXEC_PROFILING_MANUAL_CAPTURE_HPP
 
-#include <vkexec/context.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec_profiling/profiler.hpp>
 
@@ -36,7 +36,7 @@ public:
   };
 
   [[nodiscard]] static auto
-    create(profiler const &profiler, context &ctx, VkCommandBuffer command_buffer, queue_ref queue)
+    create(profiler const &profiler, queue_context &ctx, VkCommandBuffer command_buffer, queue_ref queue)
       -> result<manual_capture>;
 
   manual_capture(manual_capture const &) = delete;

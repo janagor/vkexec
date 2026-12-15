@@ -1,4 +1,4 @@
-#include <vkexec/detail/object_synchronization.hpp>
+#include <mutex>
 #include <vkexec/detail/submission.hpp>
 
 #include <vkexec/error.hpp>
@@ -66,7 +66,7 @@ legacy_submission_view::legacy_submission_view(legacy_submission const &lowered,
       .pSignalSemaphores = lowered.signal_semaphores_.empty() ? nullptr : lowered.signal_semaphores_.data() }
 {}
 
-auto submit(queue_submit const &info, VkQueue queue, queue_synchronization_state &queue_state) -> status
+auto submit(queue_submit const &info, VkQueue queue, std::mutex &queue_mutex) -> status
 {
   if (info.command_buffers_.empty()) {
     return fail(errc::invalid_argument, "queue_submit requires at least one command buffer");
@@ -83,7 +83,7 @@ auto submit(queue_submit const &info, VkQueue queue, queue_synchronization_state
 
   VKEXEC_TRY_ASSIGN(lowered, lower_legacy_submit(info));
   legacy_submission_view const view = lowered.make_submit_info(info);
-  auto const guard = queue_state.lock();
+  std::scoped_lock const guard(queue_mutex);
   if (VkResult const result = dispatch_queue_submit(queue, 1, &view.submit_, info.fence_); result != VK_SUCCESS) {
     return fail(result, "vkQueueSubmit failed");
   }

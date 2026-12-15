@@ -11,7 +11,7 @@ vkexec_vs_async_compute --queues=single
 vkexec_vs_async_compute --queues=async
 ```
 
-The default is `--queues=async`. Async mode uses the context's dedicated compute queue when its family differs from graphics, and otherwise falls back to the graphics queue. Single mode always records the frame on the graphics queue. The program prints the selected families.
+The default is `--queues=async`. Async mode uses a separate queue context for the dedicated compute queue when its family differs from graphics, and otherwise falls back to the graphics queue. Single mode always records the frame on the graphics queue. The program prints the selected families.
 
 WASD and Q/E move the camera. Hold the right mouse button to look around. Async mode permits two frame-resource sets in flight.
 

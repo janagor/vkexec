@@ -18,7 +18,7 @@ vkexec uses the public `<stdexec/execution.hpp>` vocabulary. Direct `stdexec::__
 
 ## vk-bootstrap boundary
 
-vk-bootstrap is an implementation mechanism for instance/device discovery and creation. Public APIs use Vulkan handles and vkexec types, not vk-bootstrap types. Applications with their own device setup use `factory::adopt_context()`.
+vk-bootstrap is used for application-side device setup in examples, tests, and benchmarks. The installed queue context accepts caller-created Vulkan handles and uses the ordinary Vulkan loader.
 
 ## Optional dependency boundaries
 

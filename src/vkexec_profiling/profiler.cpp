@@ -2,7 +2,6 @@
 #include <vkexec_profiling/detail/profiler_state.hpp>
 #include <vkexec_profiling/profiler.hpp>
 
-#include <vkexec/context.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
 #include <vkexec/queue_submit.hpp>
@@ -23,30 +22,30 @@
 
 namespace vkexec::profiling {
 
-auto profiler::create(context &ctx, profiler_options options) -> result<profiler>
+auto profiler::create(VkPhysicalDevice physical, VkDevice device, profiler_options options) -> result<profiler>
 {
   constexpr std::uint32_t queries_per_region = 2;
-  if (ctx.device() == VK_NULL_HANDLE || ctx.physical_device() == VK_NULL_HANDLE
-      || options.queries_per_pool_ < queries_per_region || options.queries_per_pool_ % queries_per_region != 0
-      || options.max_in_flight_regions_ == 0 || options.max_completed_events_ == 0) {
-    return fail(errc::invalid_argument, "invalid profiler context or options");
+  if (device == VK_NULL_HANDLE || physical == VK_NULL_HANDLE || options.queries_per_pool_ < queries_per_region
+      || options.queries_per_pool_ % queries_per_region != 0 || options.max_in_flight_regions_ == 0
+      || options.max_completed_events_ == 0) {
+    return fail(errc::invalid_argument, "invalid profiler device or options");
   }
 
   VkPhysicalDeviceProperties properties{};
-  vkGetPhysicalDeviceProperties(ctx.physical_device(), &properties);
+  vkGetPhysicalDeviceProperties(physical, &properties);
   if (!std::isfinite(properties.limits.timestampPeriod) || properties.limits.timestampPeriod <= 0.0F) {
     return fail(errc::unsupported, "device has no valid timestamp period");
   }
 
   std::uint32_t count = 0;
-  vkGetPhysicalDeviceQueueFamilyProperties(ctx.physical_device(), &count, nullptr);
+  vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, nullptr);
   if (count == 0) { return fail(errc::unsupported, "device has no queue families"); }
   std::vector<VkQueueFamilyProperties> families(count);
-  vkGetPhysicalDeviceQueueFamilyProperties(ctx.physical_device(), &count, families.data());
+  vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, families.data());
   families.resize(count);
   if (count == 0) { return fail(errc::unsupported, "device has no queue families"); }
   return profiler{ std::make_shared<detail::profiler_state>(
-    ctx, options, std::move(families), properties.limits.timestampPeriod) };
+    device, options, std::move(families), properties.limits.timestampPeriod) };
 }
 
 auto profiler::take_completed() -> std::vector<profile_event> { return state_->take_completed(); }
@@ -98,12 +97,11 @@ auto query_allocation::quarantine() noexcept -> void
   owner_.reset();
 }
 
-profiler_state::profiler_state(context &ctx,
+profiler_state::profiler_state(VkDevice device,
   profiler_options options,
   std::vector<VkQueueFamilyProperties> families,
   float period)
-  : runtime_(vkexec::detail::context_access::state(ctx)), device_(ctx.device()), options_(options),
-    families_(std::move(families)), period_(period)
+  : device_(device), options_(options), families_(std::move(families)), period_(period)
 {}
 
 auto profiler_state::supported(queue_ref queue) const noexcept -> bool

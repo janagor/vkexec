@@ -1,7 +1,7 @@
 #ifndef VKEXEC_DETAIL_SUBMISSION_HPP
 #define VKEXEC_DETAIL_SUBMISSION_HPP
 
-#include <vkexec/detail/object_synchronization.hpp>
+#include <mutex>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 
@@ -38,7 +38,7 @@ struct legacy_submission_view
 [[nodiscard]] auto lower_legacy_submit(queue_submit const &info) -> result<legacy_submission>;
 [[nodiscard]] auto legacy_wait_stage(VkPipelineStageFlags stage) -> result<VkPipelineStageFlags>;
 [[nodiscard]] auto legacy_signal_stage(VkPipelineStageFlags stage) -> status;
-[[nodiscard]] auto submit(queue_submit const &info, VkQueue queue, queue_synchronization_state &queue_state) -> status;
+[[nodiscard]] auto submit(queue_submit const &info, VkQueue queue, std::mutex &queue_mutex) -> status;
 
 }// namespace vkexec::detail
 

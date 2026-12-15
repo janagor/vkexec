@@ -5,8 +5,8 @@
 #include <array>
 #include <cstdint>
 #include <memory>
-#include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/result.hpp>
 #include <vulkan/vulkan_core.h>
 

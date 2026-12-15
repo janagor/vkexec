@@ -2,12 +2,11 @@ add_library(vkexec_private_headers INTERFACE)
 target_include_directories(vkexec_private_headers INTERFACE "${PROJECT_SOURCE_DIR}/src")
 
 add_subdirectory(vkexec)
-add_subdirectory(vkexec_features)
 if(vkexec_BUILD_PROFILING)
   add_subdirectory(vkexec_profiling)
 endif()
 
-set(vkexec_compiled_targets vkexec vkexec_features)
+set(vkexec_compiled_targets vkexec)
 if(vkexec_BUILD_PROFILING)
   list(APPEND vkexec_compiled_targets vkexec_profiling)
 endif()

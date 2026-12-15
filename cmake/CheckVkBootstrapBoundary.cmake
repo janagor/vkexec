@@ -16,13 +16,8 @@ file(
   "${VKEXEC_SOURCE_DIR}/src/*.cpp"
   "${VKEXEC_SOURCE_DIR}/src/*.hpp")
 foreach(_vkexec_source IN LISTS _vkexec_implementation_sources)
-  if(_vkexec_source MATCHES "/src/vkexec/context.cpp$"
-     OR _vkexec_source MATCHES "/src/vkexec/context_runtime.cpp$"
-     OR _vkexec_source MATCHES "/src/vkexec/detail/vk_bootstrap_[^/]+$")
-    continue()
-  endif()
   file(READ "${_vkexec_source}" _vkexec_contents)
   if(_vkexec_contents MATCHES "VkBootstrap|vkb::")
-    message(FATAL_ERROR "vk-bootstrap leaked outside core adapter: ${_vkexec_source}")
+    message(FATAL_ERROR "vk-bootstrap leaked into the distributed implementation: ${_vkexec_source}")
   endif()
 endforeach()

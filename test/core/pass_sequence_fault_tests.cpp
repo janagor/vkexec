@@ -43,6 +43,31 @@ auto wait_for_host_event(VkCommandBuffer cmd, VkEvent gate) -> void
 }
 }// namespace
 
+namespace {
+std::atomic<std::uint32_t> created_pool_family{ VK_QUEUE_FAMILY_IGNORED };
+
+auto VKAPI_CALL observe_pool_family(VkDevice device,
+  VkCommandPoolCreateInfo const *info,
+  VkAllocationCallbacks const *allocator,
+  VkCommandPool *pool) -> VkResult
+{
+  created_pool_family.store(info->queueFamilyIndex, std::memory_order_relaxed);
+  return vkCreateCommandPool(device, info, allocator, pool);
+}
+}// namespace
+
+TEST_CASE("native recording creates a command pool for the borrowed queue family", "[vkexec][pass][gpu]")
+{
+  auto ctx = vkexec::test::require_context();
+  vkexec::detail::test_vulkan_dispatch dispatch{};
+  dispatch.create_command_pool_ = observe_pool_family;
+  dispatch_reset const installed{ dispatch, *ctx };
+  created_pool_family.store(VK_QUEUE_FAMILY_IGNORED, std::memory_order_relaxed);
+  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
+  REQUIRE(stdexec::sync_wait(std::move(work)).has_value());
+  CHECK(created_pool_family.load(std::memory_order_relaxed) == ctx->queue_family());
+}
+
 TEST_CASE("native recording connects lazily and fuses three callbacks in order", "[vkexec][gpu][sequence]")
 {
   auto ctx = vkexec::test::require_context();
@@ -72,7 +97,7 @@ TEST_CASE("native recording connects lazily and fuses three callbacks in order",
   CHECK(command_allocations.load(std::memory_order_relaxed) == 1);
   CHECK(sequence_submits.load(std::memory_order_relaxed) == 1);
   CHECK(observed_commands == 1);
-  CHECK(observed_queue == ctx->compute_queue());
+  CHECK(observed_queue == ctx->queue());
 }
 
 TEST_CASE("when_all submits independent sequences separately", "[vkexec][gpu][sequence]")
@@ -141,7 +166,7 @@ TEST_CASE("native recording waits for event-blocked GPU retirement", "[vkexec][g
   REQUIRE(was_submitted);
   REQUIRE_FALSE(early);
   REQUIRE(completed);
-  CHECK(recorded_on == ctx->host_agent_thread_id());
+  CHECK(recorded_on == vkexec::detail::context_access::host_agent_thread_id(*ctx));
   CHECK(sequence_submits.load(std::memory_order_relaxed) == 1);
   CHECK(counts.stopped_.load() == static_cast<int>(cancel));
   CHECK(counts.values_.load() == static_cast<int>(!cancel));
@@ -188,7 +213,7 @@ TEST_CASE("standalone schedule submits a marker and waits behind outstanding que
   CHECK(counts.exactly_one());
   CHECK(sequence_submits.load(std::memory_order_relaxed) == 1);
   CHECK(observed_commands == 0);
-  CHECK(observed_queue == ctx->compute_queue());
+  CHECK(observed_queue == ctx->queue());
 }
 
 TEST_CASE("then runs after the first native submission and before the next record", "[vkexec][gpu][sequence]")

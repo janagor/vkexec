@@ -10,7 +10,7 @@ Wrap a recording adaptor to measure its GPU commands.
 ```cpp
 #include <vkexec_profiling/profiling.hpp>
 
-auto profiler = vkexec::profiling::profiler::create(ctx);
+auto profiler = vkexec::profiling::profiler::create(physical_device, ctx.device());
 auto graph = stdexec::schedule(ctx.get_scheduler())
   | vkexec::profiling::profiled(*profiler, "first", vkexec::record(record_first))
   | vkexec::record(dependency)
@@ -30,7 +30,7 @@ begin and end its own rendering scope internally.
 ```cpp
 #include <vkexec_profiling/manual_capture.hpp>
 
-auto profiler = vkexec::profiling::profiler::create(ctx);
+auto profiler = vkexec::profiling::profiler::create(physical_device, ctx.device());
 auto capture = vkexec::profiling::manual_capture::create(
   *profiler, ctx, command_buffer, queue);
 {
@@ -79,9 +79,7 @@ events. Once `max_completed_events_` is reached, later events are dropped and
 abandonment of an unsubmitted capture. A region lasting longer than the full
 period of its queue family's valid timestamp bits has an ambiguous duration.
 
-The profiler retains the context runtime. For adopted contexts, the embedder
-must keep the borrowed Vulkan device and physical device alive until profiler
-and capture handles are destroyed.
+The profiler and captures borrow the Vulkan device. Keep it alive until all profiler and capture handles have been destroyed.
 
 ## Chrome Trace export
 

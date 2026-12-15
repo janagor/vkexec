@@ -18,7 +18,7 @@ add_executable(vkexec_custom_allocator main.cpp vma_allocator.cpp vma.cpp)
 set_source_files_properties(vma.cpp PROPERTIES SKIP_LINTING ON)
 target_include_directories(vkexec_custom_allocator PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(
-  vkexec_custom_allocator PRIVATE vkexec::vkexec vkexec::vkexec_options vkexec::vkexec_warnings vkexec_exception_options)
+  vkexec_custom_allocator PRIVATE vkexec_example_device vkexec::vkexec vkexec::vkexec_options vkexec::vkexec_warnings vkexec_exception_options)
 if(TARGET GPUOpen::VulkanMemoryAllocator)
   target_link_libraries(vkexec_custom_allocator PRIVATE GPUOpen::VulkanMemoryAllocator)
 else()

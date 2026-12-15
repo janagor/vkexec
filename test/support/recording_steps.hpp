@@ -12,7 +12,7 @@ template<class Record> struct callback_pass_step
 {
   VKEXEC_NO_UNIQUE_ADDRESS Record record_fn_;
 
-  auto record(context &ctx, VkCommandBuffer cmd) -> status { return record_fn_(ctx, cmd); }
+  auto record(queue_context &ctx, VkCommandBuffer cmd) -> status { return record_fn_(ctx, cmd); }
 };
 
 template<class Record, class AfterGpu> struct callback_after_gpu_pass_step
@@ -20,7 +20,7 @@ template<class Record, class AfterGpu> struct callback_after_gpu_pass_step
   VKEXEC_NO_UNIQUE_ADDRESS Record record_fn_;
   VKEXEC_NO_UNIQUE_ADDRESS AfterGpu after_gpu_fn_;
 
-  auto record(context &ctx, VkCommandBuffer cmd) -> status { return record_fn_(ctx, cmd); }
+  auto record(queue_context &ctx, VkCommandBuffer cmd) -> status { return record_fn_(ctx, cmd); }
 
   auto after_gpu() -> decltype(auto) { return after_gpu_fn_(); }
 };

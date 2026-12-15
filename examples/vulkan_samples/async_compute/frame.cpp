@@ -8,8 +8,8 @@
 #include "sync_wait_helpers.hpp"
 #include <cstdint>
 #include <filesystem>
-#include <vkexec/context.hpp>
 #include <vkexec/error_helpers.hpp>
+#include <vkexec/queue_context.hpp>
 
 
 #include <vkexec/pass.hpp>
@@ -30,11 +30,11 @@ namespace {
 
   struct separated_frame final : frame_execution
   {
-    vkexec::context *ctx_;
+    vkexec::queue_context *ctx_;
     VkFence fence_{ VK_NULL_HANDLE };
-    std::vector<VkCommandBuffer> commands_;
+    std::vector<VkCommandPool> pools_;
 
-    explicit separated_frame(vkexec::context &ctx) : ctx_(&ctx)
+    explicit separated_frame(vkexec::queue_context &ctx) : ctx_(&ctx)
     {
       VkFenceCreateInfo info{};
       info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
@@ -50,23 +50,23 @@ namespace {
 
     ~separated_frame() override
     {
-      if (!commands_.empty()) { wait(); }
+      if (!pools_.empty()) { wait(); }
       vkDestroyFence(ctx_->device(), fence_, nullptr);
     }
 
     auto wait() -> void override
     {
-      if (commands_.empty()) { return; }
+      if (pools_.empty()) { return; }
       auto const result = vkWaitForFences(ctx_->device(), 1, &fence_, VK_TRUE, UINT64_MAX);
       if (result != VK_SUCCESS) {
         vkexec::examples::abort_with_error(vkexec::make_vk_error(result, "wait for composite submission"));
       }
-      for (VkCommandBuffer command : commands_) { ctx_->free_command_buffer(command); }
-      commands_.clear();
+      for (VkCommandPool pool : pools_) { vkDestroyCommandPool(ctx_->device(), pool, nullptr); }
+      pools_.clear();
     }
   };
 
-  auto render_frame(vkexec::context &ctx,
+  auto render_frame(vkexec::queue_context &ctx,
     frame_resources const &frame,
     vkexec::examples::gltf_mesh_data const &scene,
     VkBuffer vertices,
@@ -74,51 +74,62 @@ namespace {
     vkexec::examples::swapchain_image present_frame,
     vkexec::examples::glfw_window &win) -> void
   {
-    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
-                | vkexec::record([&](VkCommandBuffer cmd) -> void {
-                    record_commands(frame,
-                      scene,
-                      vertices,
-                      indices,
-                      present_frame,
-                      win,
-                      cmd,
-                      frame_phase::all,
-                      false,
-                      VK_QUEUE_FAMILY_IGNORED,
-                      VK_QUEUE_FAMILY_IGNORED);
-                  });
-    vkexec::examples::sync_wait_graph(std::move(work));
+    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::record([&](VkCommandBuffer cmd) -> void {
+      record_commands(frame,
+        scene,
+        vertices,
+        indices,
+        present_frame,
+        win,
+        cmd,
+        frame_phase::all,
+        false,
+        VK_QUEUE_FAMILY_IGNORED,
+        VK_QUEUE_FAMILY_IGNORED);
+    });
+    vkexec::examples::sync_wait_graph(work);
     win.present(present_frame);
   }
 
   struct command_list
   {
-    vkexec::context *ctx_{ nullptr };
-    std::vector<VkCommandBuffer> commands_;
+    VkDevice device_;
+    std::vector<VkCommandPool> pools_;
 
-    explicit command_list(vkexec::context &ctx) : ctx_(&ctx) {}
+    explicit command_list(VkDevice device) : device_(device) { pools_.reserve(3); }
     command_list(command_list const &) = delete;
     auto operator=(command_list const &) -> command_list & = delete;
     command_list(command_list &&) = delete;
     auto operator=(command_list &&) -> command_list & = delete;
     ~command_list()
     {
-      if (ctx_ == nullptr) { return; }
-      for (VkCommandBuffer command : commands_) {
-        (void)vkResetCommandBuffer(command, 0);
-        ctx_->free_command_buffer(command);
-      }
+      for (VkCommandPool pool : pools_) { vkDestroyCommandPool(device_, pool, nullptr); }
     }
 
-    auto begin(vkexec::queue_ref queue) -> VkCommandBuffer
+    auto begin(std::uint32_t family) -> VkCommandBuffer
     {
-      auto allocated = ctx_->allocate_command_buffer(queue);
-      if (!allocated) { vkexec::examples::abort_with_error(allocated.error()); }
-      VkCommandBuffer command = vkexec::expected_take(allocated);
-      commands_.push_back(command);
+      VkCommandPoolCreateInfo pool_info{};
+      pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+      pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+      pool_info.queueFamilyIndex = family;
+      VkCommandPool pool = VK_NULL_HANDLE;
+      if (auto result = vkCreateCommandPool(device_, &pool_info, nullptr, &pool); result != VK_SUCCESS) {
+        vkexec::examples::abort_with_error(vkexec::make_vk_error(result, "create frame command pool"));
+      }
+      pools_.push_back(pool);
+
+      VkCommandBufferAllocateInfo allocation{};
+      allocation.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+      allocation.commandPool = pool;
+      allocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+      allocation.commandBufferCount = 1;
+      VkCommandBuffer command = VK_NULL_HANDLE;
+      if (auto result = vkAllocateCommandBuffers(device_, &allocation, &command); result != VK_SUCCESS) {
+        vkexec::examples::abort_with_error(vkexec::make_vk_error(result, "allocate frame command buffer"));
+      }
       VkCommandBufferBeginInfo info{};
       info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+      info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
       if (vkBeginCommandBuffer(command, &info) != VK_SUCCESS) {
         vkexec::examples::fail_check("vkBeginCommandBuffer failed");
       }
@@ -130,14 +141,10 @@ namespace {
       if (vkEndCommandBuffer(command) != VK_SUCCESS) { vkexec::examples::fail_check("vkEndCommandBuffer failed"); }
     }
 
-    auto release() -> std::vector<VkCommandBuffer>
-    {
-      ctx_ = nullptr;
-      return std::move(commands_);
-    }
+    auto release() -> std::vector<VkCommandPool> { return std::exchange(pools_, {}); }
   };
 
-  auto submit_or_idle(vkexec::context &ctx, vkexec::status const &result) -> void
+  auto submit_or_idle(vkexec::queue_context &ctx, vkexec::status const &result) -> void
   {
     if (!result) {
       (void)vkDeviceWaitIdle(ctx.device());
@@ -145,20 +152,20 @@ namespace {
     }
   }
 
-  auto submit_separated(vkexec::context &ctx,
+  auto submit_separated(vkexec::queue_context &ctx,
     frame_resources const &frame,
     vkexec::examples::gltf_mesh_data const &scene,
     VkBuffer vertices,
     VkBuffer indices,
     vkexec::examples::swapchain_image present_frame,
     vkexec::examples::glfw_window &win,
-    vkexec::queue_ref compute_queue) -> std::unique_ptr<frame_execution>
+    vkexec::queue_context &compute_ctx) -> std::unique_ptr<frame_execution>
   {
-    bool const transfer = compute_queue.family_ != ctx.graphics_queue_family();
-    auto const graphics_family = ctx.graphics_queue_family();
-    auto const compute_family = compute_queue.family_;
-    command_list commands{ ctx };
-    VkCommandBuffer graphics = commands.begin(ctx.graphics_queue_ref());
+    bool const transfer = compute_ctx.queue_family() != ctx.queue_family();
+    auto const graphics_family = ctx.queue_family();
+    auto const compute_family = compute_ctx.queue_family();
+    command_list commands{ ctx.device() };
+    VkCommandBuffer graphics = commands.begin(graphics_family);
     record_commands(frame,
       scene,
       vertices,
@@ -171,7 +178,7 @@ namespace {
       graphics_family,
       compute_family);
     commands.end(graphics);
-    VkCommandBuffer compute = commands.begin(compute_queue);
+    VkCommandBuffer compute = commands.begin(compute_family);
     record_commands(frame,
       scene,
       vertices,
@@ -184,7 +191,7 @@ namespace {
       graphics_family,
       compute_family);
     commands.end(compute);
-    VkCommandBuffer composite = commands.begin(ctx.graphics_queue_ref());
+    VkCommandBuffer composite = commands.begin(graphics_family);
     record_commands(frame,
       scene,
       vertices,
@@ -202,9 +209,8 @@ namespace {
     std::array<VkCommandBuffer, 1> graphics_commands{ graphics };
     std::array<vkexec::semaphore_submit, 1> graphics_signals{ vkexec::semaphore_submit{
       .semaphore_ = frame.graphics_done_ } };
-    submit_or_idle(ctx,
-      ctx.submit(vkexec::queue_submit{
-        .command_buffers_ = graphics_commands, .signals_ = graphics_signals, .queue_ = ctx.graphics_queue() }));
+    submit_or_idle(
+      ctx, ctx.submit(vkexec::queue_submit{ .command_buffers_ = graphics_commands, .signals_ = graphics_signals }));
 
     // Ownership transfers use barriers without maintenance8's all-stages flag.
     // Wait for ALL_COMMANDS so the acquire operation is in the semaphore's scope.
@@ -214,10 +220,8 @@ namespace {
     std::array<vkexec::semaphore_submit, 1> compute_signals{ vkexec::semaphore_submit{
       .semaphore_ = frame.compute_done_ } };
     submit_or_idle(ctx,
-      ctx.submit(vkexec::queue_submit{ .command_buffers_ = compute_commands,
-        .waits_ = compute_waits,
-        .signals_ = compute_signals,
-        .queue_ = compute_queue.queue_ }));
+      compute_ctx.submit(vkexec::queue_submit{
+        .command_buffers_ = compute_commands, .waits_ = compute_waits, .signals_ = compute_signals }));
 
     std::array<VkCommandBuffer, 1> const composite_commands{ composite };
     std::array<vkexec::semaphore_submit, 1> const composite_waits{ vkexec::semaphore_submit{
@@ -229,16 +233,15 @@ namespace {
       ctx.submit(vkexec::queue_submit{ .command_buffers_ = composite_commands,
         .waits_ = composite_waits,
         .signals_ = composite_signals,
-        .fence_ = execution->fence_,
-        .queue_ = ctx.graphics_queue() }));
-    execution->commands_ = commands.release();
+        .fence_ = execution->fence_ }));
+    execution->pools_ = commands.release();
     win.present(present_frame, present_frame.render_finished_);
     return execution;
   }
 
 }// namespace
 
-auto start_frame(vkexec::context &ctx,
+auto start_frame(vkexec::queue_context &ctx,
   frame_resources const &frame,
   vkexec::examples::gltf_mesh_data const &scene,
   VkBuffer vertices,
@@ -246,13 +249,13 @@ auto start_frame(vkexec::context &ctx,
   vkexec::examples::swapchain_image present_frame,
   vkexec::examples::glfw_window &win,
   queue_mode mode,
-  vkexec::queue_ref compute_queue) -> std::unique_ptr<frame_execution>
+  vkexec::queue_context &compute_ctx) -> std::unique_ptr<frame_execution>
 {
   if (mode == queue_mode::single) {
     render_frame(ctx, frame, scene, vertices, indices, present_frame, win);
     return nullptr;
   }
-  return submit_separated(ctx, frame, scene, vertices, indices, present_frame, win, compute_queue);
+  return submit_separated(ctx, frame, scene, vertices, indices, present_frame, win, compute_ctx);
 }
 
 

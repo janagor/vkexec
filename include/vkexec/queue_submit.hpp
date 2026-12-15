@@ -2,7 +2,7 @@
 #define VKEXEC_QUEUE_SUBMIT_HPP
 
 //! \file
-//! Legacy Vulkan queue submit description for `context::submit`.
+//! Legacy Vulkan queue submit description for `queue_context::submit`.
 
 #include <vulkan/vulkan.h>
 
@@ -36,9 +36,7 @@ struct semaphore_submit
  * and non-ALL_COMMANDS signal stages fail with
  * `errc::unsupported`.
  *
- * When `queue` is null, `context::submit` uses the context compute queue.
- *
- * @see context::submit, semaphore_submit
+ * @see queue_context::submit, semaphore_submit
  */
 struct queue_submit
 {
@@ -48,8 +46,6 @@ struct queue_submit
   // NOLINTNEXTLINE(readability-redundant-member-init) -- keep for designated-init call sites
   std::span<semaphore_submit const> signals_{};
   VkFence fence_{ VK_NULL_HANDLE };
-  //! Defaults to the context compute queue when null.
-  VkQueue queue_{ VK_NULL_HANDLE };
 };
 
 }// namespace vkexec

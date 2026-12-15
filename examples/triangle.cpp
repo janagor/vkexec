@@ -30,7 +30,7 @@ auto run() -> int
     if (!image) { continue; }
     auto const render_pass = win.render_pass();
     auto work =
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+      stdexec::schedule(ctx.get_scheduler())
       | vkexec::record([frame = *image, render_pass, native_pipeline = pipeline.handle()](VkCommandBuffer cmd) -> void {
           begin_color_pass(cmd, render_pass, frame.framebuffer_, frame.extent_, background);
           vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, native_pipeline);

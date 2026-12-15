@@ -70,7 +70,7 @@ public:
 
   ~profiled_pass_step() = default;
 
-  auto record(context &ctx, VkCommandBuffer cmd, vkexec::detail::pass_recording_info const &info) -> status
+  auto record(queue_context &ctx, VkCommandBuffer cmd, vkexec::detail::pass_recording_info const &info) -> status
   {
     constexpr std::uint32_t queries_per_region = 2;
     constexpr std::uint32_t end_offset = 1;

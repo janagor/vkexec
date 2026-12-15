@@ -14,9 +14,9 @@
 
 #include "native_compute.hpp"
 #include "native_memory.hpp"
-#include <vkexec/context.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 
@@ -195,16 +195,17 @@ inline auto check(vkexec::status result) -> void
 [[nodiscard]] inline auto half_extent(VkExtent2D extent) -> VkExtent2D
 { return VkExtent2D{ .width = std::max(1U, extent.width / 2), .height = std::max(1U, extent.height / 2) }; }
 
-[[nodiscard]] inline auto make_bloom_image(vkexec::context &ctx, VkExtent2D extent) -> bloom_image
+[[nodiscard]] inline auto make_bloom_image(VkPhysicalDevice physical, VkDevice device, VkExtent2D extent) -> bloom_image
 {
-  auto image = vkexec::examples::require_value(vkexec::examples::allocated_image::make(
-    ctx, vkexec::examples::image_2d_info(extent, hdr_format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT)));
+  auto image = vkexec::examples::require_value(vkexec::examples::allocated_image::make(physical,
+    device,
+    vkexec::examples::image_2d_info(extent, hdr_format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT)));
   auto view = vkexec::examples::require_value(
-    vkexec::examples::image_view::make(ctx.device(), image.handle(), hdr_format, vkexec::examples::whole_mip()));
+    vkexec::examples::image_view::make(device, image.handle(), hdr_format, vkexec::examples::whole_mip()));
   return bloom_image{ .image_ = std::move(image), .view_ = std::move(view), .extent_ = extent };
 }
 
-[[nodiscard]] inline auto make_compute_pipelines(vkexec::context &ctx, std::filesystem::path const &shader_dir)
+[[nodiscard]] inline auto make_compute_pipelines(vkexec::queue_context &ctx, std::filesystem::path const &shader_dir)
   -> compute_pipelines
 {
   std::array const types{
@@ -246,7 +247,8 @@ inline auto check(vkexec::status result) -> void
   light_data const &light) -> frame_resources
 {
   auto &ctx = win.ctx();
-  auto shadow_result = vkexec::examples::offscreen_target::create(ctx,
+  auto shadow_result = vkexec::examples::offscreen_target::create(win.physical_device(),
+    ctx.device(),
     vkexec::examples::offscreen_target_config{
       .extent_ = { .width = shadow_extent, .height = shadow_extent },
       .color_formats_ = {},
@@ -255,7 +257,8 @@ inline auto check(vkexec::status result) -> void
     });
   if (!shadow_result) { vkexec::examples::abort_with_error(shadow_result.error()); }
   auto shadow = std::move(*shadow_result);
-  auto hdr_result = vkexec::examples::offscreen_target::create(ctx,
+  auto hdr_result = vkexec::examples::offscreen_target::create(win.physical_device(),
+    ctx.device(),
     vkexec::examples::offscreen_target_config{
       .extent_ = scaled_extent(win.extent()),
       .color_formats_ = { hdr_format },
@@ -271,18 +274,22 @@ inline auto check(vkexec::status result) -> void
   for (VkExtent2D &level : levels) {
     level_extent = half_extent(level_extent);
     level = level_extent;
-    bloom.push_back(make_bloom_image(ctx, level));
+    bloom.push_back(make_bloom_image(win.physical_device(), ctx.device(), level));
   }
   for (std::size_t level = bloom_levels - 1; level > 0; --level) {
-    bloom.push_back(make_bloom_image(ctx, levels.at(level - 1)));
+    bloom.push_back(make_bloom_image(win.physical_device(), ctx.device(), levels.at(level - 1)));
   }
 
-  auto camera_buffer = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(ctx,
+  auto camera_buffer = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.physical_device(),
+    ctx.device(),
     sizeof(vkexec::examples::camera_data),
     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
-  auto light_buffer = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(
-    ctx, sizeof(light_data), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
+  auto light_buffer = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.physical_device(),
+    ctx.device(),
+    sizeof(light_data),
+    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   std::memcpy(light_buffer.mapped().data(), &light, sizeof(light));
   check(light_buffer.flush());
 
@@ -372,7 +379,7 @@ inline auto check(vkexec::status result) -> void
   return frame;
 }
 
-inline auto destroy_frame(vkexec::context &ctx, frame_resources &frame) -> void
+inline auto destroy_frame(vkexec::queue_context &ctx, frame_resources &frame) -> void
 {
   for (bloom_pass const &pass : frame.passes_) { pass.pipeline_->free(pass.set_); }
   if (frame.graphics_done_ != VK_NULL_HANDLE) { vkDestroySemaphore(ctx.device(), frame.graphics_done_, nullptr); }

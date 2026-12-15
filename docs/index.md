@@ -3,7 +3,8 @@
 vkexec composes Vulkan work with stdexec senders. A scheduler supplies the Vulkan queue and `record` supplies the commands.
 
 ```cpp
-auto work = stdexec::schedule(ctx->get_scheduler())
+vkexec::queue_context ctx{device, queue, queue_family_index};
+auto work = stdexec::schedule(ctx.get_scheduler())
   | vkexec::record(record_commands);
 auto completion = stdexec::sync_wait(std::move(work));
 ```

@@ -4,7 +4,6 @@
 #include "native_memory.hpp"
 #include "sync_wait_helpers.hpp"
 
-#include <vkexec/context.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -73,33 +72,36 @@ namespace detail {
 
 }// namespace detail
 
-[[nodiscard]] inline auto load_smoke_ktx_texture(context &ctx) -> ktx_texture
+[[nodiscard]] inline auto load_smoke_ktx_texture(VkPhysicalDevice physical, VkDevice device) -> ktx_texture
 {
   constexpr VkExtent2D extent{ .width = 1, .height = 1 };
   constexpr std::array<std::uint8_t, 4> color{ 255, 255, 255, 255 };
   VkFormatProperties properties{};
-  vkGetPhysicalDeviceFormatProperties(ctx.physical_device(), VK_FORMAT_R8G8B8A8_SRGB, &properties);
+  vkGetPhysicalDeviceFormatProperties(physical, VK_FORMAT_R8G8B8A8_SRGB, &properties);
   constexpr VkFormatFeatureFlags required_features =
     VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
   if ((properties.optimalTilingFeatures & required_features) != required_features) {
     fail_check("smoke textures require sampled RGBA8 sRGB images with transfer destination support");
   }
-  auto staging = require_value(
-    allocated_buffer::make(ctx, color.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
+  auto staging = require_value(allocated_buffer::make(
+    physical, device, color.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   std::memcpy(staging.mapped().data(), color.data(), color.size());
   if (auto flushed = staging.flush(); !flushed) { abort_with_error(flushed.error()); }
-  auto image = require_value(allocated_image::make(
-    ctx, image_2d_info(extent, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)));
-  auto view = require_value(image_view::make(ctx.device(), image.handle(), VK_FORMAT_R8G8B8A8_SRGB, whole_mip()));
+  auto image = require_value(allocated_image::make(physical,
+    device,
+    image_2d_info(extent, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)));
+  auto view = require_value(image_view::make(device, image.handle(), VK_FORMAT_R8G8B8A8_SRGB, whole_mip()));
   return ktx_texture{
     .image_ = std::move(image), .view_ = std::move(view), .staging_ = std::move(staging), .extent_ = extent
   };
 }
 
-[[nodiscard]] inline auto
-  load_ktx_texture(context &ctx, std::filesystem::path const &path, bool uncompressed_smoke = false) -> ktx_texture
+[[nodiscard]] inline auto load_ktx_texture(VkPhysicalDevice physical,
+  VkDevice device,
+  std::filesystem::path const &path,
+  bool uncompressed_smoke = false) -> ktx_texture
 {
-  if (uncompressed_smoke) { return load_smoke_ktx_texture(ctx); }
+  if (uncompressed_smoke) { return load_smoke_ktx_texture(physical, device); }
   std::ifstream stream(path, std::ios::binary);
   if (!stream) { fail_check("could not open KTX texture"); }
   std::vector<char> const file(std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{});
@@ -152,14 +154,14 @@ namespace detail {
     fail_check("invalid KTX texture payload");
   }
 
-  auto staging = require_value(
-    allocated_buffer::make(ctx, image_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
+  auto staging = require_value(allocated_buffer::make(
+    physical, device, image_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   std::memcpy(staging.mapped().data(), bytes.subspan(payload_offset, image_size).data(), image_size);
   if (auto flushed = staging.flush(); !flushed) { abort_with_error(flushed.error()); }
 
   auto image = require_value(allocated_image::make(
-    ctx, image_2d_info(extent, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)));
-  auto view = require_value(image_view::make(ctx.device(), image.handle(), format, whole_mip()));
+    physical, device, image_2d_info(extent, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)));
+  auto view = require_value(image_view::make(device, image.handle(), format, whole_mip()));
   return ktx_texture{
     .image_ = std::move(image), .view_ = std::move(view), .staging_ = std::move(staging), .extent_ = extent
   };

@@ -4,11 +4,10 @@
 #include "test_helpers.hpp"
 
 #include <vkexec/config.hpp>
-#include <vkexec/context.hpp>
-#include <vkexec/detail/object_synchronization.hpp>
 #include <vkexec/detail/submission.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/submit_scope.hpp>
 
@@ -153,10 +152,10 @@ struct recording_receiver
 
 struct dispatch_reset
 {
-  explicit dispatch_reset(vkexec::detail::test_vulkan_dispatch &dispatch, vkexec::context const &ctx)
+  explicit dispatch_reset(vkexec::detail::test_vulkan_dispatch &dispatch, vkexec::queue_context const &ctx)
   {
     dispatch.device_ = ctx.device();
-    dispatch.queues_ = { ctx.compute_queue(), ctx.graphics_queue(), ctx.present_queue() };
+    dispatch.queues_ = { ctx.queue() };
     vkexec::detail::set_test_vulkan_dispatch(&dispatch);
   }
 
@@ -204,7 +203,7 @@ struct failing_record_step
   int *recorded_{ nullptr };
   bool fail_{ false };
 
-  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
+  auto record(vkexec::queue_context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
   {
     ++(*recorded_);
     if (fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
@@ -212,7 +211,7 @@ struct failing_record_step
   }
 };
 
-[[nodiscard]] inline auto recorded_scope(vkexec::context &ctx) -> vkexec::detail::submit_scope
+[[nodiscard]] inline auto recorded_scope(vkexec::queue_context &ctx) -> vkexec::detail::submit_scope
 {
   auto opened = vkexec::detail::submit_scope::open(ctx);
   REQUIRE(opened.has_value());
@@ -222,7 +221,7 @@ struct failing_record_step
 }
 
 inline std::atomic<VkResult> injected_submit_result{ VK_ERROR_DEVICE_LOST };
-[[nodiscard]] inline auto event_blocked_scope(vkexec::context &ctx, VkEvent gate) -> vkexec::detail::submit_scope
+[[nodiscard]] inline auto event_blocked_scope(vkexec::queue_context &ctx, VkEvent gate) -> vkexec::detail::submit_scope
 {
   auto opened = vkexec::detail::submit_scope::open(ctx);
   REQUIRE(opened.has_value());

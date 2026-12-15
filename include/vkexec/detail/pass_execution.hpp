@@ -6,7 +6,7 @@ namespace vkexec::detail {
 { return lhs.queue_ == rhs.queue_ && lhs.family_ == rhs.family_; }
 
 template<class Steps>
-[[nodiscard]] auto record_external(context &ctx, VkCommandBuffer cmd, queue_ref queue, Steps &steps) -> status
+[[nodiscard]] auto record_external(queue_context &ctx, VkCommandBuffer cmd, queue_ref queue, Steps &steps) -> status
 {
   if (cmd == VK_NULL_HANDLE || queue.queue_ == VK_NULL_HANDLE || queue.family_ == VK_QUEUE_FAMILY_IGNORED) {
     return fail(errc::invalid_argument, "recording requires a command buffer and queue");

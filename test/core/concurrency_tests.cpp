@@ -3,8 +3,7 @@
 #include "test_helpers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
-#include <vkexec/context.hpp>
-#include <vkexec/detail/object_synchronization.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/submit_scope.hpp>
 #include <vulkan/vulkan_core.h>
@@ -78,7 +77,9 @@ TEST_CASE("concurrent submit scopes reuse command pools", "[vkexec][concurrency]
 
 TEST_CASE("queue guards and host enqueue withstand contention", "[vkexec][concurrency][gpu]")
 {
-  auto ctx = vkexec::test::require_context();
+  auto device = vkexec::test::require_device();
+  auto const queue = device.queue();
+  auto ctx = std::make_unique<vkexec::queue_context>(device.device(), queue.queue_, queue.family_);
   std::barrier start{ thread_count };
   std::atomic<int> enqueued{ 0 };
   std::atomic<int> executed{ 0 };
@@ -86,7 +87,7 @@ TEST_CASE("queue guards and host enqueue withstand contention", "[vkexec][concur
     start.arrive_and_wait();
     for (int iteration = 0; iteration < stress_iterations(); ++iteration) {
       {
-        auto guard = ctx->lock_queue(ctx->compute_queue());
+        auto guard = ctx->lock_queue();
       }
       auto result = ::vkexec::detail::context_access::enqueue_host(
         *ctx, [&executed]() noexcept -> void { executed.fetch_add(1, std::memory_order_relaxed); });
@@ -102,7 +103,7 @@ TEST_CASE("queue guards and host enqueue withstand contention", "[vkexec][concur
   REQUIRE(executed.load() == enqueued.load());
 }
 
-TEST_CASE("direct command buffers submit concurrently", "[vkexec][concurrency][gpu]")
+TEST_CASE("command buffers submit concurrently on the context queue", "[vkexec][concurrency][gpu]")
 {
   auto ctx = vkexec::test::require_context();
   std::barrier start{ thread_count };
@@ -110,16 +111,12 @@ TEST_CASE("direct command buffers submit concurrently", "[vkexec][concurrency][g
   auto submit = [&]() -> void {
     start.arrive_and_wait();
     for (int iteration = 0; iteration < stress_iterations(); ++iteration) {
-      auto allocated = ctx->allocate_command_buffer();
-      if (!allocated) { return; }
-      VkCommandBuffer cmd = vkexec::expected_take(allocated);
-      VkCommandBufferBeginInfo begin{};
-      begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-      if (vkBeginCommandBuffer(cmd, &begin) == VK_SUCCESS && vkEndCommandBuffer(cmd) == VK_SUCCESS
-          && ctx->submit_and_wait(cmd).has_value()) {
+      auto opened = vkexec::detail::submit_scope::open(*ctx);
+      if (!opened) { return; }
+      auto scope = vkexec::expected_take(opened);
+      if (scope.end_recording() && vkexec::detail::context_access::submit_and_wait(*ctx, scope.cmd_)) {
         completed.fetch_add(1, std::memory_order_relaxed);
       }
-      ctx->free_command_buffer(cmd);
     }
   };
   std::array<std::thread, thread_count> threads;

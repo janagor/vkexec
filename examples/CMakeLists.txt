@@ -32,6 +32,7 @@ if(vkexec_BUILD_PROFILING)
             vkexec::vkexec
             vkexec::profiling
             vkexec_example_memory
+            vkexec_example_device
             vkexec_exception_options)
   set_target_properties(gpu_profiling PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   vkexec_configure_linker(gpu_profiling)
@@ -113,3 +114,7 @@ vkexec_configure_linker(graphics_execution)
 vkexec_configure_linker(particles)
 vkexec_configure_linker(layers)
 vkexec_configure_linker(mesh)
+
+foreach(example compute compute_execution sort passes spirv)
+  target_link_libraries(${example} PRIVATE vkexec_example_device)
+endforeach()

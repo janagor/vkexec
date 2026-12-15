@@ -6,7 +6,7 @@ Replace `custom_pass` and specialized compute adaptors with `record`. Prepare pi
 
 Move resource allocation into application code and pass Vulkan handles to recordings. The old VMA target and allocator concept have been removed from the installed package. The [custom allocator example](../guides/custom-allocator.md) shows how to use VMA with `record`.
 
-Context changes are planned for PR 5, and custom wait and external recording changes for PR 6.
+Replace `factory::make_context` and `factory::adopt_context` with application-owned Vulkan setup and `queue_context`. Replace `on_queue` with scheduling on the context for the desired queue. Keep each queue context alive through its schedulers, senders, and operations. Custom wait and external recording changes are planned for PR 6.
 
 ## Drawing
 

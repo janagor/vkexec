@@ -6,10 +6,10 @@
 
 #include <stdexec/execution.hpp>
 #include <vkexec/config.hpp>
-#include <vkexec/context.hpp>
 #include <vkexec/detail/stop.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
@@ -38,17 +38,16 @@ namespace vkexec::detail {
  */
 struct submit_scope
 {
-  context_handle state_;
+  queue_context *state_{ nullptr };
   VkCommandPool pool_{ VK_NULL_HANDLE };
   VkCommandBuffer cmd_{ VK_NULL_HANDLE };
-  queue_ref queue_{};
 
   submit_scope() = default;
   submit_scope(submit_scope const &) = delete;
   auto operator=(submit_scope const &) -> submit_scope & = delete;
 
   submit_scope(submit_scope &&other) noexcept
-    : state_(std::move(other.state_)), pool_(other.pool_), cmd_(other.cmd_), queue_(other.queue_)
+    : state_(std::exchange(other.state_, nullptr)), pool_(other.pool_), cmd_(other.cmd_)
   {
     other.pool_ = VK_NULL_HANDLE;
     other.cmd_ = VK_NULL_HANDLE;
@@ -58,10 +57,9 @@ struct submit_scope
   {
     if (this == &other) { return *this; }
     release();
-    state_ = std::move(other.state_);
+    state_ = std::exchange(other.state_, nullptr);
     pool_ = other.pool_;
     cmd_ = other.cmd_;
-    queue_ = other.queue_;
     other.pool_ = VK_NULL_HANDLE;
     other.cmd_ = VK_NULL_HANDLE;
     return *this;
@@ -70,12 +68,11 @@ struct submit_scope
   ~submit_scope() { release(); }
 
   /**
-   * Checks out a compute-family command pool, begins recording, and returns an open scope.
+   * Checks out a command pool for the context queue family, begins recording, and returns an open scope.
    *
    * @param host Context that owns the command pool.
    */
-  [[nodiscard]] static auto open(context &host) -> result<submit_scope>;
-  [[nodiscard]] static auto open(context &host, queue_ref queue) -> result<submit_scope>;
+  [[nodiscard]] static auto open(queue_context &host) -> result<submit_scope>;
 
   //! Ends Vulkan recording on `cmd` (`vkEndCommandBuffer`).
   // NOLINTNEXTLINE(readability-make-member-function-const) -- ends Vulkan recording; not logically const
@@ -91,10 +88,9 @@ struct submit_scope
 /**
  * Waits for GPU work then destroys `semaphore`/`fence`.
  *
- * Safe when handles are null. Uses `fallback_queue` only if a queue wait is required.
+ * Safe when handles are null. Uses the context queue only if a queue wait is required.
  */
-auto reclaim_submission_sync(context const &ctx, VkQueue fallback_queue, VkSemaphore semaphore, VkFence fence) noexcept
-  -> void;
+auto reclaim_submission_sync(queue_context const &ctx, VkSemaphore semaphore, VkFence fence) noexcept -> void;
 
 /**
  * Delivers exactly one completion signal to `receiver`.
@@ -140,8 +136,7 @@ struct enter_submit_scope_sender
   using completion_signatures = stdexec::
     completion_signatures<stdexec::set_value_t(submit_scope), stdexec::set_error_t(error), stdexec::set_stopped_t()>;
 
-  context_handle state_;
-  queue_ref queue_{};
+  queue_context *state_{ nullptr };
 
   // cppcheck-suppress functionStatic
   // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
@@ -149,8 +144,7 @@ struct enter_submit_scope_sender
 
   template<class Receiver> struct op_state
   {
-    context_handle state_;
-    queue_ref queue_{};
+    queue_context *state_{ nullptr };
     Receiver receiver_;
 
     auto start() noexcept -> void
@@ -160,7 +154,7 @@ struct enter_submit_scope_sender
         return;
       }
 
-      if (!state_) {
+      if (state_ == nullptr) {
         stdexec::set_error(
           std::move(receiver_), error{ .code_ = make_error_code(errc::invalid_argument), .detail_ = {} });
         return;
@@ -169,15 +163,13 @@ struct enter_submit_scope_sender
       result<submit_scope> opened;
 #if VKEXEC_HAS_EXCEPTIONS
       try {
-        auto facade = context_access::facade(state_);
-        opened = submit_scope::open(facade, queue_);
+        opened = submit_scope::open(*state_);
       } catch (...) {
         stdexec::set_error(std::move(receiver_), unexpected_exception_error());
         return;
       }
 #else
-      auto facade = context_access::facade(state_);
-      opened = submit_scope::open(facade, queue_);
+      opened = submit_scope::open(*state_);
 #endif
       if (!opened) {
         stdexec::set_error(std::move(receiver_), std::move(opened.error()));
@@ -191,22 +183,20 @@ struct enter_submit_scope_sender
   // cppcheck-suppress functionStatic
   [[nodiscard]] auto connect(Receiver receiver) & noexcept(std::is_nothrow_move_constructible_v<Receiver>)
     -> op_state<Receiver>
-  { return op_state<Receiver>{ state_, queue_, std::move(receiver) }; }
+  { return op_state<Receiver>{ state_, std::move(receiver) }; }
 
   template<class Receiver>
   // cppcheck-suppress functionStatic
   [[nodiscard]] auto connect(Receiver receiver) && noexcept(std::is_nothrow_move_constructible_v<Receiver>)
     -> op_state<Receiver>
-  { return op_state<Receiver>{ std::move(state_), queue_, std::move(receiver) }; }
+  { return op_state<Receiver>{ state_, std::move(receiver) }; }
 };
 
 //! Returns a sender that opens a `submit_scope` on `ctx`; null completes with invalid_argument.
-[[nodiscard]] auto enter_submit_scope(context *ctx) -> enter_submit_scope_sender;
-[[nodiscard]] auto enter_submit_scope(context_handle state) -> enter_submit_scope_sender;
+[[nodiscard]] auto enter_submit_scope(queue_context *ctx) -> enter_submit_scope_sender;
 
 //! Returns a sender that opens a `submit_scope` on `ctx`.
-[[nodiscard]] auto enter_submit_scope(context &ctx) -> enter_submit_scope_sender;
-[[nodiscard]] auto enter_submit_scope(context &ctx, queue_ref queue) -> enter_submit_scope_sender;
+[[nodiscard]] auto enter_submit_scope(queue_context &ctx) -> enter_submit_scope_sender;
 
 /**
  * Sender that submits a fully recorded scope, blocks until the GPU finishes,
@@ -242,19 +232,18 @@ struct submit_and_wait_sender
         return;
       }
 
-      auto facade = context_access::facade(scope_.state_);
-      context *const host = &facade;
+      auto *const host = scope_.state_;
       status submitted;
 #if VKEXEC_HAS_EXCEPTIONS
       try {
-        submitted = host->submit_and_wait(scope_.cmd_, scope_.queue_);
+        submitted = context_access::submit_and_wait(*host, scope_.cmd_);
       } catch (...) {
         scope_.release();
         stdexec::set_error(std::move(receiver_), unexpected_exception_error());
         return;
       }
 #else
-      submitted = host->submit_and_wait(scope_.cmd_, scope_.queue_);
+      submitted = context_access::submit_and_wait(*host, scope_.cmd_);
 #endif
       if (!submitted) {
         scope_.release();
@@ -318,16 +307,15 @@ struct submit_fence_sender
         return;
       }
 
-      auto facade = context_access::facade(scope_.state_);
-      context *const host = &facade;
+      auto *const host = scope_.state_;
       VkFence fence{ VK_NULL_HANDLE };
       VkSemaphore done{ VK_NULL_HANDLE };
 #if VKEXEC_HAS_EXCEPTIONS
       bool submitted_to_gpu = false;
       try {
 #endif
-        if (auto submitted = host->submit_async(scope_.cmd_, &done, &fence, scope_.queue_); !submitted) {
-          reclaim_submission_sync(*host, scope_.queue_.queue_, done, fence);
+        if (auto submitted = context_access::submit_async(*host, scope_.cmd_, &done, &fence); !submitted) {
+          reclaim_submission_sync(*host, done, fence);
           scope_.release();
           stdexec::set_error(std::move(receiver_), std::move(submitted.error()));
           return;
@@ -349,7 +337,7 @@ struct submit_fence_sender
         }
 #if VKEXEC_HAS_EXCEPTIONS
       } catch (...) {
-        if (submitted_to_gpu) { reclaim_submission_sync(*host, scope_.queue_.queue_, done, fence); }
+        if (submitted_to_gpu) { reclaim_submission_sync(*host, done, fence); }
         scope_.release();
         stdexec::set_error(std::move(receiver_), unexpected_exception_error());
       }

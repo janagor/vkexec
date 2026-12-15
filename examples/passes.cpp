@@ -1,9 +1,10 @@
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
+#include "native_device.hpp"
 #include "native_memory.hpp"
 #include "sync_wait_helpers.hpp"
-#include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -38,13 +39,16 @@ constexpr std::uint32_t op_mul = 1;
 // NOLINTNEXTLINE(bugprone-exception-escape)
 static auto run() -> int
 {
-  auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context({ .validation_layers_ = true }));
-  auto values = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, initial));
+  auto device = vkexec::examples::require_value(vkexec::examples::native_device::make({ .validation_layers_ = true }));
+  auto const queue = device.queue();
+  vkexec::queue_context ctx{ device.device(), queue.queue_, queue.family_ };
+  auto values = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(device.physical_device(), device.device(), element_count, initial));
 
   using vkexec::examples::storage_buffer;
   std::array const bindings{ storage_buffer(values.handle(), values.byte_size()) };
   vkexec::examples::native_compute const pipe{
-    ctx->device(), pass_spirv, vkexec::examples::descriptor_types(bindings), sizeof(pass_params)
+    ctx.device(), pass_spirv, vkexec::examples::descriptor_types(bindings), sizeof(pass_params)
   };
   auto *const set = pipe.allocate(bindings);
 
@@ -71,7 +75,7 @@ static auto run() -> int
       0,
       nullptr);
   });
-  auto graph = stdexec::schedule(ctx->get_scheduler()) | dispatch(pass_params{ .value_ = add, .op_ = op_add })
+  auto graph = stdexec::schedule(ctx.get_scheduler()) | dispatch(pass_params{ .value_ = add, .op_ = op_add })
                | dependency | dispatch(pass_params{ .value_ = scale, .op_ = op_mul });
   vkexec::examples::sync_wait_graph(std::move(graph) | vkexec::record(vkexec::examples::compute_visible_to_host));
   if (auto result = values.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }

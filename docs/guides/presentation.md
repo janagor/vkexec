@@ -1,6 +1,6 @@
 # Presentation
 
-Applications own the window, surface, swapchain, image views, and presentation policy. The examples create these resources with GLFW and Vulkan 1.3 and borrow the finished device and queues through `factory::adopt_context`.
+Applications own the window, surface, swapchain, image views, and presentation policy. The examples create these resources with GLFW and Vulkan 1.3 and create a `queue_context` for each queue they use with vkexec. For native presentation on one of those queues, the examples hold its `lock_queue()` guard during `vkQueuePresentKHR`.
 
 The triangle example waits for the image-acquisition fence, records on the graphics queue, and waits for GPU completion before calling `vkQueuePresentKHR`. It keeps each image in `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` when handing it to Vulkan for presentation. The example continues using a suboptimal swapchain. On resize or out-of-date status, it waits for rendering to retire before recreating the swapchain. It keeps older swapchains and their present semaphores alive until it reacquires the replacement’s first presented image and waits on the acquisition fence.
 

@@ -11,8 +11,8 @@
 #include "sync_wait_helpers.hpp"
 
 #include "native_memory.hpp"
-#include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -30,11 +30,11 @@
 namespace vkexec::examples::async_compute {
 namespace {
 
-  auto check_image_formats(vkexec::context &ctx, bool uncompressed_smoke) -> void
+  auto check_image_formats(VkPhysicalDevice physical, bool uncompressed_smoke) -> void
   {
     if (!uncompressed_smoke) {
       VkFormatProperties texture_properties{};
-      vkGetPhysicalDeviceFormatProperties(ctx.physical_device(), VK_FORMAT_ASTC_5x5_SRGB_BLOCK, &texture_properties);
+      vkGetPhysicalDeviceFormatProperties(physical, VK_FORMAT_ASTC_5x5_SRGB_BLOCK, &texture_properties);
       constexpr VkFormatFeatureFlags texture_features =
         static_cast<VkFormatFeatureFlags>(VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)
         | static_cast<VkFormatFeatureFlags>(VK_FORMAT_FEATURE_TRANSFER_DST_BIT);
@@ -43,7 +43,7 @@ namespace {
       }
     }
     VkFormatProperties hdr_properties{};
-    vkGetPhysicalDeviceFormatProperties(ctx.physical_device(), hdr_format, &hdr_properties);
+    vkGetPhysicalDeviceFormatProperties(physical, hdr_format, &hdr_properties);
     constexpr VkFormatFeatureFlags hdr_features =
       static_cast<VkFormatFeatureFlags>(VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)
       | static_cast<VkFormatFeatureFlags>(VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)
@@ -52,7 +52,7 @@ namespace {
       vkexec::examples::fail_check("RGBA16F color, sampled, and storage images are required");
     }
     VkFormatProperties depth_properties{};
-    vkGetPhysicalDeviceFormatProperties(ctx.physical_device(), depth_format, &depth_properties);
+    vkGetPhysicalDeviceFormatProperties(physical, depth_format, &depth_properties);
     constexpr VkFormatFeatureFlags depth_features =
       static_cast<VkFormatFeatureFlags>(VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)
       | static_cast<VkFormatFeatureFlags>(VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)
@@ -83,25 +83,16 @@ namespace {
     return mode;
   }
 
-  [[nodiscard]] auto choose_compute_queue(vkexec::context &ctx, queue_mode mode) -> vkexec::queue_ref
-  {
-    vkexec::queue_ref const dedicated = ctx.compute_queue_ref();
-    if (mode == queue_mode::async && dedicated.queue_ != ctx.graphics_queue()
-        && dedicated.family_ != ctx.graphics_queue_family()) {
-      return dedicated;
-    }
-    return ctx.graphics_queue_ref();
-  }
-
-  auto print_queue_mode(vkexec::context &ctx, queue_mode requested_mode, vkexec::queue_ref compute_queue) -> void
+  auto print_queue_mode(vkexec::queue_context &ctx, queue_mode requested_mode, vkexec::queue_context const &compute)
+    -> void
   {
     char const *mode_name = "shared queue fallback";
     if (requested_mode == queue_mode::single) {
       mode_name = "single queue";
-    } else if (compute_queue.family_ != ctx.graphics_queue_family()) {
+    } else if (compute.queue_family() != ctx.queue_family()) {
       mode_name = "dedicated async compute";
     }
-    std::cout << "graphics family: " << ctx.graphics_queue_family() << "\ncompute family: " << compute_queue.family_
+    std::cout << "graphics family: " << ctx.queue_family() << "\ncompute family: " << compute.queue_family()
               << "\nmode: " << mode_name
               << "\nWASD move, Q/E descend/ascend, right mouse drag to look; close the window to exit\n";
   }
@@ -109,8 +100,8 @@ namespace {
   auto check_queue_expectations(int argc,
     char const *const *argv,
     queue_mode requested_mode,
-    vkexec::context &ctx,
-    vkexec::queue_ref compute_queue) -> void
+    vkexec::queue_context &ctx,
+    vkexec::queue_context const &compute) -> void
   {
     bool expect_shared = false;
     bool expect_dedicated = false;
@@ -121,7 +112,7 @@ namespace {
       expect_dedicated = expect_dedicated || argument == "--expect-queue=dedicated";
     }
     if (expect_shared && expect_dedicated) { vkexec::examples::fail_check("conflicting queue expectations"); }
-    bool const shared_queue = compute_queue.family_ == ctx.graphics_queue_family();
+    bool const shared_queue = compute.queue_family() == ctx.queue_family();
     if (requested_mode == queue_mode::single && !shared_queue) {
       vkexec::examples::fail_check("single queue mode selected a distinct compute family");
     }
@@ -147,21 +138,23 @@ namespace {
       .features_ = features,
     });
     auto &ctx = win.ctx();
-    check_image_formats(ctx, frames_to_run.uncompressed());
-    vkexec::queue_ref const compute_queue = choose_compute_queue(ctx, requested_mode);
-    check_queue_expectations(argc, argv, requested_mode, ctx, compute_queue);
-    print_queue_mode(ctx, requested_mode, compute_queue);
+    check_image_formats(win.physical_device(), frames_to_run.uncompressed());
+    auto &compute_ctx = requested_mode == queue_mode::async ? win.compute_context() : ctx;
+    check_queue_expectations(argc, argv, requested_mode, ctx, compute_ctx);
+    print_queue_mode(ctx, requested_mode, compute_ctx);
 
     auto scene = vkexec::examples::sync_wait_value(
       vkexec::examples::load_gltf_mesh(std::string{ VKEXEC_SAMPLE_ASSET_DIR } + "/bonza/Bonza.gltf", false));
     scene_bounds const bounds = find_bounds(scene.vertices_);
     light_data const light = make_light(bounds);
 
-    auto vertices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(ctx,
+    auto vertices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.physical_device(),
+      ctx.device(),
       std::as_bytes(std::span{ scene.vertices_ }).size(),
       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
-    auto indices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(ctx,
+    auto indices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.physical_device(),
+      ctx.device(),
       std::as_bytes(std::span{ scene.indices_ }).size(),
       VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
@@ -177,15 +170,12 @@ namespace {
     textures.reserve(scene.base_color_textures_.size());
     for (std::string const &texture_path : scene.base_color_textures_) {
       if (texture_path.empty()) { vkexec::examples::fail_check("Bonza material has no base-color texture"); }
-      textures.push_back(
-        vkexec::examples::load_ktx_texture(ctx, asset_dir / "bonza" / texture_path, frames_to_run.uncompressed()));
+      textures.push_back(vkexec::examples::load_ktx_texture(
+        win.physical_device(), ctx.device(), asset_dir / "bonza" / texture_path, frames_to_run.uncompressed()));
     }
-    auto uploads = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
-                   | vkexec::record([&textures](VkCommandBuffer cmd) -> void {
-                       for (auto const &texture : textures) {
-                         vkexec::examples::record_ktx_texture_upload(cmd, texture);
-                       }
-                     });
+    auto uploads = stdexec::schedule(ctx.get_scheduler()) | vkexec::record([&textures](VkCommandBuffer cmd) -> void {
+      for (auto const &texture : textures) { vkexec::examples::record_ktx_texture_upload(cmd, texture); }
+    });
     vkexec::examples::sync_wait_graph(std::move(uploads));
     std::filesystem::path const shader_dir{ VKEXEC_SAMPLE_SHADER_DIR };
     auto compute = make_compute_pipelines(ctx, shader_dir);
@@ -234,7 +224,7 @@ namespace {
       std::memcpy(frame.camera_buffer_.mapped().data(), &camera_uniform, sizeof(camera_uniform));
       check(frame.camera_buffer_.flush());
       in_flight.at(frame_index) = start_frame(
-        ctx, frame, scene, vertices.handle(), indices.handle(), present_frame, win, requested_mode, compute_queue);
+        ctx, frame, scene, vertices.handle(), indices.handle(), present_frame, win, requested_mode, compute_ctx);
       frames_to_run.schedule();
       if (!in_flight.at(frame_index)) { frames_to_run.complete(); }
       frame.initialized_ = true;

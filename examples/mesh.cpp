@@ -13,7 +13,7 @@
 #include "glfw_window.hpp"
 #include "load_gltf_mesh.hpp"
 #include "sync_wait_helpers.hpp"
-#include "vkexec/context.hpp"
+#include "vkexec/queue_context.hpp"
 
 namespace {
 constexpr std::uint32_t window_width = 800;
@@ -40,11 +40,13 @@ static auto run() -> int
     .depth_ = true });
   auto mesh_data = vkexec::examples::sync_wait_value(vkexec::examples::load_gltf_mesh(gltf_path));
 
-  auto vertices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.ctx(),
+  auto vertices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.physical_device(),
+    win.ctx().device(),
     std::as_bytes(std::span{ mesh_data.vertices_ }).size(),
     VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
-  auto indices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.ctx(),
+  auto indices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.physical_device(),
+    win.ctx().device(),
     std::as_bytes(std::span{ mesh_data.indices_ }).size(),
     VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
@@ -63,7 +65,7 @@ static auto run() -> int
     auto const image = win.acquire();
     if (!image) { continue; }
     auto work =
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+      stdexec::schedule(ctx.get_scheduler())
       | vkexec::record([image = *image,
                          pass = win.render_pass(),
                          handle = pipeline.handle(),

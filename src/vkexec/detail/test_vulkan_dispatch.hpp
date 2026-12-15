@@ -17,6 +17,7 @@ struct test_vulkan_dispatch
 {
   VkDevice device_{ VK_NULL_HANDLE };
   std::array<VkQueue, 3> queues_{};
+  PFN_vkCreateCommandPool create_command_pool_{ vkCreateCommandPool };
   PFN_vkAllocateCommandBuffers allocate_command_buffers_{ vkAllocateCommandBuffers };
   PFN_vkQueueSubmit queue_submit_{ vkQueueSubmit };
   PFN_vkGetFenceStatus get_fence_status_{ vkGetFenceStatus };
@@ -37,6 +38,17 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
 [[nodiscard]] inline auto targets_queue(test_vulkan_dispatch const &dispatch, VkQueue queue) noexcept -> bool
 { return queue != VK_NULL_HANDLE && std::ranges::find(dispatch.queues_, queue) != dispatch.queues_.end(); }
 #endif
+
+[[nodiscard]] inline auto
+  dispatch_create_command_pool(VkDevice device, VkCommandPoolCreateInfo const *info, VkCommandPool *pool) -> VkResult
+{
+#ifdef VKEXEC_TEST_VULKAN_DISPATCH
+  if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device_ == device) {
+    return dispatch->create_command_pool_(device, info, nullptr, pool);
+  }
+#endif
+  return vkCreateCommandPool(device, info, nullptr, pool);
+}
 
 [[nodiscard]] inline auto dispatch_allocate_command_buffers(VkDevice device,
   VkCommandBufferAllocateInfo const *info,

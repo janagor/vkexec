@@ -132,7 +132,6 @@ TEST_CASE("submit_fence ignores cancellation after terminal notification", "[vke
   stdexec::start(operation);
   REQUIRE(counts.wait());
   source.request_stop();
-  ctx.reset();
   REQUIRE(counts.values_.load() == one_completion);
   REQUIRE(counts.exactly_one());
 }
@@ -146,30 +145,13 @@ TEST_CASE("submit_fence holds resources until an event-blocked queue retires", "
   VkEvent gate{ VK_NULL_HANDLE };
   REQUIRE(vkCreateEvent(ctx->device(), &event_info, nullptr, &gate) == VK_SUCCESS);
 
-  auto allocated = ctx->allocate_command_buffer();
-  REQUIRE(allocated.has_value());
-  VkCommandBuffer blocker = vkexec::expected_take(allocated);
-  VkCommandBufferBeginInfo begin{};
-  begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-  REQUIRE(vkBeginCommandBuffer(blocker, &begin) == VK_SUCCESS);
-  vkCmdWaitEvents(blocker,
-    1,
-    &gate,
-    VK_PIPELINE_STAGE_HOST_BIT,
-    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-    0,
-    nullptr,
-    0,
-    nullptr,
-    0,
-    nullptr);
-  REQUIRE(vkEndCommandBuffer(blocker) == VK_SUCCESS);
+  auto blocker = event_blocked_scope(*ctx, gate);
   VkFenceCreateInfo fence_info{};
   fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
   VkFence blocker_fence{ VK_NULL_HANDLE };
   REQUIRE(vkCreateFence(ctx->device(), &fence_info, nullptr, &blocker_fence) == VK_SUCCESS);
 
-  std::array<VkCommandBuffer, 1> const commands{ blocker };
+  std::array<VkCommandBuffer, 1> const commands{ blocker.cmd_ };
   REQUIRE(ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands, .fence_ = blocker_fence }).has_value());
 
   stdexec::inplace_stop_source source;
@@ -184,7 +166,7 @@ TEST_CASE("submit_fence holds resources until an event-blocked queue retires", "
   VkResult const signaled = vkSetEvent(ctx->device(), gate);
   bool const completed = counts.wait();
   VkResult const blocker_wait = vkWaitForFences(ctx->device(), 1, &blocker_fence, VK_TRUE, UINT64_MAX);
-  ctx->free_command_buffer(blocker);
+  blocker.release();
   vkDestroyFence(ctx->device(), blocker_fence, nullptr);
   vkDestroyEvent(ctx->device(), gate, nullptr);
 
@@ -251,12 +233,10 @@ TEST_CASE("injected wait failure keeps event-blocked GPU work alive until retire
   REQUIRE(vkexec::test::sync_wait_completed(retry));
 }
 
-TEST_CASE("pending GPU submissions outlive the public context and retire once", "[vkexec][gpu][failure]")
+TEST_CASE("pending GPU submissions retire exactly once", "[vkexec][gpu][failure]")
 {
   auto ctx = vkexec::test::require_context();
 
-  auto retained = vkexec::detail::context_access::state(*ctx);
-  auto retired = vkexec::detail::retirement_future(retained);
   VkDevice const device = ctx->device();
   VkEventCreateInfo event_info{};
   event_info.sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO;
@@ -281,7 +261,6 @@ TEST_CASE("pending GPU submissions outlive the public context and retire once", 
       recording_receiver{ .counts_ = &second_counts, .token_ = second_stop.get_token() });
     stdexec::start(first);
     stdexec::start(second);
-    ctx.reset();
     first_stop.request_stop();
     bool const first_completed_early = first_counts.completions_.load(std::memory_order_acquire) != 0;
     bool const second_completed_early = second_counts.completions_.load(std::memory_order_acquire) != 0;
@@ -304,8 +283,6 @@ TEST_CASE("pending GPU submissions outlive the public context and retire once", 
     REQUIRE(first_counts.exactly_one());
     REQUIRE(second_counts.exactly_one());
   }
-  retained.reset();
-  REQUIRE(retired.wait_for(completion_timeout) == std::future_status::ready);
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)
@@ -336,7 +313,8 @@ TEST_CASE("external graph recording performs no submissions or waits", "[vkexec]
     dispatch_reset const installed{ dispatch, *ctx };
     thread_submit_calls = &submit_calls;
     auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::record([](VkCommandBuffer) {});
-    auto recorded = vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { scope.queue_ });
+    auto recorded =
+      vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { vkexec::detail::context_access::queue_info(*ctx) });
     thread_submit_calls = nullptr;
     REQUIRE(recorded);
     CHECK(submit_calls == 0);

@@ -3,13 +3,13 @@
 ```{graphviz} diagrams/lifecycle.dot
 ```
 
-## `context`
+## `queue_context`
 
-`context` coordinates the Vulkan device and queues, command pool, submission synchronization, host agent, and completion agent. It owns its internal machinery. `factory::make_context()` creates an owned instance/device; `factory::adopt_context()` borrows an embedder's handles and queues. A context is an execution resource, not itself a stdexec scheduler.
+`queue_context` borrows a Vulkan device and one queue. It owns command pools for that queue family, the submission lock, and the host and completion workers. The caller creates and configures the Vulkan objects.
 
 ## `scheduler`
 
-`vkexec::scheduler` identifies a context and queue. `stdexec::schedule(ctx->get_scheduler())` selects the compute queue. When started on its own, the sender submits a fenced marker with zero command buffers. It delivers `set_value` on the context host agent after the GPU reaches that marker. An immediately attached recording chain folds the marker into its submission.
+`vkexec::scheduler` identifies a queue context. `stdexec::schedule(ctx.get_scheduler())` selects its queue. When started on its own, the sender submits a fenced marker with zero command buffers. It delivers `set_value` on the context host agent after the GPU reaches that marker. An immediately attached recording chain folds the marker into its submission.
 
 ## Scheduler environments
 

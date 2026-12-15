@@ -10,7 +10,7 @@
 #include "common/smoke_frames.hpp"
 #include "glfw_window.hpp"
 #include "sync_wait_helpers.hpp"
-#include "vkexec/context.hpp"
+#include "vkexec/queue_context.hpp"
 
 namespace {
 constexpr std::uint32_t window_width = 800;
@@ -41,7 +41,7 @@ auto run(int argc, char const *const *argv) -> int
     win.poll_events();
     auto const image = win.acquire();
     if (!image) { continue; }
-    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+    auto work = stdexec::schedule(ctx.get_scheduler())
                 | vkexec::record(
                   [image = *image, pass = win.render_pass(), handle = pipeline.handle()](VkCommandBuffer cmd) -> void {
                     VkClearColorValue const clear{ .float32 = { 0.08F, 0.09F, 0.12F, 1.0F } };

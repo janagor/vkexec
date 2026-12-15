@@ -24,7 +24,6 @@ stdexec sender pipeline
 
 ```text
 vkexec                       core execution
-  +-- vkexec_features        promoted/core Vulkan capability helpers
   +-- vkexec_profiling       optional GPU timestamps
 ```
 

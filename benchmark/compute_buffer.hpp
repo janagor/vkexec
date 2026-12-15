@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <vkexec/context.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
 #include <vkexec/result.hpp>
@@ -26,23 +25,24 @@ struct compute_buffer
     if (buffer_ != VK_NULL_HANDLE) { vkDestroyBuffer(device_, buffer_, nullptr); }
     if (memory_ != VK_NULL_HANDLE) { vkFreeMemory(device_, memory_, nullptr); }
   }
-  [[nodiscard]] static auto make(context &ctx, VkDeviceSize requested_size) -> result<std::unique_ptr<compute_buffer>>
+  [[nodiscard]] static auto make(VkPhysicalDevice physical, VkDevice device, VkDeviceSize requested_size)
+    -> result<std::unique_ptr<compute_buffer>>
   {
     constexpr auto required_memory = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     auto resource = std::make_unique<compute_buffer>();
-    resource->device_ = ctx.device();
+    resource->device_ = device;
     VkBufferCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     info.size = requested_size;
     info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    if (vkCreateBuffer(ctx.device(), &info, nullptr, &resource->buffer_) != VK_SUCCESS) {
+    if (vkCreateBuffer(device, &info, nullptr, &resource->buffer_) != VK_SUCCESS) {
       return fail(errc::vulkan, "compute benchmark buffer allocation failed");
     }
     VkMemoryRequirements requirements{};
-    vkGetBufferMemoryRequirements(ctx.device(), resource->buffer_, &requirements);
+    vkGetBufferMemoryRequirements(device, resource->buffer_, &requirements);
     VkPhysicalDeviceMemoryProperties properties{};
-    vkGetPhysicalDeviceMemoryProperties(ctx.physical_device(), &properties);
+    vkGetPhysicalDeviceMemoryProperties(physical, &properties);
     std::uint32_t memory_index{};
     for (auto const &memory_type : std::span{ properties.memoryTypes }.first(properties.memoryTypeCount)) {
       auto const index = memory_index++;
@@ -54,10 +54,10 @@ struct compute_buffer
       allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
       allocation.allocationSize = requirements.size;
       allocation.memoryTypeIndex = index;
-      if (vkAllocateMemory(ctx.device(), &allocation, nullptr, &resource->memory_) != VK_SUCCESS) {
+      if (vkAllocateMemory(device, &allocation, nullptr, &resource->memory_) != VK_SUCCESS) {
         return fail(errc::vulkan, "compute benchmark memory allocation failed");
       }
-      if (vkBindBufferMemory(ctx.device(), resource->buffer_, resource->memory_, 0) != VK_SUCCESS) {
+      if (vkBindBufferMemory(device, resource->buffer_, resource->memory_, 0) != VK_SUCCESS) {
         return fail(errc::vulkan, "compute benchmark buffer binding failed");
       }
       return resource;

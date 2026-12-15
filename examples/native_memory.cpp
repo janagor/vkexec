@@ -1,6 +1,5 @@
 #include "native_memory.hpp"
 
-#include <vkexec/context.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
 #include <vkexec/result.hpp>
@@ -80,7 +79,8 @@ auto allocated_buffer::reset() noexcept -> void
   if (memory_ != VK_NULL_HANDLE) { vkFreeMemory(device_, memory_, nullptr); }
 }
 
-auto allocated_buffer::make(context const &ctx,
+auto allocated_buffer::make(VkPhysicalDevice physical,
+  VkDevice device,
   VkDeviceSize bytes,
   VkBufferUsageFlags usage,
   VkMemoryPropertyFlags memory_flags) -> result<allocated_buffer>
@@ -89,7 +89,6 @@ auto allocated_buffer::make(context const &ctx,
     return fail(errc::invalid_argument, "buffer size is invalid");
   }
   allocated_buffer buffer;
-  auto *const device = ctx.device();
   buffer.device_ = device;
   buffer.size_ = bytes;
   VkBufferCreateInfo info{};
@@ -111,8 +110,7 @@ auto allocated_buffer::make(context const &ctx,
   dedicated.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
   dedicated.pNext = flags.flags == 0 ? nullptr : &flags;
   dedicated.buffer = buffer.buffer_;
-  void const *chain = ctx.api_version() >= VK_API_VERSION_1_1 ? &dedicated : nullptr;
-  VKEXEC_TRY(allocate_memory(ctx.physical_device(), device, requirements, memory_flags, chain, buffer.memory_));
+  VKEXEC_TRY(allocate_memory(physical, device, requirements, memory_flags, &dedicated, buffer.memory_));
   if (auto result = vkBindBufferMemory(device, buffer.buffer_, buffer.memory_, 0); result != VK_SUCCESS) {
     return fail(result, "vkBindBufferMemory");
   }
@@ -152,13 +150,14 @@ auto allocated_buffer::invalidate() const -> status
   return {};
 }
 
-auto make_storage_buffer(context const &ctx, std::size_t count, float value) -> result<allocated_buffer>
+auto make_storage_buffer(VkPhysicalDevice physical, VkDevice device, std::size_t count, float value)
+  -> result<allocated_buffer>
 {
   if (count > std::numeric_limits<std::size_t>::max() / sizeof(float)) {
     return fail(errc::invalid_argument, "storage buffer size overflow");
   }
   auto buffer = allocated_buffer::make(
-    ctx, count * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+    physical, device, count * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
   if (!buffer) { return fail(buffer); }
   std::vector<float> const initial(count, value);
   std::memcpy(buffer->mapped().data(), initial.data(), initial.size() * sizeof(float));
@@ -187,10 +186,10 @@ auto allocated_image::reset() noexcept -> void
   if (memory_ != VK_NULL_HANDLE) { vkFreeMemory(device_, memory_, nullptr); }
 }
 
-auto allocated_image::make(context const &ctx, VkImageCreateInfo const &info) -> result<allocated_image>
+auto allocated_image::make(VkPhysicalDevice physical, VkDevice device, VkImageCreateInfo const &info)
+  -> result<allocated_image>
 {
   allocated_image owner;
-  auto *const device = ctx.device();
   owner.device_ = device;
   VkImage handle{ VK_NULL_HANDLE };
   if (auto result = vkCreateImage(device, &info, nullptr, &handle); result != VK_SUCCESS) {
@@ -202,9 +201,8 @@ auto allocated_image::make(context const &ctx, VkImageCreateInfo const &info) ->
   VkMemoryDedicatedAllocateInfo dedicated{};
   dedicated.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
   dedicated.image = owner.image_;
-  void const *chain = ctx.api_version() >= VK_API_VERSION_1_1 ? &dedicated : nullptr;
-  VKEXEC_TRY(allocate_memory(
-    ctx.physical_device(), device, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, chain, owner.memory_));
+  VKEXEC_TRY(
+    allocate_memory(physical, device, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &dedicated, owner.memory_));
   if (auto result = vkBindImageMemory(device, owner.image_, owner.memory_, 0); result != VK_SUCCESS) {
     return fail(result, "vkBindImageMemory");
   }

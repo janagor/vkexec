@@ -23,9 +23,11 @@ namespace {
 TEST_CASE("profiled compute dispatch reports a valid GPU sample", "[vkexec][profiling][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(*ctx);
+  auto profiler = vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device());
   REQUIRE(profiler);
-  if (!profiler->supported(ctx->compute_queue_ref())) { SKIP("compute queue has no timestamp support"); }
+  if (!profiler->supported(vkexec::detail::context_access::queue_info(*ctx))) {
+    SKIP("compute queue has no timestamp support");
+  }
   auto pipeline = vkexec::test::compute_fixture::make(ctx->device(), compute_spirv);
   REQUIRE(pipeline);
   auto dispatch = vkexec::record([handle = (*pipeline)->pipeline_](VkCommandBuffer cmd) -> void {

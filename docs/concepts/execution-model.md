@@ -10,7 +10,7 @@ CPU scheduler -> semantic sender pipeline -> Vulkan queue
 
 ## From description to submission
 
-Composing `stdexec::schedule(ctx->get_scheduler()) | vkexec::record(callback)` stores the callable by value. Construction and connection can allocate host storage. On start, the host agent records and submits one command buffer for each compatible chain of adjacent recordings. The caller keeps borrowed Vulkan handles and references valid through completion.
+Composing `stdexec::schedule(ctx.get_scheduler()) | vkexec::record(callback)` stores the callable by value. Construction and connection can allocate host storage. On start, the host agent records and submits one command buffer for each compatible chain of adjacent recordings. The caller keeps borrowed Vulkan handles and references valid through completion.
 
 ## GPU completion and host continuation
 
@@ -31,8 +31,4 @@ fallback uses the existing retirement cleanup before error delivery; it never
 releases a submitted loan merely because polling failed. Receiver continuations
 and Vulkan driver internals remain outside this host-allocation guarantee.
 
-A terminal callback may release its operation state and the last context owners on a runtime worker. Contexts use a custom runtime deleter:
-final release on either runtime worker transfers the still-live runtime to the
-process-wide retirement executor without allocating. That executor joins the
-workers after the completion callback returns, then destroys Vulkan resources.
-The internal retirement future is fulfilled after those joins and resource destruction.
+A terminal callback may release its operation state. Destroy the queue context outside its runtime workers, after all submitted work, scheduler use, and direct queue access have finished. The destructor joins the workers and releases their resources. The application keeps the device alive through that teardown.

@@ -4,8 +4,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -21,13 +21,17 @@ TEST_CASE("native resource barriers record finite buffer and image ranges", "[vk
   constexpr VkDeviceSize barrier_offset = 64;
   constexpr VkDeviceSize barrier_size = 128;
   auto ctx = vkexec::test::require_context();
-  auto buffer = vkexec::test::require_value(vkexec::examples::allocated_buffer::make(
-    *ctx, buffer_size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
+  auto buffer = vkexec::test::require_value(vkexec::examples::allocated_buffer::make(ctx.physical_device(),
+    ctx->device(),
+    buffer_size,
+    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   auto image_info = vkexec::examples::image_2d_info(
     { .width = width, .height = height }, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT);
   image_info.mipLevels = 4;
   image_info.arrayLayers = array_layers;
-  auto img = vkexec::test::require_value(vkexec::examples::allocated_image::make(*ctx, image_info));
+  auto img = vkexec::test::require_value(
+    vkexec::examples::allocated_image::make(ctx.physical_device(), ctx->device(), image_info));
 
   auto graph = stdexec::schedule(ctx->get_scheduler())
                | vkexec::record([handle = buffer.handle()](VkCommandBuffer cmd) -> void {

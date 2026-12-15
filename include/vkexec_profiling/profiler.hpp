@@ -1,7 +1,7 @@
 #ifndef VKEXEC_PROFILING_PROFILER_HPP
 #define VKEXEC_PROFILING_PROFILER_HPP
 
-#include <vkexec/context.hpp>
+#include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec_profiling/profile_event.hpp>
 
@@ -32,7 +32,9 @@ class manual_capture;
 class profiler
 {
 public:
-  [[nodiscard]] static auto create(context &ctx, profiler_options options = {}) -> result<profiler>;
+  //! The caller keeps the Vulkan device alive through the profiler and all captures.
+  [[nodiscard]] static auto create(VkPhysicalDevice physical, VkDevice device, profiler_options options = {})
+    -> result<profiler>;
 
   [[nodiscard]] auto take_completed() -> std::vector<profile_event>;
   [[nodiscard]] auto supported(queue_ref queue) const noexcept -> bool;
