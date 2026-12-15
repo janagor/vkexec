@@ -91,14 +91,8 @@ inline auto enable_capability(device_capabilities &caps, detail::capability_id c
   case detail::capability_id::buffer_device_address:
     caps.buffer_device_address_ = true;
     break;
-  case detail::capability_id::dynamic_rendering:
-    caps.dynamic_rendering_ = true;
-    break;
   case detail::capability_id::shader_demote_to_helper_invocation:
     caps.shader_demote_to_helper_invocation_ = true;
-    break;
-  case detail::capability_id::shader_untyped_pointers:
-    caps.shader_untyped_pointers_ = true;
     break;
   case detail::capability_id::none:
     break;
@@ -125,23 +119,19 @@ inline auto append_unique(std::vector<char const *> &dst, std::span<char const *
   }
 }
 
-inline auto merge_instance_extensions(vulkan_requirements const &requirements,
-  std::span<char const *const> extra_instance_extensions) -> std::vector<char const *>
+inline auto merge_instance_extensions(vulkan_requirements const &requirements) -> std::vector<char const *>
 {
   // Library baselines first, then user extras; never remove required floors.
   std::vector<char const *> merged;
   append_unique(merged, vulkan_library::required_instance_extensions());
   append_unique(merged, requirements.instance_extensions_);
-  append_unique(merged, extra_instance_extensions);
   return merged;
 }
 
-inline auto merge_device_extensions(vulkan_requirements const &requirements, bool want_present)
-  -> std::vector<char const *>
+inline auto merge_device_extensions(vulkan_requirements const &requirements) -> std::vector<char const *>
 {
   std::vector<char const *> merged;
   append_unique(merged, vulkan_library::required_device_extensions());
-  if (want_present) { append_unique(merged, vulkan_library::required_presentation_device_extensions()); }
   append_unique(merged, requirements.device_extensions_);
   return merged;
 }
@@ -154,26 +144,24 @@ inline auto merge_features(vulkan_requirements const &requirements) -> VkPhysica
 
 inline auto configure_instance_builder(vkb::InstanceBuilder &builder,
   context_options const &opts,
-  std::uint32_t api_version,
-  std::span<char const *const> extra_instance_extensions) -> void
+  std::uint32_t api_version) -> void
 {
   builder.set_app_name("vkexec").set_engine_name("vkexec").require_api_version(
     VK_API_VERSION_MAJOR(api_version), VK_API_VERSION_MINOR(api_version));
   if (opts.validation_layers_) { builder.enable_validation_layers().use_default_debug_messenger(); }
 
-  auto const instance_exts = merge_instance_extensions(opts.requirements_, extra_instance_extensions);
+  auto const instance_exts = merge_instance_extensions(opts.requirements_);
   if (!instance_exts.empty()) { builder.enable_extensions(instance_exts.size(), instance_exts.data()); }
 }
 
 inline auto configure_device_selector(vkb::PhysicalDeviceSelector &selector,
   vulkan_requirements const &requirements,
-  std::uint32_t api_version,
-  bool want_present) -> void
+  std::uint32_t api_version) -> void
 {
   selector.set_minimum_version(VK_API_VERSION_MAJOR(api_version), VK_API_VERSION_MINOR(api_version))
-    .require_present(want_present);
+    .require_present(false);
 
-  auto const device_exts = merge_device_extensions(requirements, want_present);
+  auto const device_exts = merge_device_extensions(requirements);
   if (!device_exts.empty()) { selector.add_required_extensions(device_exts.size(), device_exts.data()); }
 
   selector.set_required_features(merge_features(requirements));
@@ -219,19 +207,7 @@ inline auto apply_optional_device_requests(vkb::PhysicalDevice &physical_device,
 inline auto build_headless_instance(context_options const &opts, std::uint32_t api_version) -> result<vkb::Instance>
 {
   vkb::InstanceBuilder builder{};
-  configure_instance_builder(builder, opts, api_version, {});
-  builder.set_headless();
-  auto const built = builder.build();
-  if (!built) { return fail(detail::make_error_from_vkb(built, "vk-bootstrap InstanceBuilder")); }
-  return detail::vkb_take(built);
-}
-
-inline auto build_instance_with_extensions(context_options const &opts,
-  std::uint32_t api_version,
-  std::vector<char const *> const &extra_instance_extensions) -> result<vkb::Instance>
-{
-  vkb::InstanceBuilder builder{};
-  configure_instance_builder(builder, opts, api_version, extra_instance_extensions);
+  configure_instance_builder(builder, opts, api_version);
   builder.set_headless();
   auto const built = builder.build();
   if (!built) { return fail(detail::make_error_from_vkb(built, "vk-bootstrap InstanceBuilder")); }
@@ -241,13 +217,10 @@ inline auto build_instance_with_extensions(context_options const &opts,
 inline auto select_physical_device(vkb::Instance const &instance,
   vulkan_requirements const &requirements,
   std::uint32_t api_version,
-  VkSurfaceKHR surface,
-  bool want_present,
   device_capabilities &caps) -> result<vkb::PhysicalDevice>
 {
   vkb::PhysicalDeviceSelector selector{ instance };
-  configure_device_selector(selector, requirements, api_version, want_present);
-  if (surface != VK_NULL_HANDLE) { selector.set_surface(surface); }
+  configure_device_selector(selector, requirements, api_version);
   auto const selected = selector.select();
   if (!selected) { return fail(detail::make_error_from_vkb(selected, "vk-bootstrap PhysicalDeviceSelector")); }
   vkb::PhysicalDevice physical_device = detail::vkb_take(selected);

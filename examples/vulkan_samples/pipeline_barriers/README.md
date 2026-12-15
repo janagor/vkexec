@@ -17,9 +17,9 @@ full-screen lighting pass samples all three and presents to the swapchain:
 Sponza geometry -> albedo, normal, depth -> image barriers -> lighting -> present
 ```
 
-The example uses vkexec's offscreen target, resource table, graphics pipelines,
-image barrier helper, and GLFW presenter. The barrier calls remain visible in
-`main.cpp` because the stage choice is the subject of the sample.
+The example creates its offscreen targets and Vulkan graphics pipelines locally.
+The barrier calls remain visible in `main.cpp` because the stage choice is the
+subject of the sample.
 
 ## Synchronization
 
@@ -27,9 +27,8 @@ Choose `--barrier=fragment` for color-attachment output to fragment-shader
 synchronization, plus depth-test output to fragment-shader synchronization.
 Choose `--barrier=conservative` to use `ALL_COMMANDS` for both ends. Both modes
 transition the G-buffer images from attachment layouts to
-`SHADER_READ_ONLY_OPTIMAL` before lighting. Two offscreen targets alternate with
-the presenter's two frames in flight so a target is not rewritten while a prior
-lighting pass still samples it.
+`SHADER_READ_ONLY_OPTIMAL` before lighting. The recording sender completes after both passes retire, then the example
+presents the image.
 
 Use `--view=albedo` to display the RGB albedo G-buffer without lighting. This
 helps distinguish missing material color from lighting errors. The supplied

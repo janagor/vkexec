@@ -2,7 +2,6 @@
 
 #include <vulkan/vulkan_core.h>
 
-#include <array>
 #include <span>
 
 namespace vkexec::vulkan_library {
@@ -10,14 +9,6 @@ namespace vkexec::vulkan_library {
 auto required_instance_extensions() noexcept -> std::span<char const *const> { return {}; }
 
 auto required_device_extensions() noexcept -> std::span<char const *const> { return {}; }
-
-auto required_presentation_device_extensions() noexcept -> std::span<char const *const>
-{
-  static constexpr std::array exts{
-    VK_KHR_SWAPCHAIN_EXTENSION_NAME,
-  };
-  return exts;
-}
 
 auto required_features() noexcept -> VkPhysicalDeviceFeatures
 {

@@ -1,5 +1,0 @@
-#version 460
-#extension GL_EXT_descriptor_heap : require
-layout(local_size_x = 1) in;
-layout(descriptor_heap) buffer Storage { uint value[]; } buffers[];
-void main() { buffers[0].value[0] += 1u; }

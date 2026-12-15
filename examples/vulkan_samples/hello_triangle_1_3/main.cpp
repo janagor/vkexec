@@ -1,15 +1,14 @@
+#include "graphics_pipeline.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <span>
 #include <stdexec/execution.hpp>
-#include <vkexec_graphics/draw.hpp>
-#include <vkexec_graphics/graphics.hpp>
+#include <vkexec/pass.hpp>
 
 #include "common/shader_loader.hpp"
 #include "common/smoke_frames.hpp"
-#include "common/vulkan_requirements.hpp"
-#include "glfw_presenter.hpp"
+#include "glfw_window.hpp"
 #include "sync_wait_helpers.hpp"
 #include "vkexec/context.hpp"
 
@@ -23,26 +22,38 @@ auto run(int argc, char const *const *argv) -> int
 {
   auto frames = vkexec::examples::smoke_frames::parse(argc, argv);
   vkexec::examples::smoke_frames::reject_other_arguments(argc, argv);
-  auto win = vkexec::examples::glfw_presenter::create({
+  vkexec::examples::glfw_window win({
     .width_ = window_width,
     .height_ = window_height,
     .title_ = "vkexec Vulkan Samples: Hello Triangle",
     .validation_layers_ = true,
-    .requirements_ = vkexec::examples::vulkan_sample_requirements(),
   });
 
   std::filesystem::path const shader_dir{ VKEXEC_SAMPLE_SHADER_DIR };
   auto const vertex_shader = vkexec::examples::load_spirv(shader_dir / "triangle.vert.spv");
   auto const fragment_shader = vkexec::examples::load_spirv(shader_dir / "triangle.frag.spv");
-  auto pipeline = vkexec::examples::sync_wait_value(
-    vkexec::factory::make_graphics_pipeline(win.ctx(), win.render_pass(), vertex_shader, fragment_shader));
+  auto &ctx = win.ctx();
+  vkexec::examples::graphics_pipeline const pipeline(
+    ctx.device(), win.render_pass(), {}, vertex_shader, fragment_shader);
 
   std::cout << "vkexec Hello Triangle - close the window to exit\n";
   while (!win.should_close() && frames.should_continue()) {
     win.poll_events();
-    vkexec::examples::sync_wait_graph(
-      stdexec::schedule(win.ctx().get_scheduler()) | vkexec::draw(win.target(), pipeline, triangle_vertices));
-    frames.schedule();
+    auto const image = win.acquire();
+    if (!image) { continue; }
+    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+                | vkexec::record(
+                  [image = *image, pass = win.render_pass(), handle = pipeline.handle()](VkCommandBuffer cmd) -> void {
+                    VkClearColorValue const clear{ .float32 = { 0.08F, 0.09F, 0.12F, 1.0F } };
+                    vkexec::examples::begin_color_pass(cmd, pass, image.framebuffer_, image.extent_, clear);
+                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, handle);
+                    vkexec::examples::set_viewport(cmd, image.extent_);
+                    vkCmdDraw(cmd, triangle_vertices, 1, 0, 0);
+                    vkCmdEndRenderPass(cmd);
+                  });
+    vkexec::examples::sync_wait_graph(std::move(work));
+    win.present(*image);
+    frames.complete_synchronous();
   }
   win.wait_idle();
   frames.mark_all_drained();

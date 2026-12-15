@@ -2,8 +2,8 @@
 
 This directory is a curated set of vkexec implementations of workloads described by
 [KhronosGroup/Vulkan-Samples](https://github.com/KhronosGroup/Vulkan-Samples).
-The examples use vkexec to schedule their work and use the existing GLFW presenter
-for window and swapchain setup.
+The examples schedule GPU work through vkexec. Their GLFW windows, Vulkan
+surfaces, and swapchains are set up in the example code.
 
 | Workload | Status | Main dependency |
 | --- | --- | --- |

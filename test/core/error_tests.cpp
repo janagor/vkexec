@@ -12,7 +12,6 @@
 
 #include <vulkan/vulkan_core.h>
 
-#include <cstring>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -89,10 +88,6 @@ TEST_CASE("make_vk_error attaches optional context detail", "[vkexec][error][vul
 
 TEST_CASE("vulkan library floors document instance and device requests", "[vkexec][vulkan]")
 {
-  auto const present_device = vkexec::vulkan_library::required_presentation_device_extensions();
-  REQUIRE(present_device.size() == 1);
-  REQUIRE(std::strcmp(present_device.front(), VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0);
-
   REQUIRE(vkexec::vulkan_library::required_instance_extensions().empty());
   REQUIRE(vkexec::vulkan_library::required_device_extensions().empty());
 

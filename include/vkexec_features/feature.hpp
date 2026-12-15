@@ -12,7 +12,6 @@
 namespace vkexec::feat {
 
 struct buffer_device_address;
-struct dynamic_rendering;
 
 /**
  * Traits specialization point for a feature tag `Tag`.

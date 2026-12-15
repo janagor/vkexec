@@ -32,8 +32,8 @@ using frame_executions = std::array<std::unique_ptr<frame_execution>, frames_in_
   vkexec::examples::gltf_mesh_data const &scene,
   VkBuffer vertices,
   VkBuffer indices,
-  vkexec::acquired_frame present_frame,
-  vkexec::examples::glfw_presenter &win,
+  vkexec::examples::swapchain_image present_frame,
+  vkexec::examples::glfw_window &win,
   VkCommandBuffer cmd,
   frame_phase phase,
   bool transfer,
@@ -42,7 +42,7 @@ using frame_executions = std::array<std::unique_ptr<frame_execution>, frames_in_
 
 auto drain_frames(frame_executions &in_flight, vkexec::examples::smoke_frames *smoke = nullptr) -> void;
 
-auto rebuild_frames(vkexec::examples::glfw_presenter &win,
+auto rebuild_frames(vkexec::examples::glfw_window &win,
   std::vector<frame_resources> &frames,
   frame_executions &in_flight,
   vkexec::examples::smoke_frames *smoke,
@@ -59,8 +59,8 @@ auto rebuild_frames(vkexec::examples::glfw_presenter &win,
   vkexec::examples::gltf_mesh_data const &scene,
   VkBuffer vertices,
   VkBuffer indices,
-  vkexec::acquired_frame present_frame,
-  vkexec::examples::glfw_presenter &win,
+  vkexec::examples::swapchain_image present_frame,
+  vkexec::examples::glfw_window &win,
   queue_mode mode,
   vkexec::queue_ref compute_queue) -> std::unique_ptr<frame_execution>;
 

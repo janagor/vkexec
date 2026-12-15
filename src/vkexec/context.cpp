@@ -67,7 +67,6 @@ auto context::present_queue_ref() const noexcept -> queue_ref
 { return queue_ref{ .queue_ = present_queue(), .family_ = present_queue_family() }; }
 auto context::owns_instance() const noexcept -> bool { return impl_->owns_instance_; }
 auto context::owns_device() const noexcept -> bool { return impl_->owns_device_; }
-auto context::presentation_enabled() const noexcept -> bool { return impl_->presentation_enabled_; }
 auto context::capabilities() const noexcept -> device_capabilities const & { return impl_->capabilities_; }
 auto context::api_version() const noexcept -> std::uint32_t { return impl_->capabilities_.api_version_; }
 auto context::procs() const noexcept -> device_procs const & { return impl_->procs_; }
@@ -83,7 +82,6 @@ auto context::extension_procs_entry(std::string_view key, std::function<std::sha
 
 auto context::init_common_resources() -> status
 {
-  // Shared path for create() and window surface completion after the device exists.
   VKEXEC_TRY(load_device_procs());
   VKEXEC_TRY(impl_->register_known_queues());
   impl_->completion_waiter_ = std::make_unique<detail::completion_waiter>(
@@ -106,14 +104,14 @@ auto context::init_headless(context_options const &opts) -> status
 
   VKEXEC_TRY_ASSIGN(selected_physical,
     context_bootstrap::select_physical_device(
-      impl_->instance_, impl_->creation_requirements_, api_version(), VK_NULL_HANDLE, false, impl_->capabilities_));
+      impl_->instance_, impl_->creation_requirements_, api_version(), impl_->capabilities_));
   impl_->physical_device_ = std::move(selected_physical);
 
   VKEXEC_TRY(context_bootstrap::build_device_into(impl_->physical_device_, impl_->device_));
   impl_->has_device_ = true;
   impl_->owns_device_ = true;
 
-  VKEXEC_TRY(fetch_queues(false));
+  VKEXEC_TRY(fetch_queues());
   return init_common_resources();
 }
 
@@ -139,7 +137,7 @@ auto context::init_adopted(context_adopt_info const &info) -> status
     impl_->graphics_queue_ = info.graphics_queue_;
     impl_->graphics_family_ = info.graphics_queue_family_;
   } else {
-    // Fall back to compute so graphics helpers can still query a queue.
+    // Preserve the default queue for adopted compute-only contexts.
     impl_->graphics_queue_ = impl_->compute_queue_;
     impl_->graphics_family_ = impl_->queue_family_;
   }
@@ -161,46 +159,7 @@ auto context::init_adopted(context_adopt_info const &info) -> status
   return {};
 }
 
-context::context(factory_access /*access*/,
-  instance_only_tag tag,
-  context_options const &opts,
-  std::vector<char const *> const &instance_extensions)
-  : impl_(context_bootstrap::make_context_state())
-{
-  (void)tag;
-  impl_->creation_requirements_ = opts.requirements_;
-  impl_->capabilities_.api_version_ = context_bootstrap::resolve_api_version(impl_->creation_requirements_);
-  context_options effective_opts = opts;
-  effective_opts.requirements_ = impl_->creation_requirements_;
-  auto built_instance =
-    context_bootstrap::build_instance_with_extensions(effective_opts, api_version(), instance_extensions);
-  if (!built_instance) { detail::contract_violation("context instance-only construction failed"); }
-  impl_->instance_ = expected_take(built_instance);
-  impl_->has_instance_ = true;
-  impl_->owns_instance_ = true;
-}
-
-auto context::complete_for_surface(VkSurfaceKHR surface) -> status
-{
-  // Second-phase init used by window: instance already exists; select a present-capable device.
-  if (surface == VK_NULL_HANDLE) { return fail(errc::invalid_argument, "complete_for_surface requires a surface"); }
-
-  VKEXEC_TRY_ASSIGN(selected_physical,
-    context_bootstrap::select_physical_device(
-      impl_->instance_, impl_->creation_requirements_, api_version(), surface, true, impl_->capabilities_));
-  impl_->physical_device_ = std::move(selected_physical);
-
-  VKEXEC_TRY(context_bootstrap::build_device_into(impl_->physical_device_, impl_->device_));
-  impl_->has_device_ = true;
-  impl_->owns_device_ = true;
-
-  VKEXEC_TRY(fetch_queues(true));
-  VKEXEC_TRY(init_common_resources());
-  impl_->presentation_enabled_ = true;
-  return {};
-}
-
-auto context::fetch_queues(bool want_present) -> status
+auto context::fetch_queues() -> status
 {
   // Prefer dedicated compute; otherwise share the graphics queue (common on mobile / iGPUs).
   if (auto graphics = impl_->device_.get_queue_and_index(vkb::QueueType::graphics)) {
@@ -223,15 +182,8 @@ auto context::fetch_queues(bool want_present) -> status
     impl_->graphics_family_ = impl_->queue_family_;
   }
 
-  if (want_present) {
-    auto present = impl_->device_.get_queue_and_index(vkb::QueueType::present);
-    if (!present) { return fail(errc::unsupported, "no present queue available"); }
-    impl_->present_queue_ = present->first;
-    impl_->present_family_ = present->second;
-  } else {
-    impl_->present_queue_ = impl_->graphics_queue_;
-    impl_->present_family_ = impl_->graphics_family_;
-  }
+  impl_->present_queue_ = impl_->graphics_queue_;
+  impl_->present_family_ = impl_->graphics_family_;
   return {};
 }
 

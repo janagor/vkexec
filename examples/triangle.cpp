@@ -1,37 +1,49 @@
+#include "glfw_window.hpp"
+#include "graphics_pipeline.hpp"
+#include "sync_wait_helpers.hpp"
 #include "triangle_shaders.hpp"
+
+#include <stdexec/execution.hpp>
+#include <vkexec/pass.hpp>
+#include <vulkan/vulkan_core.h>
+
 #include <cstdint>
 #include <iostream>
-#include <stdexec/execution.hpp>
-#include <vkexec_graphics/draw.hpp>
-#include <vkexec_graphics/graphics.hpp>
-
-#include "glfw_presenter.hpp"
-#include "sync_wait_helpers.hpp"
-#include "vkexec/context.hpp"
 
 namespace {
-constexpr std::uint32_t window_width = 800;
-constexpr std::uint32_t window_height = 600;
 constexpr std::uint32_t triangle_vertices = 3;
-}// namespace
+constexpr VkClearColorValue background{ .float32 = { 0.08F, 0.09F, 0.12F, 1.0F } };
 
 // NOLINTNEXTLINE(bugprone-exception-escape)
-static auto run() -> int
+auto run() -> int
 {
-  auto win = vkexec::examples::glfw_presenter::create(
-    { .width_ = window_width, .height_ = window_height, .title_ = "vkexec triangle", .validation_layers_ = true });
+  using namespace vkexec::examples;
+  glfw_window win({ .title_ = "vkexec triangle", .validation_layers_ = true });
+  auto &ctx = win.ctx();
+  graphics_pipeline const pipeline(
+    ctx.device(), win.render_pass(), {}, vkexec::shaders::triangle_vert, vkexec::shaders::triangle_frag);
 
-  auto pipeline = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(
-    win.ctx(), win.render_pass(), vkexec::shaders::triangle_vert, vkexec::shaders::triangle_frag));
-
-  std::cout << "vkexec triangle (stdexec frame pipeline) - close the window to exit\n";
+  std::cout << "vkexec triangle - close the window to exit\n";
   while (!win.should_close()) {
     win.poll_events();
-    vkexec::examples::sync_wait_graph(
-      stdexec::schedule(win.ctx().get_scheduler()) | vkexec::draw(win.target(), pipeline, triangle_vertices));
+    auto const image = win.acquire();
+    if (!image) { continue; }
+    auto const render_pass = win.render_pass();
+    auto work =
+      stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+      | vkexec::record([frame = *image, render_pass, native_pipeline = pipeline.handle()](VkCommandBuffer cmd) -> void {
+          begin_color_pass(cmd, render_pass, frame.framebuffer_, frame.extent_, background);
+          vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, native_pipeline);
+          set_viewport(cmd, frame.extent_);
+          vkCmdDraw(cmd, triangle_vertices, 1, 0, 0);
+          vkCmdEndRenderPass(cmd);
+        });
+    sync_wait_graph(std::move(work));
+    win.present(*image);
   }
   win.wait_idle();
   return 0;
 }
+}// namespace
 
 auto main() -> int { return vkexec::examples::run_example(run); }

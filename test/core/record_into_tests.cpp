@@ -72,9 +72,6 @@ TEST_CASE("external recording validates inputs and supports empty graphs", "[vke
   auto wrong_queue = scope.queue_;
   ++wrong_queue.family_;
   CHECK(!(vkexec::record_into(*ctx, scope.cmd_, graph, { wrong_queue })));
-  graph.presentation_.emplace();
-  CHECK(!(vkexec::record_into(*ctx, scope.cmd_, graph, { scope.queue_ })));
-  graph.presentation_.reset();
   auto empty = vkexec::record_into(*ctx, scope.cmd_, graph, { scope.queue_ });
   REQUIRE(empty);
   REQUIRE(scope.end_recording());

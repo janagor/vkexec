@@ -41,7 +41,6 @@ template<class Graph>
       }
     }();
     if (graph.state_ != state) { return fail(errc::invalid_argument, "graph belongs to a different context"); }
-    if (graph.presentation_) { return fail(errc::unsupported, "external recording does not support presentation"); }
     if (!detail::same_queue(graph.queue_.value_or(options.queue_), options.queue_)) {
       return fail(errc::invalid_argument, "sequence queue differs from external command buffer queue");
     }

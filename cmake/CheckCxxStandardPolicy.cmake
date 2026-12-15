@@ -8,12 +8,7 @@ if(root_cmake MATCHES "set\\([ \t\r\n]*CMAKE_CXX_(STANDARD|EXTENSIONS)"
   message(FATAL_ERROR "Root CMake must not set a global C++ dialect or put it on vkexec_options")
 endif()
 
-set(vkexec_targets
-    vkexec
-    vkexec_features
-    vkexec_graphics
-    vkexec_vma
-    vkexec_ext_descriptor_heap)
+set(vkexec_targets vkexec vkexec_features vkexec_vma)
 
 file(GLOB component_cmake "${VKEXEC_SOURCE_DIR}/src/*/CMakeLists.txt")
 foreach(cmake_file IN LISTS component_cmake)

@@ -1,13 +1,7 @@
-#include "../../glfw_presenter.hpp"
-#include <vkexec/barrier.hpp>
+#include "../../glfw_window.hpp"
+#include <stdexec/execution.hpp>
 #include <vkexec/context.hpp>
-#include <vkexec/error.hpp>
-#include <vkexec/result.hpp>
-#include <vkexec/vulkan_requirements.hpp>
-#include <vkexec_features/dynamic_rendering.hpp>
-#include <vkexec_features/feature.hpp>
-#include <vkexec_graphics/presenter.hpp>
-#include <vkexec_graphics/swapchain.hpp>
+#include <vkexec/pass.hpp>
 
 #include "../../sync_wait_helpers.hpp"
 
@@ -16,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <utility>
 
 namespace {
 
@@ -27,46 +22,50 @@ constexpr float phase_step = 0.05F;
 constexpr float phase_green = 2.094395102F;// 2*pi/3
 constexpr float phase_blue = 4.188790205F;// 4*pi/3
 
-// Vulkan 1.3 sample. Core vkCmdBeginRendering requires this API version.
-// Vulkan 1.2 uses vkCmdBeginRenderingKHR / vkCmdEndRenderingKHR.
-auto make_requirements() -> vkexec::vulkan_requirements
+auto transition_image(VkCommandBuffer cmd,
+  VkImage image,
+  VkImageLayout old_layout,
+  VkImageLayout new_layout,
+  VkPipelineStageFlags2 source_stage,
+  VkPipelineStageFlags2 destination_stage,
+  VkAccessFlags2 source_access,
+  VkAccessFlags2 destination_access) -> void
 {
-  vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major_ = 1;
-  requirements.api_version_minor_ = 3;
-  vkexec::feat::configure<vkexec::feat::dynamic_rendering>(requirements);
-  return requirements;
+  VkImageMemoryBarrier2 image_barrier{};
+  image_barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+  image_barrier.srcStageMask = source_stage;
+  image_barrier.srcAccessMask = source_access;
+  image_barrier.dstStageMask = destination_stage;
+  image_barrier.dstAccessMask = destination_access;
+  image_barrier.oldLayout = old_layout;
+  image_barrier.newLayout = new_layout;
+  image_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  image_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  image_barrier.image = image;
+  image_barrier.subresourceRange = {
+    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1
+  };
+  VkDependencyInfo dependency{};
+  dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+  dependency.imageMemoryBarrierCount = 1;
+  dependency.pImageMemoryBarriers = &image_barrier;
+  vkCmdPipelineBarrier2(cmd, &dependency);
 }
 
-auto record_swapchain_clear(vkexec::context &ctx,
-  vkexec::owned::swapchain const &chain,
-  VkCommandBuffer cmd,
-  vkexec::frame const &frame,
-  float phase) -> vkexec::status
+auto record_swapchain_clear(VkCommandBuffer cmd, vkexec::examples::swapchain_image const &frame, float phase) -> void
 {
-  if (frame.image_index_ >= chain.images().size()) {
-    return vkexec::fail(vkexec::errc::out_of_range, "swapchain image index out of range");
-  }
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-  VkImage image = chain.images()[frame.image_index_];
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-  VkImageView view = chain.image_views()[frame.image_index_];
-
-  VKEXEC_TRY(vkexec::image_barrier(ctx,
-    cmd,
-    {
-      .image_ = image,
-      .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
-      .new_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-      .src_stage_ = 0,
-      .dst_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-      .src_access_ = 0,
-      .dst_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-    }));
+  transition_image(cmd,
+    frame.image_,
+    VK_IMAGE_LAYOUT_UNDEFINED,
+    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    VK_PIPELINE_STAGE_2_NONE,
+    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+    VK_ACCESS_2_NONE,
+    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 
   VkRenderingAttachmentInfo color{};
   color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-  color.imageView = view;
+  color.imageView = frame.view_;
   color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
   color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
   color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -83,56 +82,40 @@ auto record_swapchain_clear(vkexec::context &ctx,
   rendering.layerCount = 1;
   rendering.colorAttachmentCount = 1;
   rendering.pColorAttachments = &color;
-  // Core Vulkan 1.3 commands. `make_requirements` requests API 1.3.
+  // Core entry points require Vulkan 1.3 and the dynamicRendering feature.
   vkCmdBeginRendering(cmd, &rendering);
   vkCmdEndRendering(cmd);
 
-  VKEXEC_TRY(vkexec::image_barrier(ctx,
-    cmd,
-    {
-      .image_ = image,
-      .old_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-      .new_layout_ = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-      .src_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-      .dst_stage_ = 0,
-      .src_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-      .dst_access_ = 0,
-    }));
-  return {};
+  transition_image(cmd,
+    frame.image_,
+    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+    VK_PIPELINE_STAGE_2_NONE,
+    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+    VK_ACCESS_2_NONE);
 }
 
 auto run() -> int
 {
-  auto win = vkexec::examples::glfw_presenter::create({ .width_ = window_width,
+  vkexec::examples::glfw_window win({ .width_ = window_width,
     .height_ = window_height,
     .title_ = "vkexec dynamic_rendering",
-    .requirements_ = make_requirements() });
-  if (win.ctx().api_version() < VK_API_VERSION_1_3) {
-    vkexec::examples::fail_check("dynamic_rendering sample records vkCmdBeginRendering and requires Vulkan 1.3");
-  }
-
+    .validation_layers_ = true,
+    .dynamic_rendering_ = true });
+  auto &ctx = win.ctx();
   std::cout << "dynamic_rendering: close the window to exit\n";
 
   float phase = 0.0F;
   while (!win.should_close()) {
     win.poll_events();
-
-    auto frame_result = win.begin_frame();
-    if (!frame_result) { vkexec::examples::abort_with_error(frame_result.error()); }
-    if (!frame_result->has_value()) { continue; }
-
-    vkexec::frame const frame = **frame_result;
-    vkexec::owned::swapchain const *const chain = win.borrowed_swapchain();
-    if (chain == nullptr) {
-      vkexec::examples::fail_check("window has no swapchain");
-      return 1;
-    }
-
-    if (auto recorded = record_swapchain_clear(win.ctx(), *chain, frame.command_buffer_, frame, phase); !recorded) {
-      vkexec::examples::abort_with_error(recorded.error());
-    }
-    if (auto fence = win.end_frame(frame); !fence) { vkexec::examples::abort_with_error(fence.error()); }
-
+    auto const image = win.acquire();
+    if (!image) { continue; }
+    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+                | vkexec::record(
+                  [image = *image, phase](VkCommandBuffer cmd) -> void { record_swapchain_clear(cmd, image, phase); });
+    vkexec::examples::sync_wait_graph(std::move(work));
+    win.present(*image);
     phase += phase_step;
   }
 

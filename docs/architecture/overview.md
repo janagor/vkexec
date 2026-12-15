@@ -16,7 +16,7 @@ stdexec sender pipeline
     -> connect() / operation state
     -> start() / command recording and queue submission
     -> GPU / fence completion
-    -> continues_on(context scheduler)
+    -> context host agent
     -> after_gpu callbacks
     -> set_value / set_error / set_stopped
 ```
@@ -26,9 +26,8 @@ stdexec sender pipeline
 ```text
 vkexec                       core execution and allocator-neutral abstractions
   +-- vkexec_features        promoted/core Vulkan capability helpers
-  +-- vkexec_graphics        graphics and presentation
-  +-- vkexec_ext_descriptor_heap
+  +-- vkexec_profiling       optional GPU timestamps
   `-- vkexec_vma             optional allocation implementation
 ```
 
-Extension entry points and backend state belong in their extension; allocation policy belongs outside core execution.
+Applications set up graphics pipelines, enable extensions, and record their commands through the core. The windowed examples use the Vulkan WSI entry points directly.

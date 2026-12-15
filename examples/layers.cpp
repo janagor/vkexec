@@ -1,11 +1,10 @@
+#include "graphics_pipeline.hpp"
 #include <cstdint>
 #include <iostream>
 #include <stdexec/execution.hpp>
-#include <vkexec_graphics/draw.hpp>
-#include <vkexec_graphics/graphics.hpp>
-#include <vkexec_graphics/graphics_pipeline_resources.hpp>
+#include <vkexec/pass.hpp>
 
-#include "glfw_presenter.hpp"
+#include "glfw_window.hpp"
 #include "sync_wait_helpers.hpp"
 #include "vkexec/context.hpp"
 
@@ -30,33 +29,36 @@ constexpr float clear_b = 0.08F;
 // NOLINTNEXTLINE(bugprone-exception-escape)
 static auto run() -> int
 {
-  auto win = vkexec::examples::glfw_presenter::create(
+  vkexec::examples::glfw_window win(
     { .width_ = window_width, .height_ = window_height, .title_ = "vkexec layers", .validation_layers_ = true });
 
-  vkexec::graphics_pipeline_config background_cfg{};
-  background_cfg.clear_r_ = clear_r;
-  background_cfg.clear_g_ = clear_g;
-  background_cfg.clear_b_ = clear_b;
-
-  auto background = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(
-    win.ctx(), win.render_pass(), background_cfg, background_vert, gradient_frag));
-
-  vkexec::graphics_pipeline_config foreground_cfg{};
-  foreground_cfg.alpha_blend_ = true;
-
-  auto foreground = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(
-    win.ctx(), win.render_pass(), foreground_cfg, foreground_vert, tinted_frag));
+  auto &ctx = win.ctx();
+  vkexec::examples::graphics_pipeline const background(
+    ctx.device(), win.render_pass(), {}, background_vert, gradient_frag);
+  vkexec::examples::graphics_pipeline const foreground(
+    ctx.device(), win.render_pass(), { .alpha_blend_ = true }, foreground_vert, tinted_frag);
 
   std::cout << "vkexec layers (two graphics pipelines) - close the window to exit\n";
-
   while (!win.should_close()) {
     win.poll_events();
-    vkexec::examples::sync_wait_graph(stdexec::schedule(win.ctx().get_scheduler())
-                                      | vkexec::draw_layers(win.target(),
-                                        {
-                                          { .pipeline_ = &background, .vertex_count_ = fullscreen_vertices },
-                                          { .pipeline_ = &foreground, .vertex_count_ = foreground_vertices },
-                                        }));
+    auto const image = win.acquire();
+    if (!image) { continue; }
+    auto work =
+      stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+      | vkexec::record(
+        [image = *image, pass = win.render_pass(), background = background.handle(), foreground = foreground.handle()](
+          VkCommandBuffer cmd) -> void {
+          VkClearColorValue const clear{ .float32 = { clear_r, clear_g, clear_b, 1.0F } };
+          vkexec::examples::begin_color_pass(cmd, pass, image.framebuffer_, image.extent_, clear);
+          vkexec::examples::set_viewport(cmd, image.extent_);
+          vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, background);
+          vkCmdDraw(cmd, fullscreen_vertices, 1, 0, 0);
+          vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, foreground);
+          vkCmdDraw(cmd, foreground_vertices, 1, 0, 0);
+          vkCmdEndRenderPass(cmd);
+        });
+    vkexec::examples::sync_wait_graph(std::move(work));
+    win.present(*image);
   }
 
   win.wait_idle();

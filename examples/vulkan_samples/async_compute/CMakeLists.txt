@@ -3,15 +3,15 @@ add_executable(
   main.cpp
   frame.cpp
   record.cpp
+  ../common/offscreen_target.cpp
   "${PROJECT_SOURCE_DIR}/examples/load_gltf_mesh.cpp")
 target_link_libraries(
   vkexec_vs_async_compute
   PRIVATE vkexec::vkexec_options
           vkexec::vkexec_warnings
           vkexec::vkexec
-          vkexec::vkexec_graphics
           vkexec::vma
-          vkexec_examples_glfw
+          vkexec_example_window
           tinygltf::tinygltf
           vkexec_exception_options)
 target_include_directories(vkexec_vs_async_compute PRIVATE "${PROJECT_SOURCE_DIR}/examples"

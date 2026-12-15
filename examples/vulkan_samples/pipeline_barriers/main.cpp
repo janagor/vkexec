@@ -1,25 +1,22 @@
 #include "../common/free_camera.hpp"
 #include "../common/ktx_texture.hpp"
 #include "../common/sampler.hpp"
+#include "common/offscreen_target.hpp"
 #include "common/shader_loader.hpp"
 #include "common/smoke_frames.hpp"
-#include "common/vulkan_requirements.hpp"
-#include "glfw_presenter.hpp"
+#include "glfw_window.hpp"
+#include "graphics_pipeline.hpp"
 #include "load_gltf_mesh.hpp"
 #include "sync_wait_helpers.hpp"
+#include <stdexec/execution.hpp>
+#include <vkexec/pass.hpp>
 
 #include <vkexec/barrier.hpp>
 #include <vkexec/barrier_params.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/resource_table.hpp>
-#include <vkexec_features/feature.hpp>
-#include <vkexec_features/shader_demote_to_helper_invocation.hpp>
-#include <vkexec_graphics/graphics.hpp>
-#include <vkexec_graphics/graphics_pipeline_resources.hpp>
-#include <vkexec_graphics/presenter.hpp>
 #include <vkexec_vma/allocator.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>
-#include <vkexec_vma/offscreen_target.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -50,10 +47,10 @@ enum class barrier_mode : std::uint8_t { fragment, conservative };
 
 struct frame_resources
 {
-  vkexec::vma::offscreen_target target_;
+  vkexec::examples::offscreen_target target_;
   vkexec::vma::gpu_buffer camera_buffer_;
-  std::vector<vkexec::owned::graphics_pipeline> geometry_;
-  vkexec::owned::graphics_pipeline lighting_;
+  std::vector<vkexec::examples::graphics_pipeline> geometry_;
+  vkexec::examples::graphics_pipeline lighting_;
   bool initialized_{ false };
 };
 
@@ -61,7 +58,7 @@ using vkexec::examples::camera_data;
 using vkexec::examples::free_camera;
 using vkexec::examples::sampler_owner;
 
-auto make_frame_resources(vkexec::examples::glfw_presenter &win,
+auto make_frame_resources(vkexec::examples::glfw_window &win,
   vkexec::vma::allocator &allocator,
   std::filesystem::path const &shader_dir,
   std::vector<vkexec::examples::ktx_texture> const &textures,
@@ -69,10 +66,10 @@ auto make_frame_resources(vkexec::examples::glfw_presenter &win,
   VkSampler sampler,
   bool albedo_only) -> frame_resources
 {
-  auto target_result = vkexec::vma::offscreen_target::create(win.ctx(),
+  auto target_result = vkexec::examples::offscreen_target::create(win.ctx(),
     allocator,
-    vkexec::vma::offscreen_target_config{
-      .extent_ = win.target().extent(),
+    vkexec::examples::offscreen_target_config{
+      .extent_ = win.extent(),
       .color_formats_ = { color_format, color_format },
       .depth_format_ = depth_format,
       .sample_depth_ = true,
@@ -80,13 +77,13 @@ auto make_frame_resources(vkexec::examples::glfw_presenter &win,
   if (!target_result) { vkexec::examples::abort_with_error(target_result.error()); }
   auto target = std::move(*target_result);
 
-  vkexec::graphics_pipeline_config geometry_config{};
+  vkexec::examples::pipeline_settings geometry_config{};
   geometry_config.depth_test_ = true;
-  geometry_config.use_mesh_vertices_ = true;
-  geometry_config.color_attachment_count_ = gbuffer_color_count;
+  geometry_config.mesh_vertices_ = true;
+  geometry_config.color_attachments_ = gbuffer_color_count;
   auto const geometry_vertex_shader = vkexec::examples::load_spirv(shader_dir / "geometry.vert.spv");
   auto const geometry_fragment_shader = vkexec::examples::load_spirv(shader_dir / "geometry.frag.spv");
-  std::vector<vkexec::owned::graphics_pipeline> geometry;
+  std::vector<vkexec::examples::graphics_pipeline> geometry;
   geometry.reserve(textures.size());
   for (vkexec::examples::ktx_texture const &texture : textures) {
     auto material_resources = vkexec::bindings(
@@ -94,12 +91,12 @@ auto make_frame_resources(vkexec::examples::glfw_presenter &win,
       vkexec::resource_binding{ .slot_ = 1, .resource_ = vkexec::sampler_resource(sampler) },
       vkexec::resource_binding{
         .slot_ = 2, .resource_ = vkexec::buffer_resource(camera_buffer.handle(), sizeof(camera_data)) });
-    geometry.push_back(vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(win.ctx(),
+    geometry.emplace_back(win.ctx().device(),
       target.render_pass(),
       geometry_config,
       geometry_vertex_shader,
       geometry_fragment_shader,
-      std::move(material_resources))));
+      material_resources);
   }
 
   auto resources = vkexec::bindings(
@@ -107,12 +104,12 @@ auto make_frame_resources(vkexec::examples::glfw_presenter &win,
     vkexec::resource_binding{ .slot_ = 1, .resource_ = vkexec::sampled_image_resource(target.color_view(1)) },
     vkexec::resource_binding{ .slot_ = 2, .resource_ = vkexec::sampled_image_resource(target.depth_view()) },
     vkexec::resource_binding{ .slot_ = 3, .resource_ = vkexec::sampler_resource(sampler) });
-  auto lighting = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(win.ctx(),
+  vkexec::examples::graphics_pipeline lighting(win.ctx().device(),
     win.render_pass(),
-    vkexec::graphics_pipeline_config{},
+    vkexec::examples::pipeline_settings{},
     vkexec::examples::load_spirv(shader_dir / "lighting.vert.spv"),
     vkexec::examples::load_spirv(shader_dir / (albedo_only ? "albedo.frag.spv" : "lighting.frag.spv")),
-    std::move(resources)));
+    resources);
   return frame_resources{ .target_ = std::move(target),
     .camera_buffer_ = std::move(camera_buffer),
     .geometry_ = std::move(geometry),
@@ -210,8 +207,9 @@ auto finish_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources 
 }
 
 auto record_frame(vkexec::context &ctx,
-  vkexec::frame const &present_frame,
-  vkexec::examples::glfw_presenter &win,
+  VkCommandBuffer cmd,
+  vkexec::examples::swapchain_image const &present_frame,
+  vkexec::examples::glfw_window &win,
   frame_resources &resources,
   vkexec::examples::gltf_mesh_data const &scene_data,
   VkBuffer vertex_buffer,
@@ -220,7 +218,6 @@ auto record_frame(vkexec::context &ctx,
   bool upload_textures,
   barrier_mode mode) -> void
 {
-  VkCommandBuffer cmd = present_frame.command_buffer_;
   if (upload_textures) {
     for (vkexec::examples::ktx_texture const &texture : textures) {
       vkexec::examples::record_ktx_texture_upload(ctx, cmd, texture);
@@ -240,21 +237,28 @@ auto record_frame(vkexec::context &ctx,
     if (draw.material_index_ < 0 || std::cmp_greater_equal(draw.material_index_, resources.geometry_.size())) {
       vkexec::examples::fail_check("Sponza primitive has no base-color material");
     }
-    resources.geometry_.at(static_cast<std::size_t>(draw.material_index_))
-      .record_draw(cmd,
-        resources.target_.extent(),
-        vkexec::mesh_draw{
-          .vertex_buffer_ = vertex_buffer,
-          .index_buffer_ = index_buffer,
-          .index_count_ = draw.index_count_,
-          .first_index_ = draw.first_index_,
-        });
+    auto const &pipeline = resources.geometry_.at(static_cast<std::size_t>(draw.material_index_));
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());
+    VkDescriptorSet const descriptors = pipeline.descriptors();
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1, &descriptors, 0, nullptr);
+    vkexec::examples::set_viewport(cmd, resources.target_.extent());
+    VkDeviceSize const offset{};
+    vkCmdBindVertexBuffers(cmd, 0, 1, &vertex_buffer, &offset);
+    vkCmdBindIndexBuffer(cmd, index_buffer, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdDrawIndexed(cmd, draw.index_count_, 1, draw.first_index_, 0, 0);
   }
   vkCmdEndRenderPass(cmd);
   finish_geometry(ctx, cmd, resources, mode);
   resources.initialized_ = true;
-  resources.lighting_.record_pass(
-    cmd, win.render_pass(), present_frame.framebuffer_, present_frame.extent_, lighting_vertices);
+  auto const &lighting = resources.lighting_;
+  VkClearColorValue const clear{ .float32 = { 0.08F, 0.09F, 0.12F, 1.0F } };
+  vkexec::examples::begin_color_pass(cmd, win.render_pass(), present_frame.framebuffer_, present_frame.extent_, clear);
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, lighting.handle());
+  VkDescriptorSet const descriptors = lighting.descriptors();
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, lighting.layout(), 0, 1, &descriptors, 0, nullptr);
+  vkexec::examples::set_viewport(cmd, present_frame.extent_);
+  vkCmdDraw(cmd, lighting_vertices, 1, 0, 0);
+  vkCmdEndRenderPass(cmd);
 }
 
 auto parse_mode(int argc, char const *const *argv) -> barrier_mode
@@ -275,7 +279,7 @@ auto parse_mode(int argc, char const *const *argv) -> barrier_mode
 }
 
 template<class RebuildFrames>
-auto present_frames(vkexec::examples::glfw_presenter &win,
+auto present_frames(vkexec::examples::glfw_window &win,
   vkexec::examples::smoke_frames &smoke,
   std::vector<frame_resources> &frames,
   RebuildFrames &rebuild_frames,
@@ -291,32 +295,36 @@ auto present_frames(vkexec::examples::glfw_presenter &win,
   while (!win.should_close() && smoke.should_continue()) {
     win.poll_events();
     if (!smoke.automated()) { camera.update(win.native_window()); }
-    if (frames.front().target_.extent().width != win.target().extent().width
-        || frames.front().target_.extent().height != win.target().extent().height) {
+    if (frames.front().target_.extent().width != win.extent().width
+        || frames.front().target_.extent().height != win.extent().height) {
       rebuild_frames();
     }
-    auto begun = win.begin_frame();
-    if (!begun) { vkexec::examples::abort_with_error(begun.error()); }
-    if (!begun->has_value()) { continue; }
-    vkexec::frame const present_frame = begun->value_or(vkexec::frame{});
+    auto const image = win.acquire();
+    if (!image) { continue; }
+    auto const &present_frame = *image;
     camera_data const camera_uniform = camera.data(present_frame.extent_);
     auto &camera_buffer = frames.at(frame_index).camera_buffer_;
     std::memcpy(camera_buffer.mapped().data(), &camera_uniform, sizeof(camera_uniform));
     if (auto flushed = camera_buffer.flush(); !flushed) { vkexec::examples::abort_with_error(flushed.error()); }
-    record_frame(win.ctx(),
-      present_frame,
-      win,
-      frames.at(frame_index),
-      scene_data,
-      vertex_buffer,
-      index_buffer,
-      textures,
-      upload_textures,
-      mode);
+    auto &ctx = win.ctx();
+    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+                | vkexec::record([&](VkCommandBuffer cmd) -> void {
+                    record_frame(ctx,
+                      cmd,
+                      present_frame,
+                      win,
+                      frames.at(frame_index),
+                      scene_data,
+                      vertex_buffer,
+                      index_buffer,
+                      textures,
+                      upload_textures,
+                      mode);
+                  });
+    vkexec::examples::sync_wait_graph(std::move(work));
     upload_textures = false;
-    auto ended = win.end_frame(present_frame);
-    if (!ended) { vkexec::examples::abort_with_error(ended.error()); }
-    smoke.schedule();
+    win.present(present_frame);
+    smoke.complete_synchronous();
     frame_index = (frame_index + 1) % frames_in_flight;
   }
 }
@@ -331,15 +339,15 @@ auto run(int argc, char const *const *argv) -> int
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     albedo_only = albedo_only || std::string_view(argv[index]) == "--view=albedo";
   }
-  auto requirements = vkexec::examples::vulkan_sample_requirements();
-  if (!smoke.uncompressed()) { requirements.features_.textureCompressionASTC_LDR = VK_TRUE; }
-  vkexec::feat::configure<vkexec::feat::shader_demote_to_helper_invocation>(requirements);
-  auto win = vkexec::examples::glfw_presenter::create({
+  VkPhysicalDeviceFeatures features{};
+  features.textureCompressionASTC_LDR = smoke.uncompressed() ? VK_FALSE : VK_TRUE;
+  vkexec::examples::glfw_window win({
     .width_ = window_width,
     .height_ = window_height,
     .title_ = "vkexec Vulkan Samples: Pipeline Barriers",
     .validation_layers_ = true,
-    .requirements_ = std::move(requirements),
+    .shader_demote_ = true,
+    .features_ = features,
   });
   auto &ctx = win.ctx();
   if (!smoke.uncompressed()) {

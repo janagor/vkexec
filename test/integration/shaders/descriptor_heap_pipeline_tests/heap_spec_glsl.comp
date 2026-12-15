@@ -1,6 +1,0 @@
-#version 460
-layout(local_size_x = 64) in;
-layout(constant_id = 0) const uint kCount = 1;
-void main() {
-  if (gl_GlobalInvocationID.x >= kCount) { return; }
-}

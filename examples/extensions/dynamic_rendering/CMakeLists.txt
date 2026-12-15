@@ -7,7 +7,6 @@ target_link_libraries(
           vkexec::vkexec_warnings
           vkexec::vkexec
           vkexec::features
-          vkexec::vkexec_graphics
-          vkexec_examples_glfw)
+          vkexec_example_window)
 
 vkexec_configure_linker(dynamic_rendering)

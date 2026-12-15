@@ -1,5 +1,5 @@
 #include "frame.hpp"
-#include "glfw_presenter.hpp"
+#include "glfw_window.hpp"
 #include "load_gltf_mesh.hpp"
 #include "scene.hpp"
 #include "sync_wait_helpers.hpp"
@@ -8,8 +8,6 @@
 #include <vkexec/context.hpp>
 #include <vkexec/detail/pass_types.hpp>
 #include <vkexec/result.hpp>
-#include <vkexec_graphics/graphics_pipeline_resources.hpp>
-#include <vkexec_graphics/presenter.hpp>
 #include <vulkan/vulkan_core.h>
 
 
@@ -21,6 +19,21 @@
 namespace vkexec::examples::async_compute {
 
 namespace {
+  auto bind_graphics(VkCommandBuffer cmd, graphics_pipeline const &pipeline) -> void
+  {
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());
+    VkDescriptorSet const descriptors = pipeline.descriptors();
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1, &descriptors, 0, nullptr);
+  }
+
+  auto bind_mesh(VkCommandBuffer cmd, VkBuffer vertices, VkBuffer indices, VkExtent2D extent) -> void
+  {
+    vkexec::examples::set_viewport(cmd, extent);
+    VkDeviceSize const offset{};
+    vkCmdBindVertexBuffers(cmd, 0, 1, &vertices, &offset);
+    vkCmdBindIndexBuffer(cmd, indices, 0, VK_INDEX_TYPE_UINT32);
+  }
+
   struct queue_transfer
   {
     std::uint32_t source_;
@@ -34,8 +47,8 @@ namespace {
     vkexec::examples::gltf_mesh_data const *scene_{};
     VkBuffer vertices_{};
     VkBuffer indices_{};
-    vkexec::acquired_frame present_frame_{};
-    vkexec::examples::glfw_presenter *win_{};
+    vkexec::examples::swapchain_image present_frame_{};
+    vkexec::examples::glfw_window *win_{};
     VkCommandBuffer cmd_{};
     frame_phase phase_{};
     bool transfer_{};
@@ -103,14 +116,9 @@ namespace {
       VKEXEC_TRY(transition(
         frame.shadow_.depth_image(), depth_range(), prior, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL));
       begin_offscreen_pass(cmd, frame.shadow_);
-      for (auto const &draw : scene.draws_) {
-        frame.shadow_pipeline_.record_draw(cmd,
-          frame.shadow_.extent(),
-          vkexec::mesh_draw{ .vertex_buffer_ = vertices,
-            .index_buffer_ = indices,
-            .index_count_ = draw.index_count_,
-            .first_index_ = draw.first_index_ });
-      }
+      bind_graphics(cmd, frame.shadow_pipeline_);
+      bind_mesh(cmd, vertices, indices, frame.shadow_.extent());
+      for (auto const &draw : scene.draws_) { vkCmdDrawIndexed(cmd, draw.index_count_, 1, draw.first_index_, 0, 0); }
       vkCmdEndRenderPass(cmd);
       VKEXEC_TRY(transition(frame.shadow_.depth_image(),
         depth_range(),
@@ -122,17 +130,13 @@ namespace {
         frame.initialized_ ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
         VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL));
       begin_offscreen_pass(cmd, frame.hdr_);
+      bind_mesh(cmd, vertices, indices, frame.hdr_.extent());
       for (auto const &draw : scene.draws_) {
         if (draw.material_index_ < 0 || std::cmp_greater_equal(draw.material_index_, frame.forward_.size())) {
           vkexec::examples::fail_check("Bonza primitive has no base-color material");
         }
-        frame.forward_.at(static_cast<std::size_t>(draw.material_index_))
-          .record_draw(cmd,
-            frame.hdr_.extent(),
-            vkexec::mesh_draw{ .vertex_buffer_ = vertices,
-              .index_buffer_ = indices,
-              .index_count_ = draw.index_count_,
-              .first_index_ = draw.first_index_ });
+        bind_graphics(cmd, frame.forward_.at(static_cast<std::size_t>(draw.material_index_)));
+        vkCmdDrawIndexed(cmd, draw.index_count_, 1, draw.first_index_, 0, 0);
       }
       vkCmdEndRenderPass(cmd);
       VKEXEC_TRY(transition(frame.hdr_.color_image(0),
@@ -268,9 +272,13 @@ namespace {
             .src_access_ = memory_access,
             .dst_access_ = VK_ACCESS_SHADER_READ_BIT }));
       }
-      // The presenter's render pass establishes PRESENT_SRC_KHR on exit.
-      frame.composite_.record_pass(
-        cmd, win.render_pass(), present_frame.framebuffer_, present_frame.extent_, fullscreen_vertices);
+      VkClearColorValue const clear{ .float32 = { 0.08F, 0.09F, 0.12F, 1.0F } };
+      vkexec::examples::begin_color_pass(
+        cmd, win.render_pass(), present_frame.framebuffer_, present_frame.extent_, clear);
+      bind_graphics(cmd, frame.composite_);
+      vkexec::examples::set_viewport(cmd, present_frame.extent_);
+      vkCmdDraw(cmd, fullscreen_vertices, 1, 0, 0);
+      vkCmdEndRenderPass(cmd);
       return {};
     }
   };
@@ -281,8 +289,8 @@ auto record_commands(vkexec::context &ctx,
   vkexec::examples::gltf_mesh_data const &scene,
   VkBuffer vertices,
   VkBuffer indices,
-  vkexec::acquired_frame present_frame,
-  vkexec::examples::glfw_presenter &win,
+  vkexec::examples::swapchain_image present_frame,
+  vkexec::examples::glfw_window &win,
   VkCommandBuffer cmd,
   frame_phase phase,
   bool transfer,

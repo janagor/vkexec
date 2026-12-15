@@ -1,13 +1,13 @@
-add_executable(vkexec_vs_pipeline_barriers main.cpp "${PROJECT_SOURCE_DIR}/examples/load_gltf_mesh.cpp")
+add_executable(vkexec_vs_pipeline_barriers main.cpp ../common/offscreen_target.cpp
+                                           "${PROJECT_SOURCE_DIR}/examples/load_gltf_mesh.cpp")
 target_link_libraries(
   vkexec_vs_pipeline_barriers
   PRIVATE vkexec::vkexec_options
           vkexec::vkexec_warnings
           vkexec::vkexec
-          vkexec::vkexec_graphics
           vkexec::features
           vkexec::vma
-          vkexec_examples_glfw
+          vkexec_example_window
           tinygltf::tinygltf
           vkexec_exception_options)
 target_include_directories(vkexec_vs_pipeline_barriers PRIVATE "${PROJECT_SOURCE_DIR}/examples"

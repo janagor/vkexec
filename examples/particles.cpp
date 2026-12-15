@@ -1,3 +1,5 @@
+#include "graphics_pipeline.hpp"
+#include "particle_barriers.hpp"
 #include "sync_wait_helpers.hpp"
 #include <vkexec/buffer.hpp>
 #include <vkexec/compute_pipeline.hpp>
@@ -5,11 +7,8 @@
 #include <vkexec/pass.hpp>
 #include <vkexec/pipeline.hpp>
 
-#include "glfw_presenter.hpp"
+#include "glfw_window.hpp"
 #include <stdexec/execution.hpp>
-#include <vkexec_graphics/draw.hpp>
-#include <vkexec_graphics/graphics.hpp>
-#include <vkexec_graphics/graphics_pipeline_resources.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -52,8 +51,11 @@ struct particle_params
 // NOLINTNEXTLINE(bugprone-exception-escape)
 static auto run() -> int
 {
-  auto win = vkexec::examples::glfw_presenter::create(
-    { .width_ = window_width, .height_ = window_height, .title_ = "vkexec particles", .validation_layers_ = true });
+  vkexec::examples::glfw_window win({ .width_ = window_width,
+    .height_ = window_height,
+    .title_ = "vkexec particles",
+    .validation_layers_ = true,
+    .compute_on_graphics_ = true });
   auto &ctx = win.ctx();
   auto allocator = vkexec::examples::make_vma_allocator(ctx);
 
@@ -117,13 +119,6 @@ static auto run() -> int
   };
   auto compute_bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(compute_pipe, compute_buffers));
 
-  vkexec::graphics_pipeline_config graphics_cfg{};
-  graphics_cfg.topology_ = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-  graphics_cfg.alpha_blend_ = true;
-  graphics_cfg.clear_r_ = clear_r;
-  graphics_cfg.clear_g_ = clear_g;
-  graphics_cfg.clear_b_ = clear_b;
-
   std::array<vkexec::storage_binding, 6> const draw_buffers{
     vkexec::storage_binding{ .buffer_ = pos_x.vk_buffer(), .byte_size_ = pos_x.size() * sizeof(float), .binding_ = 0 },
     vkexec::storage_binding{ .buffer_ = pos_y.vk_buffer(), .byte_size_ = pos_y.size() * sizeof(float), .binding_ = 1 },
@@ -133,8 +128,12 @@ static auto run() -> int
     vkexec::storage_binding{ .buffer_ = col_a.vk_buffer(), .byte_size_ = col_a.size() * sizeof(float), .binding_ = 5 },
   };
 
-  auto gfx = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(
-    ctx, win.render_pass(), graphics_cfg, particle_vert, particle_frag, draw_buffers));
+  vkexec::examples::graphics_pipeline const gfx(ctx.device(),
+    win.render_pass(),
+    { .topology_ = VK_PRIMITIVE_TOPOLOGY_POINT_LIST, .alpha_blend_ = true },
+    particle_vert,
+    particle_frag,
+    vkexec::examples::storage_resources(draw_buffers));
 
   auto last = std::chrono::steady_clock::now();
   std::cout << "vkexec particles (compute update + point sprites) - close the window to exit\n";
@@ -148,11 +147,24 @@ static auto run() -> int
     delta_time = std::min(delta_time, max_delta_seconds);
     particle_params const params{ delta_time };
 
-    vkexec::examples::sync_wait_graph(
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::compute_pass(compute_bound, params, particle_count));
-
-    vkexec::examples::sync_wait_graph(
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::draw(win.target(), gfx, particle_count));
+    auto const image = win.acquire();
+    if (!image) { continue; }
+    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+                | vkexec::record(vkexec::examples::recycle_particle_buffers)
+                | vkexec::compute_pass(compute_bound, params, particle_count)
+                | vkexec::record([image = *image, pass = win.render_pass(), &gfx](VkCommandBuffer cmd) -> void {
+                    vkexec::examples::particles_ready_for_draw(cmd);
+                    VkClearColorValue const clear{ .float32 = { clear_r, clear_g, clear_b, 1.0F } };
+                    vkexec::examples::begin_color_pass(cmd, pass, image.framebuffer_, image.extent_, clear);
+                    vkexec::examples::set_viewport(cmd, image.extent_);
+                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx.handle());
+                    VkDescriptorSet const set = gfx.descriptors();
+                    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx.layout(), 0, 1, &set, 0, nullptr);
+                    vkCmdDraw(cmd, particle_count, 1, 0, 0);
+                    vkCmdEndRenderPass(cmd);
+                  });
+    vkexec::examples::sync_wait_graph(std::move(work));
+    win.present(*image);
   }
 
   win.wait_idle();

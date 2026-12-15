@@ -1,7 +1,8 @@
 #include "common/shader_loader.hpp"
 #include "common/smoke_frames.hpp"
-#include "common/vulkan_requirements.hpp"
-#include "glfw_presenter.hpp"
+#include "glfw_window.hpp"
+#include "graphics_pipeline.hpp"
+#include "particle_barriers.hpp"
 #include "sync_wait_helpers.hpp"
 
 #include <vkexec/barrier.hpp>
@@ -9,11 +10,6 @@
 #include <vkexec/compute_pipeline.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/pipeline.hpp>
-#include <vkexec_features/feature.hpp>
-#include <vkexec_features/shader_demote_to_helper_invocation.hpp>
-#include <vkexec_graphics/draw.hpp>
-#include <vkexec_graphics/graphics.hpp>
-#include <vkexec_graphics/graphics_pipeline_resources.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -51,14 +47,13 @@ auto run(int argc, char const *const *argv) -> int
 {
   auto frames = vkexec::examples::smoke_frames::parse(argc, argv);
   vkexec::examples::smoke_frames::reject_other_arguments(argc, argv);
-  auto requirements = vkexec::examples::vulkan_sample_requirements();
-  vkexec::feat::configure<vkexec::feat::shader_demote_to_helper_invocation>(requirements);
-  auto win = vkexec::examples::glfw_presenter::create({
+  vkexec::examples::glfw_window win({
     .width_ = window_width,
     .height_ = window_height,
     .title_ = "vkexec Vulkan Samples: Compute N-Body",
     .validation_layers_ = true,
-    .requirements_ = std::move(requirements),
+    .shader_demote_ = true,
+    .compute_on_graphics_ = true,
   });
   auto &ctx = win.ctx();
   auto allocator = vkexec::examples::make_vma_allocator(ctx);
@@ -130,17 +125,12 @@ auto run(int argc, char const *const *argv) -> int
   auto calculate_bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(calculate, calculate_buffers));
   auto integrate_bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(integrate, integrate_buffers));
 
-  vkexec::graphics_pipeline_config graphics_config{};
-  graphics_config.topology_ = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-  graphics_config.clear_r_ = clear_red;
-  graphics_config.clear_g_ = clear_green;
-  graphics_config.clear_b_ = clear_blue;
-  auto graphics = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(ctx,
+  vkexec::examples::graphics_pipeline const graphics(ctx.device(),
     win.render_pass(),
-    graphics_config,
+    { .topology_ = VK_PRIMITIVE_TOPOLOGY_POINT_LIST },
     vkexec::examples::load_spirv(shader_dir / "particle.vert.spv"),
     vkexec::examples::load_spirv(shader_dir / "particle.frag.spv"),
-    draw_buffers));
+    vkexec::examples::storage_resources(draw_buffers));
 
   auto last = std::chrono::steady_clock::now();
   std::cout << "vkexec Compute N-Body - close the window to exit\n";
@@ -152,13 +142,26 @@ auto run(int argc, char const *const *argv) -> int
                                : std::min(std::chrono::duration<float>(now - last).count(), max_delta_seconds);
     last = now;
 
-    vkexec::examples::sync_wait_graph(
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::compute_pass(calculate_bound, particle_count)
-      | vkexec::barrier::compute_to_compute()
-      | vkexec::compute_pass(integrate_bound, integrate_params{ delta_time }, particle_count));
-    vkexec::examples::sync_wait_graph(
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::draw(win.target(), graphics, particle_count));
-    win.wait_idle();
+    auto const image = win.acquire();
+    if (!image) { continue; }
+    auto work =
+      stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+      | vkexec::record(vkexec::examples::recycle_particle_buffers)
+      | vkexec::compute_pass(calculate_bound, particle_count) | vkexec::barrier::compute_to_compute()
+      | vkexec::compute_pass(integrate_bound, integrate_params{ delta_time }, particle_count)
+      | vkexec::record([image = *image, pass = win.render_pass(), &graphics](VkCommandBuffer cmd) -> void {
+          vkexec::examples::particles_ready_for_draw(cmd);
+          VkClearColorValue const clear{ .float32 = { clear_red, clear_green, clear_blue, 1.0F } };
+          vkexec::examples::begin_color_pass(cmd, pass, image.framebuffer_, image.extent_, clear);
+          vkexec::examples::set_viewport(cmd, image.extent_);
+          vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics.handle());
+          VkDescriptorSet const set = graphics.descriptors();
+          vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics.layout(), 0, 1, &set, 0, nullptr);
+          vkCmdDraw(cmd, particle_count, 1, 0, 0);
+          vkCmdEndRenderPass(cmd);
+        });
+    vkexec::examples::sync_wait_graph(std::move(work));
+    win.present(*image);
     frames.complete_synchronous();
   }
   win.wait_idle();

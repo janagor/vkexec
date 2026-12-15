@@ -24,4 +24,4 @@ algorithm(args...) -> expr_closure<Tag, Data>
   -> typed Step -> pass_sequence_sender<Steps...>
 ```
 
-`lower_vkexec_expression` expands composite operations before primitive steps are collected. A presentation expression materializes its complete submission at this stage so that later callbacks have a separate submission. `lower_vkexec_pass_step` turns a primitive operation into one recordable step. A `schedule_sender` predecessor materializes directly into a pass sequence. A host continuation or a presented sequence uses `let_value` to preserve its completion dependency.
+`lower_vkexec_expression` expands composite operations before primitive steps are collected. `lower_vkexec_pass_step` turns a primitive operation into one recordable step. A `schedule_sender` predecessor materializes directly into a pass sequence. A host continuation uses `let_value` to preserve its completion dependency.

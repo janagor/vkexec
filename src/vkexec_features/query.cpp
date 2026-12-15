@@ -30,27 +30,4 @@ auto physical_device_buffer_device_address(VkPhysicalDevice physical_device, std
   return features_khr.bufferDeviceAddress == VK_TRUE;
 }
 
-auto physical_device_dynamic_rendering(VkPhysicalDevice physical_device, std::uint32_t api_version) -> bool
-{
-  if (physical_device == VK_NULL_HANDLE) { return false; }
-
-  if (api_at_least(api_version, 1, 3)) {
-    VkPhysicalDeviceVulkan13Features features_13{};
-    features_13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
-    VkPhysicalDeviceFeatures2 features2{};
-    features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-    features2.pNext = &features_13;
-    vkGetPhysicalDeviceFeatures2(physical_device, &features2);
-    return features_13.dynamicRendering == VK_TRUE;
-  }
-
-  VkPhysicalDeviceDynamicRenderingFeaturesKHR features_khr{};
-  features_khr.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR;
-  VkPhysicalDeviceFeatures2 features2{};
-  features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-  features2.pNext = &features_khr;
-  vkGetPhysicalDeviceFeatures2(physical_device, &features2);
-  return features_khr.dynamicRendering == VK_TRUE;
-}
-
 }// namespace vkexec::feat::detail

@@ -49,7 +49,7 @@ private:
 };
 
 /**
- * User-requested Vulkan instance/device configuration for `context` / `window` creation.
+ * User-requested Vulkan instance/device configuration for context creation.
  *
  * Library baselines from `vulkan_library` are merged in (never removed) when the
  * context is built. Raise `api_version_*` or append extensions/features as needed.
@@ -62,7 +62,7 @@ struct vulkan_requirements
   std::uint32_t api_version_major_{ 1 };
   std::uint32_t api_version_minor_{ 0 };
 
-  //! Extra instance extensions (in addition to library baselines / surface extras).
+  //! Extra instance extensions in addition to the library baseline.
   std::vector<char const *> instance_extensions_;
 
   //! Extra device extensions that must be present (device select fails otherwise).
@@ -96,9 +96,6 @@ namespace vulkan_library {
 
   //! Device extensions always requested for compute-only contexts.
   [[nodiscard]] auto required_device_extensions() noexcept -> std::span<char const *const>;
-
-  //! Device extensions required when presentation / swapchain is enabled.
-  [[nodiscard]] auto required_presentation_device_extensions() noexcept -> std::span<char const *const>;
 
   //! Core features vkexec itself requires.
   [[nodiscard]] auto required_features() noexcept -> VkPhysicalDeviceFeatures;

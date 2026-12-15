@@ -95,7 +95,6 @@ namespace handles {
     VkPipeline pipeline_{ VK_NULL_HANDLE };
     VkDescriptorPool descriptor_pool_{ VK_NULL_HANDLE };
     std::uint32_t binding_count_{ 0 };
-    bool opaque_descriptors_{ false };
     std::size_t push_bytes_{ 0 };
     std::array<std::uint32_t, 3> local_size_{ default_local_size };
     std::vector<buffer_access> binding_accesses_;

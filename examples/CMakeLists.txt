@@ -1,5 +1,13 @@
-add_library(vkexec_examples_glfw INTERFACE)
-target_link_libraries(vkexec_examples_glfw INTERFACE glfw)
+add_library(vkexec_example_window STATIC glfw_window.cpp graphics_pipeline.cpp)
+target_include_directories(vkexec_example_window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(
+  vkexec_example_window
+  PUBLIC vkexec::vkexec vkexec::vma glfw
+  PRIVATE vk-bootstrap::vk-bootstrap
+          vkexec::vkexec_options
+          vkexec::vkexec_warnings
+          vkexec_exception_options)
+set_target_properties(vkexec_example_window PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 
 add_subdirectory(extensions)
 add_subdirectory(vulkan_samples)
@@ -11,7 +19,6 @@ add_executable(passes passes.cpp)
 add_executable(spirv spirv.cpp)
 add_executable(triangle triangle.cpp)
 add_executable(graphics_execution graphics_execution.cpp)
-add_executable(heap_present heap_present.cpp)
 add_executable(particles particles.cpp)
 add_executable(layers layers.cpp)
 add_executable(mesh mesh.cpp load_gltf_mesh.cpp)
@@ -45,41 +52,28 @@ target_link_libraries(
   PRIVATE vkexec::vkexec_options
           vkexec::vkexec_warnings
           vkexec::vkexec
-          vkexec::vkexec_graphics
-          vkexec_examples_glfw)
+          vkexec_example_window)
 
 target_link_libraries(
   graphics_execution
   PRIVATE vkexec::vkexec_options
           vkexec::vkexec_warnings
           vkexec::vkexec
-          vkexec::vkexec_graphics
-          vkexec_examples_glfw)
-
-target_link_libraries(
-  heap_present
-  PRIVATE vkexec::vkexec_options
-          vkexec::vkexec_warnings
-          vkexec::vkexec
-          vkexec::ext_descriptor_heap
-          vkexec::vkexec_graphics
-          vkexec_examples_glfw)
+          vkexec_example_window)
 
 target_link_libraries(
   particles
   PRIVATE vkexec::vkexec_options
           vkexec::vkexec_warnings
           vkexec::vkexec
-          vkexec::vkexec_graphics
-          vkexec_examples_glfw)
+          vkexec_example_window)
 
 target_link_libraries(
   layers
   PRIVATE vkexec::vkexec_options
           vkexec::vkexec_warnings
           vkexec::vkexec
-          vkexec::vkexec_graphics
-          vkexec_examples_glfw)
+          vkexec_example_window)
 
 set(vkexec_mesh_gltf "${CMAKE_CURRENT_SOURCE_DIR}/resources/suzanne_blender_monkey/scene.gltf")
 
@@ -88,8 +82,7 @@ target_link_libraries(
   PRIVATE vkexec::vkexec_options
           vkexec::vkexec_warnings
           vkexec::vkexec
-          vkexec::vkexec_graphics
-          vkexec_examples_glfw
+          vkexec_example_window
           tinygltf::tinygltf)
 
 target_compile_definitions(mesh PRIVATE "VKEXEC_MESH_GLTF_PATH=\"${vkexec_mesh_gltf}\"")
@@ -103,7 +96,6 @@ foreach(
   spirv
   triangle
   graphics_execution
-  heap_present
   particles
   layers
   mesh)
@@ -118,7 +110,6 @@ vkexec_configure_linker(passes)
 vkexec_configure_linker(spirv)
 vkexec_configure_linker(triangle)
 vkexec_configure_linker(graphics_execution)
-vkexec_configure_linker(heap_present)
 vkexec_configure_linker(particles)
 vkexec_configure_linker(layers)
 vkexec_configure_linker(mesh)

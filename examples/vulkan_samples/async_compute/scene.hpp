@@ -4,10 +4,11 @@
 #include "../common/free_camera.hpp"
 #include "../common/ktx_texture.hpp"
 #include "../common/sampler.hpp"
+#include "common/offscreen_target.hpp"
 #include "common/shader_loader.hpp"
 #include "common/smoke_frames.hpp"
-#include "common/vulkan_requirements.hpp"
-#include "glfw_presenter.hpp"
+#include "glfw_window.hpp"
+#include "graphics_pipeline.hpp"
 #include "load_gltf_mesh.hpp"
 #include "sync_wait_helpers.hpp"
 
@@ -21,15 +22,9 @@
 #include <vkexec/resource_allocator.hpp>
 #include <vkexec/resource_table.hpp>
 #include <vkexec/result.hpp>
-#include <vkexec_graphics/graphics.hpp>
-#include <vkexec_graphics/graphics_pipeline_resources.hpp>
-#include <vkexec_graphics/mesh.hpp>
-#include <vkexec_graphics/present.hpp>
-#include <vkexec_graphics/presenter.hpp>
 #include <vkexec_vma/allocator.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>
 #include <vkexec_vma/image.hpp>
-#include <vkexec_vma/offscreen_target.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -121,14 +116,14 @@ struct bloom_pass
 
 struct frame_resources
 {
-  vkexec::vma::offscreen_target shadow_;
-  vkexec::vma::offscreen_target hdr_;
+  vkexec::examples::offscreen_target shadow_;
+  vkexec::examples::offscreen_target hdr_;
   std::vector<bloom_image> bloom_;
   vkexec::vma::gpu_buffer camera_buffer_;
   vkexec::vma::gpu_buffer light_buffer_;
-  vkexec::owned::graphics_pipeline shadow_pipeline_;
-  std::vector<vkexec::owned::graphics_pipeline> forward_;
-  vkexec::owned::graphics_pipeline composite_;
+  vkexec::examples::graphics_pipeline shadow_pipeline_;
+  std::vector<vkexec::examples::graphics_pipeline> forward_;
+  vkexec::examples::graphics_pipeline composite_;
   std::vector<bloom_pass> passes_;
   VkSemaphore graphics_done_{ VK_NULL_HANDLE };
   VkSemaphore compute_done_{ VK_NULL_HANDLE };
@@ -140,14 +135,14 @@ inline auto check(vkexec::status result) -> void
   if (!result) { vkexec::examples::abort_with_error(result.error()); }
 }
 
-[[nodiscard]] inline auto find_bounds(std::span<vkexec::mesh_vertex const> vertices) -> scene_bounds
+[[nodiscard]] inline auto find_bounds(std::span<mesh_vertex const> vertices) -> scene_bounds
 {
   if (vertices.empty()) { vkexec::examples::fail_check("Bonza has no vertices"); }
   std::array<float, 3> minimum{};
   std::array<float, 3> maximum{};
   minimum.fill(std::numeric_limits<float>::max());
   maximum.fill(std::numeric_limits<float>::lowest());
-  for (vkexec::mesh_vertex const &vertex : vertices) {
+  for (mesh_vertex const &vertex : vertices) {
     for (std::size_t axis = 0; axis < minimum.size(); ++axis) {
       minimum.at(axis) = std::min(minimum.at(axis), vertex.position_.at(axis));
       maximum.at(axis) = std::max(maximum.at(axis), vertex.position_.at(axis));
@@ -252,7 +247,7 @@ inline auto check(vkexec::status result) -> void
   };
 }
 
-[[nodiscard]] inline auto make_frame(vkexec::examples::glfw_presenter &win,
+[[nodiscard]] inline auto make_frame(vkexec::examples::glfw_window &win,
   vkexec::vma::allocator &allocator,
   std::filesystem::path const &shader_dir,
   std::vector<vkexec::examples::ktx_texture> const &textures,
@@ -262,9 +257,9 @@ inline auto check(vkexec::status result) -> void
   light_data const &light) -> frame_resources
 {
   auto &ctx = win.ctx();
-  auto shadow_result = vkexec::vma::offscreen_target::create(ctx,
+  auto shadow_result = vkexec::examples::offscreen_target::create(ctx,
     allocator,
-    vkexec::vma::offscreen_target_config{
+    vkexec::examples::offscreen_target_config{
       .extent_ = { .width = shadow_extent, .height = shadow_extent },
       .color_formats_ = {},
       .depth_format_ = depth_format,
@@ -272,10 +267,10 @@ inline auto check(vkexec::status result) -> void
     });
   if (!shadow_result) { vkexec::examples::abort_with_error(shadow_result.error()); }
   auto shadow = std::move(*shadow_result);
-  auto hdr_result = vkexec::vma::offscreen_target::create(ctx,
+  auto hdr_result = vkexec::examples::offscreen_target::create(ctx,
     allocator,
-    vkexec::vma::offscreen_target_config{
-      .extent_ = scaled_extent(win.target().extent()),
+    vkexec::examples::offscreen_target_config{
+      .extent_ = scaled_extent(win.extent()),
       .color_formats_ = { hdr_format },
       .depth_format_ = depth_format,
     });
@@ -310,28 +305,28 @@ inline auto check(vkexec::status result) -> void
   std::memcpy(light_buffer.mapped().data(), &light, sizeof(light));
   check(light_buffer.flush());
 
-  vkexec::graphics_pipeline_config shadow_config{};
+  vkexec::examples::pipeline_settings shadow_config{};
   shadow_config.depth_test_ = true;
-  shadow_config.use_mesh_vertices_ = true;
+  shadow_config.mesh_vertices_ = true;
   shadow_config.mesh_position_only_ = true;
-  shadow_config.color_attachment_count_ = 0;
-  auto shadow_pipeline = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(ctx,
+  shadow_config.color_attachments_ = 0;
+  vkexec::examples::graphics_pipeline shadow_pipeline(ctx.device(),
     shadow.render_pass(),
     shadow_config,
     vkexec::examples::load_spirv(shader_dir / "shadow.vert.spv"),
     vkexec::examples::load_spirv(shader_dir / "shadow.frag.spv"),
     vkexec::bindings(vkexec::resource_binding{
-      .slot_ = 0, .resource_ = vkexec::buffer_resource(light_buffer.handle(), sizeof(light_data)) })));
+      .slot_ = 0, .resource_ = vkexec::buffer_resource(light_buffer.handle(), sizeof(light_data)) }));
 
-  vkexec::graphics_pipeline_config forward_config{};
+  vkexec::examples::pipeline_settings forward_config{};
   forward_config.depth_test_ = true;
-  forward_config.use_mesh_vertices_ = true;
+  forward_config.mesh_vertices_ = true;
   auto const forward_vert = vkexec::examples::load_spirv(shader_dir / "forward.vert.spv");
   auto const forward_frag = vkexec::examples::load_spirv(shader_dir / "forward.frag.spv");
-  std::vector<vkexec::owned::graphics_pipeline> forward;
+  std::vector<vkexec::examples::graphics_pipeline> forward;
   forward.reserve(textures.size());
   for (vkexec::examples::ktx_texture const &texture : textures) {
-    forward.push_back(vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(ctx,
+    forward.emplace_back(ctx.device(),
       hdr.render_pass(),
       forward_config,
       forward_vert,
@@ -343,17 +338,17 @@ inline auto check(vkexec::status result) -> void
           .resource_ = vkexec::buffer_resource(camera_buffer.handle(), sizeof(vkexec::examples::camera_data)) },
         vkexec::resource_binding{ .slot_ = 3, .resource_ = vkexec::sampled_image_resource(shadow.depth_view()) },
         vkexec::resource_binding{
-          .slot_ = 4, .resource_ = vkexec::buffer_resource(light_buffer.handle(), sizeof(light_data)) }))));
+          .slot_ = 4, .resource_ = vkexec::buffer_resource(light_buffer.handle(), sizeof(light_data)) }));
   }
-  auto composite = vkexec::examples::sync_wait_value(vkexec::factory::make_graphics_pipeline(ctx,
+  vkexec::examples::graphics_pipeline composite(ctx.device(),
     win.render_pass(),
-    vkexec::graphics_pipeline_config{},
+    vkexec::examples::pipeline_settings{},
     vkexec::examples::load_spirv(shader_dir / "composite.vert.spv"),
     vkexec::examples::load_spirv(shader_dir / "composite.frag.spv"),
     vkexec::bindings(
       vkexec::resource_binding{ .slot_ = 0, .resource_ = vkexec::sampled_image_resource(hdr.color_view(0)) },
       vkexec::resource_binding{ .slot_ = 1, .resource_ = vkexec::sampled_image_resource(bloom.back().view_.handle()) },
-      vkexec::resource_binding{ .slot_ = 2, .resource_ = vkexec::sampler_resource(bloom_sampler.handle_) })));
+      vkexec::resource_binding{ .slot_ = 2, .resource_ = vkexec::sampler_resource(bloom_sampler.handle_) }));
 
   frame_resources frame{
     .shadow_ = std::move(shadow),
@@ -435,7 +430,7 @@ inline auto destroy_frame(vkexec::context &ctx, frame_resources &frame) -> void
   };
 }
 
-inline auto begin_offscreen_pass(VkCommandBuffer cmd, vkexec::vma::offscreen_target const &target) -> void
+inline auto begin_offscreen_pass(VkCommandBuffer cmd, vkexec::examples::offscreen_target const &target) -> void
 {
   auto const clears = target.clear_values();
   VkRenderPassBeginInfo begin{};
