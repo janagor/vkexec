@@ -3,9 +3,9 @@
 #include "test_helpers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
 #include <vkexec/result.hpp>
-#include <vkexec/submit_scope.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <algorithm>
@@ -52,7 +52,7 @@ constexpr int default_iterations = 8;
 
 }// namespace
 
-TEST_CASE("concurrent submit scopes reuse command pools", "[vkexec][concurrency][gpu]")
+TEST_CASE("native recordings submit from concurrent host threads", "[vkexec][concurrency][gpu]")
 {
   auto ctx = vkexec::test::require_context();
   std::barrier start{ thread_count };
@@ -60,12 +60,8 @@ TEST_CASE("concurrent submit scopes reuse command pools", "[vkexec][concurrency]
   auto record = [&]() -> void {
     start.arrive_and_wait();
     for (int iteration = 0; iteration < stress_iterations(); ++iteration) {
-      auto opened = vkexec::detail::submit_scope::open(*ctx);
-      if (!opened) { return; }
-      auto scope = vkexec::expected_take(opened);
-      if (!scope.end_recording()) { return; }
-      auto outcome = vkexec::test::sync_wait_sender(vkexec::detail::submit_and_wait(std::move(scope)));
-      if (!vkexec::test::sync_wait_completed(outcome)) { return; }
+      auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::record([](VkCommandBuffer) {});
+      if (!stdexec::sync_wait(std::move(work))) { return; }
       completed.fetch_add(1, std::memory_order_relaxed);
     }
   };
@@ -89,8 +85,8 @@ TEST_CASE("queue guards and host enqueue withstand contention", "[vkexec][concur
       {
         auto guard = ctx->lock_queue();
       }
-      auto result = ::vkexec::detail::context_access::enqueue_host(
-        *ctx, [&executed]() noexcept -> void { executed.fetch_add(1, std::memory_order_relaxed); });
+      auto result = vkexec::detail::post_host(
+        ctx.get(), [&executed]() noexcept -> void { executed.fetch_add(1, std::memory_order_relaxed); });
       if (result) { enqueued.fetch_add(1, std::memory_order_relaxed); }
     }
   };
@@ -101,26 +97,4 @@ TEST_CASE("queue guards and host enqueue withstand contention", "[vkexec][concur
   // The context destructor drains accepted host work.
   ctx.reset();
   REQUIRE(executed.load() == enqueued.load());
-}
-
-TEST_CASE("command buffers submit concurrently on the context queue", "[vkexec][concurrency][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  std::barrier start{ thread_count };
-  std::atomic<int> completed{ 0 };
-  auto submit = [&]() -> void {
-    start.arrive_and_wait();
-    for (int iteration = 0; iteration < stress_iterations(); ++iteration) {
-      auto opened = vkexec::detail::submit_scope::open(*ctx);
-      if (!opened) { return; }
-      auto scope = vkexec::expected_take(opened);
-      if (scope.end_recording() && vkexec::detail::context_access::submit_and_wait(*ctx, scope.cmd_)) {
-        completed.fetch_add(1, std::memory_order_relaxed);
-      }
-    }
-  };
-  std::array<std::thread, thread_count> threads;
-  std::ranges::for_each(threads, [&submit](std::thread &thread) -> void { thread = std::thread(submit); });
-  for (auto &thread : threads) { thread.join(); }
-  REQUIRE(completed.load() == thread_count * stress_iterations());
 }

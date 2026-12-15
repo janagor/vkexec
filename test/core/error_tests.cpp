@@ -7,7 +7,6 @@
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/sync_wait.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -22,27 +21,13 @@
 #include <unistd.h>
 #endif
 
-TEST_CASE("vkexec error category maps errc values", "[vkexec][error]")
-{
-  REQUIRE(std::string_view(vkexec::category().name()) == "vkexec");
-  REQUIRE(vkexec::make_error_code(vkexec::errc::invalid_argument).message() == "invalid argument");
-  REQUIRE(vkexec::make_error_code(vkexec::errc::io_error).message() == "I/O error");
-  REQUIRE(vkexec::make_error_code(vkexec::errc::parse_error).message() == "parse error");
-  REQUIRE(vkexec::make_error_code(vkexec::errc::unsupported).message() == "unsupported operation");
-  REQUIRE(vkexec::make_error_code(vkexec::errc::out_of_range).message() == "out of range");
-  REQUIRE(vkexec::make_error_code(vkexec::errc::empty_result).message() == "empty result");
-  REQUIRE(std::error_code(999, vkexec::category()).message() == "unknown vkexec error");
-  std::error_code const converted = vkexec::errc::invalid_argument;
-  REQUIRE(converted == vkexec::make_error_code(vkexec::errc::invalid_argument));
-}
-
 TEST_CASE("make_error prefers detail over category message", "[vkexec][error]")
 {
-  vkexec::error const with_detail = vkexec::make_error(vkexec::errc::parse_error, "bad glsl");
+  vkexec::error const with_detail = vkexec::make_error(std::errc::illegal_byte_sequence, "bad glsl");
   REQUIRE(with_detail.message() == "bad glsl");
 
-  vkexec::error const without_detail = vkexec::make_error(vkexec::errc::parse_error);
-  REQUIRE(without_detail.message() == "parse error");
+  vkexec::error const without_detail = vkexec::make_error(std::errc::illegal_byte_sequence);
+  REQUIRE(without_detail.message() == std::make_error_code(std::errc::illegal_byte_sequence).message());
 }
 
 TEST_CASE("vulkan error category maps VkResult values", "[vkexec][error][vulkan]")

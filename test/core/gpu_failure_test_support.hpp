@@ -1,6 +1,7 @@
 #ifndef VKEXEC_TEST_GPU_FAILURE_TEST_SUPPORT_HPP
 #define VKEXEC_TEST_GPU_FAILURE_TEST_SUPPORT_HPP
 
+#include "command_buffer.hpp"
 #include "test_helpers.hpp"
 
 #include <vkexec/config.hpp>
@@ -9,7 +10,6 @@
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
 #include <vkexec/result.hpp>
-#include <vkexec/submit_scope.hpp>
 
 #include "vkexec/detail/retirement_wait.hpp"
 #include "vkexec/detail/test_vulkan_dispatch.hpp"
@@ -98,15 +98,6 @@ inline std::atomic<int> retirement_wait_failures{ 0 };
   std::uint64_t /*timeout*/) -> VkResult
 { return VK_ERROR_DEVICE_LOST; }
 
-[[nodiscard]] inline auto VKAPI_CALL scripted_queue_retirement_wait(VkQueue /*queue*/) -> VkResult
-{
-  int const call = retirement_wait_calls.fetch_add(1, std::memory_order_relaxed);
-  return call < retirement_wait_failures.load(std::memory_order_relaxed) ? VK_ERROR_OUT_OF_HOST_MEMORY : VK_SUCCESS;
-}
-
-[[nodiscard]] inline auto VKAPI_CALL lost_queue_retirement_wait(VkQueue /*queue*/) -> VkResult
-{ return VK_ERROR_DEVICE_LOST; }
-
 struct terminal_counts
 {
   std::atomic<int> values_{ 0 };
@@ -114,6 +105,9 @@ struct terminal_counts
   std::atomic<int> stopped_{ 0 };
   std::atomic<int> completions_{ 0 };
   std::atomic<int> error_code_{ 0 };
+#if VKEXEC_HAS_EXCEPTIONS
+  std::exception_ptr exception_;
+#endif
   std::counting_semaphore<max_terminal_signals> done_{ 0 };
 
   auto signal(std::atomic<int> &counter) noexcept -> void
@@ -142,7 +136,11 @@ struct recording_receiver
     counts_->signal(counts_->errors_);
   }
 #if VKEXEC_HAS_EXCEPTIONS
-  auto set_error(std::exception_ptr /*exception*/) && noexcept -> void { counts_->signal(counts_->errors_); }
+  auto set_error(std::exception_ptr exception) && noexcept -> void
+  {
+    counts_->exception_ = std::move(exception);
+    counts_->signal(counts_->errors_);
+  }
 #endif
   auto set_stopped() && noexcept -> void { counts_->signal(counts_->stopped_); }
 
@@ -174,14 +172,13 @@ struct submit_gate
 
 inline std::atomic<submit_gate *> active_gate{ nullptr };
 inline thread_local submit_gate *thread_gate = nullptr;
-inline thread_local int *thread_submit_calls = nullptr;
 
 inline auto checkpoint_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo const *submits, VkFence fence)
   -> VkResult
 {
   VkResult const result = vkQueueSubmit(queue, count, submits, fence);
-  if (thread_submit_calls != nullptr) { ++(*thread_submit_calls); }
-  auto *gate = thread_gate != nullptr ? thread_gate : active_gate.load(std::memory_order_acquire);
+  auto *gate =
+    thread_gate != nullptr ? std::exchange(thread_gate, nullptr) : active_gate.load(std::memory_order_acquire);
   if (gate && result == VK_SUCCESS) {
     gate->calls_.fetch_add(1, std::memory_order_relaxed);
     gate->submitted_.release();
@@ -206,26 +203,30 @@ struct failing_record_step
   auto record(vkexec::queue_context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
   {
     ++(*recorded_);
-    if (fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
+    if (fail_) { return vkexec::fail(std::errc::invalid_argument); }
     return {};
   }
 };
 
-[[nodiscard]] inline auto recorded_scope(vkexec::queue_context &ctx) -> vkexec::detail::submit_scope
+[[nodiscard]] inline auto empty_recording(vkexec::queue_context &ctx)
 {
-  auto opened = vkexec::detail::submit_scope::open(ctx);
-  REQUIRE(opened.has_value());
-  auto scope = vkexec::expected_take(opened);
-  REQUIRE(scope.end_recording().has_value());
-  return scope;
+  return stdexec::schedule(ctx.get_scheduler()) | vkexec::record([](VkCommandBuffer) {});
+}
+
+[[nodiscard]] inline auto recorded_command(vkexec::queue_context &ctx) -> vkexec::test::command_buffer
+{
+  vkexec::test::command_buffer command{ ctx.device() };
+  REQUIRE(command.begin(ctx.queue_family()) == VK_SUCCESS);
+  REQUIRE(vkEndCommandBuffer(command.cmd_) == VK_SUCCESS);
+  return command;
 }
 
 inline std::atomic<VkResult> injected_submit_result{ VK_ERROR_DEVICE_LOST };
-[[nodiscard]] inline auto event_blocked_scope(vkexec::queue_context &ctx, VkEvent gate) -> vkexec::detail::submit_scope
+
+[[nodiscard]] inline auto event_blocked_scope(vkexec::queue_context &ctx, VkEvent gate) -> vkexec::test::command_buffer
 {
-  auto opened = vkexec::detail::submit_scope::open(ctx);
-  REQUIRE(opened.has_value());
-  auto scope = vkexec::expected_take(opened);
+  vkexec::test::command_buffer scope{ ctx.device() };
+  REQUIRE(scope.begin(ctx.queue_family()) == VK_SUCCESS);
   vkCmdWaitEvents(scope.cmd_,
     1,
     &gate,
@@ -237,7 +238,7 @@ inline std::atomic<VkResult> injected_submit_result{ VK_ERROR_DEVICE_LOST };
     nullptr,
     0,
     nullptr);
-  REQUIRE(scope.end_recording());
+  REQUIRE(vkEndCommandBuffer(scope.cmd_) == VK_SUCCESS);
   return scope;
 }
 
@@ -279,8 +280,6 @@ inline std::atomic<std::binary_semaphore *> wait_failure_seen{ nullptr };
 
 [[nodiscard]] inline auto fail_fence_status(VkDevice /*device*/, VkFence /*fence*/) -> VkResult
 { return VK_ERROR_DEVICE_LOST; }
-
-[[nodiscard]] inline auto fail_queue_wait_idle(VkQueue /*queue*/) -> VkResult { return VK_ERROR_DEVICE_LOST; }
 
 #if VKEXEC_HAS_EXCEPTIONS
 [[nodiscard]] inline auto fail_enqueue() -> bool { return true; }

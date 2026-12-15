@@ -45,10 +45,10 @@ The scheduler selects the compute queue. The first `record` callback binds the p
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
 :start-at: sim_params const params
-:end-at: vkexec::examples::sync_wait_graph(std::move(work));
+:end-at: if (!completed) { vkexec::examples::fail_check("Vulkan execution stopped"); }
 ```
 
-Use `stdexec::sync_wait(sender)` to wait on the calling thread or connect a receiver to observe completion asynchronously. The example helper presents errors consistently in exception and no-exception builds. Read [the execution model](../concepts/execution-model.md) for the sender lifecycle.
+Use `stdexec::sync_wait(sender)` to wait on the calling thread or connect a receiver to observe completion asynchronously. Read [the execution model](../concepts/execution-model.md) for the sender lifecycle.
 
 ## Check the result
 

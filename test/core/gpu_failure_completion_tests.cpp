@@ -2,27 +2,170 @@
 
 #include "gpu_failure_test_support.hpp"
 
-TEST_CASE("submit_fence reports injected queue submission failure once", "[vkexec][gpu][failure]")
+namespace {
+std::binary_semaphore *loss_wait_started{};
+std::atomic<VkResult> loss_fence_before_wait{};
+
+auto VKAPI_CALL lose_submitted_device(VkQueue queue,
+  std::uint32_t count,
+  VkSubmitInfo const *submissions,
+  VkFence fence) -> VkResult
+{
+  auto const result = vkQueueSubmit(queue, count, submissions, fence);
+  return result == VK_SUCCESS ? VK_ERROR_DEVICE_LOST : result;
+}
+
+auto VKAPI_CALL observe_loss_wait(VkDevice device,
+  std::uint32_t count,
+  VkFence const *fences,
+  VkBool32 wait_all,
+  std::uint64_t timeout) -> VkResult
+{
+  if (auto *started = std::exchange(loss_wait_started, nullptr)) {
+    loss_fence_before_wait.store(vkGetFenceStatus(device, *fences), std::memory_order_relaxed);
+    started->release();
+  }
+  return vkWaitForFences(device, count, fences, wait_all, timeout);
+}
+}// namespace
+
+TEST_CASE("record reports injected queue submission failure once", "[vkexec][gpu][failure]")
 {
   auto ctx = vkexec::test::require_context();
-  VkResult injected = VK_ERROR_DEVICE_LOST;
-  SECTION("device lost") { injected = VK_ERROR_DEVICE_LOST; }
-  SECTION("host memory exhausted") { injected = VK_ERROR_OUT_OF_HOST_MEMORY; }
-  injected_submit_result.store(injected, std::memory_order_relaxed);
+  injected_submit_result.store(VK_ERROR_OUT_OF_HOST_MEMORY, std::memory_order_relaxed);
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.queue_submit_ = failing_submit;
   dispatch_reset const installed{ dispatch, *ctx };
 
   stdexec::inplace_stop_source source;
   terminal_counts counts;
-  auto operation = stdexec::connect(vkexec::detail::submit_fence(recorded_scope(*ctx)),
-    recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
+  auto operation =
+    stdexec::connect(empty_recording(*ctx), recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
   stdexec::start(operation);
   REQUIRE(counts.wait());
   REQUIRE(counts.errors_.load() == one_completion);
-  REQUIRE(counts.error_code_.load() == injected);
+  REQUIRE(counts.error_code_.load() == VK_ERROR_OUT_OF_HOST_MEMORY);
   REQUIRE(counts.exactly_one());
 }
+
+TEST_CASE("submit loss waits for GPU retirement before delivering the original error", "[vkexec][gpu][failure]")
+{
+  auto ctx = vkexec::test::require_context();
+  bool marker{};
+  SECTION("native recording") { marker = false; }
+  SECTION("queue marker") { marker = true; }
+
+  vkexec::test::command_buffer blocked_commands{ ctx->device() };
+  REQUIRE(blocked_commands.begin(ctx->queue_family()) == VK_SUCCESS);
+  VkEventCreateInfo event_info{};
+  event_info.sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO;
+  VkEvent reached = VK_NULL_HANDLE;
+  REQUIRE(vkCreateEvent(ctx->device(), &event_info, nullptr, &reached) == VK_SUCCESS);
+  vkCmdSetEvent(blocked_commands.cmd_, reached, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+  auto const ended = vkEndCommandBuffer(blocked_commands.cmd_);
+  if (ended != VK_SUCCESS) { vkDestroyEvent(ctx->device(), reached, nullptr); }
+  REQUIRE(ended == VK_SUCCESS);
+
+  VkSemaphoreTypeCreateInfo type{};
+  type.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+  type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+  VkSemaphoreCreateInfo create_info{};
+  create_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+  create_info.pNext = &type;
+  VkSemaphore gate = VK_NULL_HANDLE;
+  auto const created = vkCreateSemaphore(ctx->device(), &create_info, nullptr, &gate);
+  if (created != VK_SUCCESS) { vkDestroyEvent(ctx->device(), reached, nullptr); }
+  REQUIRE(created == VK_SUCCESS);
+
+  constexpr std::uint64_t release_value = 1;
+  VkTimelineSemaphoreSubmitInfo timeline{};
+  timeline.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO;
+  timeline.waitSemaphoreValueCount = 1;
+  timeline.pWaitSemaphoreValues = &release_value;
+  VkPipelineStageFlags const wait_stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+  VkSubmitInfo blocker{};
+  blocker.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+  blocker.pNext = &timeline;
+  blocker.waitSemaphoreCount = 1;
+  blocker.pWaitSemaphores = &gate;
+  blocker.pWaitDstStageMask = &wait_stage;
+  blocker.commandBufferCount = 1;
+  blocker.pCommandBuffers = &blocked_commands.cmd_;
+  auto const submitted = [&]() -> VkResult {
+    auto const guard = ctx->lock_queue();
+    return vkQueueSubmit(ctx->queue(), 1, &blocker, VK_NULL_HANDLE);
+  }();
+  if (submitted != VK_SUCCESS) {
+    vkDestroySemaphore(ctx->device(), gate, nullptr);
+    vkDestroyEvent(ctx->device(), reached, nullptr);
+  }
+  REQUIRE(submitted == VK_SUCCESS);
+
+  std::binary_semaphore waiting{ 0 };
+  loss_wait_started = &waiting;
+  loss_fence_before_wait.store(VK_ERROR_UNKNOWN, std::memory_order_relaxed);
+  vkexec::detail::test_vulkan_dispatch dispatch;
+  dispatch.queue_submit_ = lose_submitted_device;
+  dispatch.wait_for_fences_ = observe_loss_wait;
+  dispatch_reset const installed{ dispatch, *ctx };
+  auto check_retirement = [&](auto work) -> void {
+    stdexec::inplace_stop_source source;
+    terminal_counts counts;
+    auto op = stdexec::connect(std::move(work), recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
+    stdexec::start(op);
+
+    bool const waited = waiting.try_acquire_for(completion_timeout);
+    bool const premature_completion = counts.completions_.load() != 0;
+    source.request_stop();
+    VkSemaphoreSignalInfo signal{};
+    signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO;
+    signal.semaphore = gate;
+    signal.value = release_value;
+    auto const signaled = vkSignalSemaphore(ctx->device(), &signal);
+    if (!counts.wait()) { std::terminate(); }
+    auto const retired = [&]() -> VkResult {
+      auto const guard = ctx->lock_queue();
+      return vkQueueWaitIdle(ctx->queue());
+    }();
+    auto const event_result = vkGetEventStatus(ctx->device(), reached);
+    vkDestroySemaphore(ctx->device(), gate, nullptr);
+    vkDestroyEvent(ctx->device(), reached, nullptr);
+    loss_wait_started = nullptr;
+
+    CHECK(waited);
+    CHECK(loss_fence_before_wait.load(std::memory_order_relaxed) == VK_NOT_READY);
+    CHECK_FALSE(premature_completion);
+    CHECK(signaled == VK_SUCCESS);
+    CHECK(retired == VK_SUCCESS);
+    CHECK(event_result == VK_EVENT_SET);
+    CHECK(counts.errors_.load() == one_completion);
+    CHECK(counts.error_code_.load() == VK_ERROR_DEVICE_LOST);
+    CHECK(counts.exactly_one());
+  };
+  if (marker) {
+    check_retirement(stdexec::schedule(ctx->get_scheduler()));
+  } else {
+    check_retirement(empty_recording(*ctx));
+  }
+}
+
+#if VKEXEC_HAS_EXCEPTIONS
+TEST_CASE("standard sync_wait propagates the exact Vulkan execution error", "[vkexec][gpu][failure]")
+{
+  auto ctx = vkexec::test::require_context();
+  injected_submit_result.store(VK_ERROR_OUT_OF_DEVICE_MEMORY, std::memory_order_relaxed);
+  vkexec::detail::test_vulkan_dispatch dispatch;
+  dispatch.queue_submit_ = failing_submit;
+  dispatch_reset const installed{ dispatch, *ctx };
+
+  try {
+    (void)stdexec::sync_wait(empty_recording(*ctx));
+    FAIL("sync_wait should throw the sender error");
+  } catch (vkexec::error const &failure) {
+    CHECK(failure.code_ == vkexec::make_vk_error_code(VK_ERROR_OUT_OF_DEVICE_MEMORY));
+  }
+}
+#endif
 
 TEST_CASE("legacy submission report injected Vulkan errors", "[vkexec][gpu][failure]")
 {
@@ -33,14 +176,14 @@ TEST_CASE("legacy submission report injected Vulkan errors", "[vkexec][gpu][fail
   dispatch.queue_submit_ = failing_submit;
   dispatch_reset const installed{ dispatch, *ctx };
 
-  auto scope = recorded_scope(*ctx);
+  auto scope = recorded_command(*ctx);
   std::array<VkCommandBuffer, 1> const commands{ scope.cmd_ };
   auto const submitted = ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands });
   REQUIRE_FALSE(submitted.has_value());
   REQUIRE(submitted.error().code_.value() == VK_ERROR_DEVICE_LOST);
 }
 
-TEST_CASE("submit_fence reports injected fence wait failure after retirement", "[vkexec][gpu][failure]")
+TEST_CASE("record reports injected fence wait failure after retirement", "[vkexec][gpu][failure]")
 {
   auto ctx = vkexec::test::require_context();
   VkResult injected = VK_ERROR_DEVICE_LOST;
@@ -54,8 +197,8 @@ TEST_CASE("submit_fence reports injected fence wait failure after retirement", "
 
   stdexec::inplace_stop_source source;
   terminal_counts counts;
-  auto operation = stdexec::connect(vkexec::detail::submit_fence(recorded_scope(*ctx)),
-    recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
+  auto operation =
+    stdexec::connect(empty_recording(*ctx), recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
   stdexec::start(operation);
   REQUIRE(counts.wait());
   REQUIRE(counts.errors_.load() == one_completion);
@@ -63,31 +206,7 @@ TEST_CASE("submit_fence reports injected fence wait failure after retirement", "
   REQUIRE(counts.exactly_one());
 }
 
-TEST_CASE("submit_and_wait reports an injected wait failure after GPU retirement", "[vkexec][gpu][failure]")
-{
-  auto ctx = vkexec::test::require_context();
-  wait_failures.store(0, std::memory_order_relaxed);
-  injected_wait_result.store(VK_ERROR_DEVICE_LOST, std::memory_order_relaxed);
-  vkexec::detail::test_vulkan_dispatch dispatch;
-  dispatch.wait_for_fences_ = fail_wait_once;
-  dispatch_reset const installed{ dispatch, *ctx };
-
-  stdexec::inplace_stop_source source;
-  terminal_counts counts;
-  auto operation = stdexec::connect(vkexec::detail::submit_and_wait(recorded_scope(*ctx)),
-    recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
-  stdexec::start(operation);
-  REQUIRE(counts.wait());
-  REQUIRE(counts.errors_.load() == one_completion);
-  REQUIRE(counts.error_code_.load() == VK_ERROR_DEVICE_LOST);
-  REQUIRE(counts.exactly_one());
-
-  vkexec::detail::set_test_vulkan_dispatch(nullptr);
-  auto retry = vkexec::test::sync_wait_sender(vkexec::detail::submit_and_wait(recorded_scope(*ctx)));
-  REQUIRE(vkexec::test::sync_wait_completed(retry));
-}
-
-TEST_CASE("submit_fence reports injected fence status failure after retirement", "[vkexec][gpu][failure]")
+TEST_CASE("record reports injected fence status failure after retirement", "[vkexec][gpu][failure]")
 {
   auto ctx = vkexec::test::require_context();
   vkexec::detail::test_vulkan_dispatch dispatch;
@@ -96,8 +215,8 @@ TEST_CASE("submit_fence reports injected fence status failure after retirement",
 
   stdexec::inplace_stop_source source;
   terminal_counts counts;
-  auto operation = stdexec::connect(vkexec::detail::submit_fence(recorded_scope(*ctx)),
-    recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
+  auto operation =
+    stdexec::connect(empty_recording(*ctx), recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
   stdexec::start(operation);
   REQUIRE(counts.wait());
   REQUIRE(counts.errors_.load() == one_completion);
@@ -105,55 +224,8 @@ TEST_CASE("submit_fence reports injected fence status failure after retirement",
   REQUIRE(counts.exactly_one());
 }
 
-TEST_CASE("completion waiter reports the exact queue idle failure", "[vkexec][gpu][failure]")
-{
-  auto ctx = vkexec::test::require_context();
-  vkexec::detail::test_vulkan_dispatch dispatch;
-  dispatch.queue_wait_idle_ = fail_queue_wait_idle;
-  dispatch_reset const installed{ dispatch, *ctx };
-  stdexec::inplace_stop_source source;
-  terminal_counts counts;
-  auto enqueued = ::vkexec::detail::context_access::enqueue_fence_wait(*ctx,
-    VK_NULL_HANDLE,
-    VK_NULL_HANDLE,
-    source.get_token(),
-    [&counts](std::optional<vkexec::error> failure, bool /*stopped*/) noexcept -> void {
-      if (failure) {
-        counts.error_code_.store(failure->code_.value(), std::memory_order_relaxed);
-        counts.signal(counts.errors_);
-      } else {
-        counts.signal(counts.values_);
-      }
-    });
-  REQUIRE(enqueued.has_value());
-  REQUIRE(counts.wait());
-  REQUIRE(counts.errors_.load() == one_completion);
-  REQUIRE(counts.error_code_.load() == VK_ERROR_DEVICE_LOST);
-  REQUIRE(counts.exactly_one());
-}
 
-
-#if VKEXEC_HAS_EXCEPTIONS
-TEST_CASE("submit_fence reclaims submitted work when waiter enqueue throws", "[vkexec][gpu][failure]")
-{
-  auto ctx = vkexec::test::require_context();
-  vkexec::detail::test_vulkan_dispatch dispatch;
-  dispatch.fail_enqueue_ = fail_enqueue;
-  dispatch_reset const installed{ dispatch, *ctx };
-
-  stdexec::inplace_stop_source source;
-  terminal_counts counts;
-  auto operation = stdexec::connect(vkexec::detail::submit_fence(recorded_scope(*ctx)),
-    recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
-  stdexec::start(operation);
-  REQUIRE(counts.wait());
-  REQUIRE(counts.errors_.load() == one_completion);
-  REQUIRE(counts.error_code_.load() == static_cast<int>(vkexec::errc::unexpected_exception));
-  REQUIRE(counts.exactly_one());
-}
-#endif
-
-TEST_CASE("concurrent submit_fence cancellation produces one completion per operation", "[vkexec][gpu][stress]")
+TEST_CASE("concurrent record cancellation produces one completion per operation", "[vkexec][gpu][stress]")
 {
   auto ctx = vkexec::test::require_context();
   vkexec::detail::test_vulkan_dispatch dispatch;
@@ -171,37 +243,27 @@ TEST_CASE("concurrent submit_fence cancellation produces one completion per oper
       start.arrive_and_wait();
       for (int iteration = 0; iteration < iterations; ++iteration) {
         random = random * random_multiplier + random_increment;
-        auto opened = vkexec::detail::submit_scope::open(*ctx);
-        if (!opened) { return; }
-        auto scope = vkexec::expected_take(opened);
-        if (!scope.end_recording()) { return; }
+        std::atomic<int> recordings{ 0 };
         stdexec::inplace_stop_source source;
         terminal_counts counts;
-        auto operation = stdexec::connect(vkexec::detail::submit_fence(std::move(scope)),
-          recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
+        submit_gate gate;
         std::uint32_t const mode = random % cancellation_modes;
+        auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::record([&](VkCommandBuffer) {
+          recordings.fetch_add(1, std::memory_order_relaxed);
+          if (mode == 1U) { thread_gate = &gate; }
+        });
+        auto operation =
+          stdexec::connect(std::move(work), recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
         if (mode == 0U) { source.request_stop(); }
+        stdexec::start(operation);
         if (mode == 1U) {
-          submit_gate gate;
-          std::thread starter{ [&operation, &gate]() -> void {
-            thread_gate = &gate;
-            stdexec::start(operation);
-            thread_gate = nullptr;
-          } };
           bool const submitted = gate.submitted_.try_acquire_for(completion_timeout);
           source.request_stop();
           gate.release_.release();
-          starter.join();
           if (!submitted) { std::terminate(); }
-        } else {
-          int submit_calls = 0;
-          thread_submit_calls = &submit_calls;
-          stdexec::start(operation);
-          thread_submit_calls = nullptr;
-          if (mode == 0U && submit_calls != 0) { return; }
         }
         if (!counts.wait()) { std::terminate(); }
-        if (mode == 0U && counts.stopped_.load() != one_completion) { return; }
+        if (mode == 0U && (counts.stopped_.load() != one_completion || recordings.load() != 0)) { return; }
         if (mode == 1U && counts.stopped_.load() != one_completion) { return; }
         if (mode == 2U) {
           int const values_before_stop = counts.values_.load();
@@ -215,8 +277,8 @@ TEST_CASE("concurrent submit_fence cancellation produces one completion per oper
   }
   for (auto &submitter : submitters) { submitter.join(); }
   REQUIRE(passed.load() == stress_threads * iterations);
-  auto retry = vkexec::test::sync_wait_sender(vkexec::detail::submit_and_wait(recorded_scope(*ctx)));
-  REQUIRE(vkexec::test::sync_wait_completed(retry));
+  auto retry = stdexec::sync_wait(empty_recording(*ctx));
+  REQUIRE(retry.has_value());
 }
 
 // NOLINTEND(readability-function-cognitive-complexity)
@@ -233,81 +295,51 @@ auto injected_completion_allocation_failure() -> bool
   return true;
 }
 
-struct blocked_submission
-{
-  vkexec::queue_context &ctx_;
-  VkEvent event_{ VK_NULL_HANDLE };
-  VkFence fence_{ VK_NULL_HANDLE };
-  vkexec::detail::submit_scope scope_{};
-  bool submitted_{};
-  bool armed_{};
-  bool completion_observed_{};
-  std::shared_ptr<terminal_counts> counts_{};
-  std::binary_semaphore observed_{ 0 };
-
-  ~blocked_submission()
-  {
-    // Always unblock the queue, including when an assertion fails.
-    if (event_ != VK_NULL_HANDLE) { (void)vkSetEvent(ctx_.device(), event_); }
-    if (submitted_) { (void)vkWaitForFences(ctx_.device(), 1, &fence_, VK_TRUE, UINT64_MAX); }
-    if (armed_ && !completion_observed_ && !counts_->wait()) { std::terminate(); }
-    scope_.release();
-    if (fence_ != VK_NULL_HANDLE) { vkDestroyFence(ctx_.device(), fence_, nullptr); }
-    if (event_ != VK_NULL_HANDLE) { vkDestroyEvent(ctx_.device(), event_, nullptr); }
-    completion_fault_observed = nullptr;
-  }
-};
 }// namespace
 
-TEST_CASE("prepared wait survives a worker allocation fault after arm", "[vkexec][gpu][failure]")
+TEST_CASE("record waits for GPU retirement after a worker allocation fault", "[vkexec][gpu][failure]")
 {
   auto ctx = vkexec::test::require_context();
-  blocked_submission work{ *ctx };
-  VkEventCreateInfo event_info{};
-  event_info.sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO;
-  REQUIRE(vkCreateEvent(ctx->device(), &event_info, nullptr, &work.event_) == VK_SUCCESS);
-  VkFenceCreateInfo fence_info{};
-  fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-  REQUIRE(vkCreateFence(ctx->device(), &fence_info, nullptr, &work.fence_) == VK_SUCCESS);
-  work.scope_ = event_blocked_scope(*ctx, work.event_);
-
-  auto counts = std::make_shared<terminal_counts>();
-  work.counts_ = counts;
-  auto registration = ::vkexec::detail::context_access::prepare_borrowed_fence_wait(
-    *ctx, vkexec::detail::stop_fn{}, [counts](std::optional<vkexec::error> failure, bool stopped) noexcept -> void {
-      if (failure) {
-        counts->error_code_ = failure->code_.value();
-        counts->signal(counts->errors_);
-      } else if (stopped) {
-        counts->signal(counts->stopped_);
-      } else {
-        counts->signal(counts->values_);
-      }
-    });
-  REQUIRE(registration.has_value());
-  std::array<VkCommandBuffer, 1> const commands{ work.scope_.cmd_ };
-  REQUIRE(ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands, .fence_ = work.fence_ }));
-  work.submitted_ = true;
-  completion_fault_observed = &work.observed_;
+  VkEventCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO;
+  VkEvent gate{ VK_NULL_HANDLE };
+  REQUIRE(vkCreateEvent(ctx->device(), &info, nullptr, &gate) == VK_SUCCESS);
+  std::binary_semaphore observed{ 0 };
+  completion_fault_observed = &observed;
   fail_completion_poll_once = true;
   vkexec::detail::test_vulkan_dispatch dispatch;
   dispatch.fail_completion_poll_ = injected_completion_allocation_failure;
   dispatch_reset const installed{ dispatch, *ctx };
-  (*registration)->arm(work.fence_);
-  work.armed_ = true;
 
-  // The worker fault is now after successful submission and arm. The fallback
-  // must keep waiting for the host-controlled GPU event instead of completing.
-  bool const fault_seen = work.observed_.try_acquire_for(completion_timeout);
-  CHECK(counts->completions_.load() == 0);
-  REQUIRE(vkSetEvent(ctx->device(), work.event_) == VK_SUCCESS);
-  bool const completed = counts->wait();
-  work.completion_observed_ = completed;
+  terminal_counts counts;
+  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::record([gate](VkCommandBuffer cmd) {
+    vkCmdWaitEvents(cmd,
+      1,
+      &gate,
+      VK_PIPELINE_STAGE_HOST_BIT,
+      VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+      0,
+      nullptr,
+      0,
+      nullptr,
+      0,
+      nullptr);
+  });
+  auto op = stdexec::connect(std::move(work), recording_receiver{ .counts_ = &counts, .token_ = {} });
+  stdexec::start(op);
+
+  bool const fault_seen = observed.try_acquire_for(completion_timeout);
+  bool const premature_completion = counts.completions_.load() != 0;
+  VkResult const signaled = vkSetEvent(ctx->device(), gate);
+  if (!counts.wait()) { std::terminate(); }
+  vkDestroyEvent(ctx->device(), gate, nullptr);
+  completion_fault_observed = nullptr;
   REQUIRE(fault_seen);
-  REQUIRE(completed);
-  REQUIRE(vkGetFenceStatus(ctx->device(), work.fence_) == VK_SUCCESS);
-  REQUIRE(counts->errors_.load() == one_completion);
-  REQUIRE(counts->error_code_.load() == static_cast<int>(vkexec::errc::unexpected_exception));
-  REQUIRE(counts->exactly_one());
+  REQUIRE_FALSE(premature_completion);
+  REQUIRE(signaled == VK_SUCCESS);
+  REQUIRE(counts.errors_.load() == one_completion);
+  REQUIRE(counts.exception_);
+  REQUIRE_THROWS_AS(std::rethrow_exception(counts.exception_), std::bad_alloc);
+  REQUIRE(counts.exactly_one());
 }
 #endif

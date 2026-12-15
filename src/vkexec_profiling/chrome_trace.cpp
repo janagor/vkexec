@@ -151,16 +151,16 @@ auto write_chrome_trace(std::ostream &output, std::span<profile_event const> eve
       ++result.omitted_events_;
       continue;
     }
-    if (!valid_utf8(event.name_)) { return fail(errc::invalid_argument, "trace event name is not UTF-8"); }
+    if (!valid_utf8(event.name_)) { return fail(std::errc::invalid_argument, "trace event name is not UTF-8"); }
     if (!has_usable_timestamps(event)) {
-      return fail(errc::invalid_argument, "trace contains a valid sample without usable timestamps");
+      return fail(std::errc::invalid_argument, "trace contains a valid sample without usable timestamps");
     }
     if (origin == nullptr) {
       origin = &event;
       continue;
     }
     if (!shares_timestamp_domain(event, *origin)) {
-      return fail(errc::unsupported, "trace events do not share one submission timestamp domain");
+      return fail(std::errc::operation_not_supported, "trace events do not share one submission timestamp domain");
     }
     if (event.region_index_ < origin->region_index_) { origin = &event; }
   }
@@ -179,7 +179,7 @@ auto write_chrome_trace(std::ostream &output, std::span<profile_event const> eve
     auto const start_us = static_cast<double>(ticks) * event.timestamp_period_ns_ / nanoseconds_per_microsecond;
     auto const duration_us = event.duration_ns_ / nanoseconds_per_microsecond;
     if (!std::isfinite(start_us) || !std::isfinite(duration_us)) {
-      return fail(errc::invalid_argument, "trace timestamp conversion overflowed");
+      return fail(std::errc::invalid_argument, "trace timestamp conversion overflowed");
     }
     if (!first) { json << ','; }
     first = false;
@@ -191,7 +191,7 @@ auto write_chrome_trace(std::ostream &output, std::span<profile_event const> eve
   }
   json << "]}";
   output << json.str();
-  if (!output) { return fail(errc::invalid_argument, "failed to write Chrome trace"); }
+  if (!output) { return fail(std::errc::invalid_argument, "failed to write Chrome trace"); }
   return result;
 }
 

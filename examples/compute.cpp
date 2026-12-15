@@ -1,8 +1,8 @@
+#include "example_error.hpp"
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
 #include "native_device.hpp"
 #include "native_memory.hpp"
-#include "sync_wait_helpers.hpp"
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
 
@@ -53,13 +53,14 @@ static auto run() -> int
 
   sim_params const params{ .dt_ = timestep, .damping_ = damping };
 
-  vkexec::examples::sync_wait_graph(
+  auto work =
     stdexec::schedule(ctx.get_scheduler()) | vkexec::record([&pipe, set, params](VkCommandBuffer cmd) -> void {
       pipe.bind(cmd, set);
       vkCmdPushConstants(cmd, pipe.layout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
       vkCmdDispatch(cmd, (static_cast<std::uint32_t>(element_count) + local_size_x - 1) / local_size_x, 1, 1);
     })
-    | vkexec::record(vkexec::examples::compute_visible_to_host));
+    | vkexec::record(vkexec::examples::compute_visible_to_host);
+  if (!stdexec::sync_wait(std::move(work))) { vkexec::examples::fail_check("Vulkan execution stopped"); }
   if (auto result = positions.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
   if (auto result = velocities.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
 

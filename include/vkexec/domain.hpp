@@ -7,36 +7,16 @@
 
 namespace vkexec {
 
-/**
- * Scheduler domain that may rewrite senders into Vulkan-native forms.
- *
- * When a `lower_vkexec_sender` overload exists for an algorithm tag, the domain
- * calls it; otherwise it forwards to `stdexec::default_domain` (nvexec-style).
- *
- * @see scheduler
- */
-struct domain
+//! Lowers Vulkan recording expressions. All other algorithms use stdexec's default domain.
+struct domain : stdexec::default_domain
 {
-  template<class OpTag, class Sender, class Env>
-    requires requires(OpTag tag, Sender &&sndr, Env const &env) {
-      lower_vkexec_sender(tag, static_cast<Sender &&>(sndr), env);
-    }
-  [[nodiscard]] static auto transform_sender(OpTag tag, Sender &&sndr, Env const &env)
-    -> decltype(lower_vkexec_sender(tag, static_cast<Sender &&>(sndr), env))
-  { return lower_vkexec_sender(tag, std::forward<Sender>(sndr), env); }
+  using stdexec::default_domain::transform_sender;
 
-  template<class OpTag, class Sender, class Env>
-    requires(!requires(OpTag tag, Sender &&sndr, Env const &env) {
-      lower_vkexec_sender(tag, static_cast<Sender &&>(sndr), env);
-    })
-  [[nodiscard]] static auto transform_sender(OpTag tag, Sender &&sndr, Env const &env)
-    -> decltype(stdexec::default_domain{}.transform_sender(tag, static_cast<Sender &&>(sndr), env))
-  { return stdexec::default_domain{}.transform_sender(tag, std::forward<Sender>(sndr), env); }
-
-  template<class Tag, class... Args>
-  [[nodiscard]] static auto apply_sender(Tag tag, Args &&...args)
-    -> decltype(stdexec::default_domain{}.apply_sender(tag, static_cast<Args &&>(args)...))
-  { return stdexec::default_domain{}.apply_sender(tag, std::forward<Args>(args)...); }
+  template<class Sender, class Env>
+    requires requires(Sender &&sender, Env const &env) { lower_recording(std::forward<Sender>(sender), env); }
+  [[nodiscard]] static auto transform_sender(stdexec::set_value_t /*tag*/, Sender &&sender, Env const &env)
+    -> decltype(lower_recording(std::forward<Sender>(sender), env))
+  { return lower_recording(std::forward<Sender>(sender), env); }
 };
 
 }// namespace vkexec

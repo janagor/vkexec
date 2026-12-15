@@ -116,8 +116,8 @@ TEST_CASE("when_all submits independent sequences separately", "[vkexec][gpu][se
   };
   auto both = stdexec::when_all(make(), make());
   CHECK(recorded.load(std::memory_order_relaxed) == 0);
-  auto result = vkexec::test::sync_wait_sender(std::move(both));
-  REQUIRE(vkexec::test::sync_wait_completed(result));
+  auto result = stdexec::sync_wait(std::move(both));
+  REQUIRE(result.has_value());
   CHECK(recorded.load(std::memory_order_relaxed) == 14);
   CHECK(sequence_submits.load(std::memory_order_relaxed) == 2);
 }
@@ -316,7 +316,8 @@ TEST_CASE("sequence allocation failure before submission completes once", "[vkex
   stdexec::start(operation);
   REQUIRE(counts.wait());
   REQUIRE(counts.errors_.load() == one_completion);
-  REQUIRE(counts.error_code_.load() == static_cast<int>(vkexec::errc::unexpected_exception));
+  REQUIRE(counts.exception_);
+  REQUIRE_THROWS_AS(std::rethrow_exception(counts.exception_), std::bad_alloc);
   REQUIRE(counts.exactly_one());
 }
 #endif

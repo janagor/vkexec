@@ -1,6 +1,6 @@
+#include "example_error.hpp"
 #include "glfw_window.hpp"
 #include "graphics_pipeline.hpp"
-#include "sync_wait_helpers.hpp"
 #include "triangle_shaders.hpp"
 
 #include <stdexec/execution.hpp>
@@ -42,7 +42,7 @@ auto run() -> int
                     vkCmdDraw(cmd, triangle_vertices, 1, 0, 0);
                     vkCmdEndRenderPass(cmd);
                   });
-    sync_wait_graph(std::move(work));
+    if (!stdexec::sync_wait(std::move(work))) { ::vkexec::examples::fail_check("Vulkan execution stopped"); }
     win.present(*image);
   }
   win.wait_idle();

@@ -22,8 +22,6 @@ struct test_vulkan_dispatch
   PFN_vkQueueSubmit queue_submit_{ vkQueueSubmit };
   PFN_vkGetFenceStatus get_fence_status_{ vkGetFenceStatus };
   PFN_vkWaitForFences wait_for_fences_{ vkWaitForFences };
-  PFN_vkQueueWaitIdle queue_wait_idle_{ vkQueueWaitIdle };
-  PFN_vkEndCommandBuffer end_command_buffer_{ vkEndCommandBuffer };
 #if VKEXEC_HAS_EXCEPTIONS
   bool (*fail_enqueue_)() = nullptr;
   bool (*fail_completion_poll_)() = nullptr;
@@ -73,18 +71,6 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
   return vkQueueSubmit(queue, count, submits, fence);
 }
 
-[[nodiscard]] inline auto dispatch_end_command_buffer(VkDevice device, VkCommandBuffer command_buffer) -> VkResult
-{
-#ifdef VKEXEC_TEST_VULKAN_DISPATCH
-  if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device_ == device) {
-    return dispatch->end_command_buffer_(command_buffer);
-  }
-#else
-  (void)device;
-#endif
-  return vkEndCommandBuffer(command_buffer);
-}
-
 [[nodiscard]] inline auto dispatch_get_fence_status(VkDevice device, VkFence fence) -> VkResult
 {
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
@@ -95,7 +81,7 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
   return vkGetFenceStatus(device, fence);
 }
 
-[[nodiscard]] inline auto dispatch_wait_for_fences(VkDevice device,
+[[nodiscard]] inline auto VKAPI_CALL dispatch_wait_for_fences(VkDevice device,
   std::uint32_t count,
   VkFence const *fences,
   VkBool32 wait_all,
@@ -107,16 +93,6 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
   }
 #endif
   return vkWaitForFences(device, count, fences, wait_all, timeout);
-}
-
-[[nodiscard]] inline auto dispatch_queue_wait_idle(VkQueue queue) -> VkResult
-{
-#ifdef VKEXEC_TEST_VULKAN_DISPATCH
-  if (auto dispatch = current_test_vulkan_dispatch(); dispatch && targets_queue(*dispatch, queue)) {
-    return dispatch->queue_wait_idle_(queue);
-  }
-#endif
-  return vkQueueWaitIdle(queue);
 }
 
 }// namespace vkexec::detail

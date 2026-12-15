@@ -1,8 +1,8 @@
 #ifndef VKEXEC_EXAMPLES_KTX_TEXTURE_HPP
 #define VKEXEC_EXAMPLES_KTX_TEXTURE_HPP
 
+#include "example_error.hpp"
 #include "native_memory.hpp"
-#include "sync_wait_helpers.hpp"
 
 
 #include <vulkan/vulkan_core.h>

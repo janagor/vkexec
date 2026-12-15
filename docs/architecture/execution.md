@@ -13,7 +13,7 @@
 
 ## Scheduler environments
 
-`scheduler_env` advertises the vkexec domain and the context scheduler for `set_value`. This is a value-completion guarantee; error and stopped completions need not run on that scheduler. A domain-only environment can advertise vkexec lowering without claiming a completion scheduler. Recording requires a predecessor with a known Vulkan queue and a value completion on `vkexec::scheduler`.
+`scheduler_env` advertises the vkexec domain and the context scheduler for `set_value`. This is a value-completion guarantee. Error and stopped completions can run on the calling thread or a runtime worker. Recording requires a predecessor with a known Vulkan queue and a value completion on `vkexec::scheduler`.
 
 ## Semantic expression lowering
 
@@ -25,10 +25,8 @@ A pass sequence owns its ordered steps. `record(callback)` decays and stores its
 
 ## Submission and completion
 
-On `start()`, a sequence containing `record` posts command-buffer recording and submission to the context host agent. The existing fence worker observes GPU progress and releases the command buffer. The operation then delivers value completion on the context host agent, after publishing any successful profiling samples.
-
-`start() != wait for GPU`. `sync_wait(...)` is an explicit blocking boundary.
+On `start()`, a sequence containing `record` posts command-buffer recording and submission to the context host agent. Both standalone scheduling and recordings reserve fence-wait bookkeeping before submission. The completion worker retires the fence, and a recording operation returns its command-buffer lease before completing the receiver. Successful completion runs on the context host agent after any profiling results are published. Use `stdexec::sync_wait` at a blocking boundary.
 
 ## Cancellation and completion channels
 
-The receiver observes `set_value()` on success, `set_error(vkexec::error)` on Vulkan failure, and `set_stopped()` on cancellation. A throwing `record` callback discards the unfinished command buffer and delivers `set_error(std::exception_ptr)` in exception-enabled builds. A stop observed before submission can prevent work from being submitted. Submitted work retires before completion.
+The receiver observes `set_value()` on success, `set_error(vkexec::error)` on Vulkan failure, and `set_stopped()` on cancellation. In exception-enabled builds, a throwing callback discards the unfinished command buffer and reports the exception through `set_error(std::exception_ptr)`. A stop observed before submission can prevent work from being submitted. Submitted work retires before completion.

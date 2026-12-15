@@ -1,13 +1,12 @@
-#include "native_device.hpp"
 #ifndef VKEXEC_BENCHMARK_LINEAR_EXECUTION_HPP
 #define VKEXEC_BENCHMARK_LINEAR_EXECUTION_HPP
+#include "../test/support/command_buffer.hpp"
 #include "../test/support/recording_buffer.hpp"
 #include "../test/support/recording_compute.hpp"
+#include "native_device.hpp"
 #include <benchmark/benchmark.h>
+#include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/record_into.hpp>
-#include <vkexec/recorded_sequence.hpp>
-#include <vkexec/sync_wait.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -17,150 +16,80 @@ namespace vkexec::bench {
 inline constexpr std::uint32_t initial_value = 1;
 inline constexpr std::size_t result_index = 3;
 
-//! Retires an external recording on every exit. Submitted work is completed after the caller has
-//! waited for GPU retirement; unsubmitted work is reset and abandoned.
-struct external_recording
-{
-  recorded_sequence sequence_;
-  VkCommandBuffer command_{ VK_NULL_HANDLE };
-  bool live_{ false };
-  bool submitted_{ false };
-
-  external_recording() = default;
-  ~external_recording() { retire(); }
-
-  external_recording(external_recording const &) = delete;
-  auto operator=(external_recording const &) -> external_recording & = delete;
-  external_recording(external_recording &&) = delete;
-  auto operator=(external_recording &&) -> external_recording & = delete;
-
-  auto retire() noexcept -> void
-  {
-    if (!live_) { return; }
-    live_ = false;
-    if (submitted_) {
-      (void)sequence_.complete();
-      return;
-    }
-    if (command_ != VK_NULL_HANDLE) { (void)vkResetCommandBuffer(command_, 0); }
-    (void)sequence_.abandon();
-  }
-};
-
-inline auto submit_external(benchmark::State &state,
-  queue_context &ctx,
-  detail::submit_scope &scope,
-  external_recording &retained) -> bool
+inline auto submit_native(benchmark::State &state, queue_context &ctx, VkCommandBuffer cmd) -> bool
 {
   VkFence fence{ VK_NULL_HANDLE };
   VkFenceCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
   if (vkCreateFence(ctx.device(), &info, nullptr, &fence) != VK_SUCCESS) {
-    retained.retire();
     state.SkipWithError("fence failed");
     return false;
   }
   VkSubmitInfo submission{};
   submission.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
   submission.commandBufferCount = 1;
-  submission.pCommandBuffers = &scope.cmd_;
+  submission.pCommandBuffers = &cmd;
   VkResult result = [&]() -> VkResult {
     auto const lock = ctx.lock_queue();
     return vkQueueSubmit(ctx.queue(), 1, &submission, fence);
   }();
-  if (result != VK_SUCCESS) {
-    (void)vkDeviceWaitIdle(ctx.device());
-    vkDestroyFence(ctx.device(), fence, nullptr);
-    retained.retire();
-    state.SkipWithError("submission failed");
-    return false;
-  }
-  if (retained.live_ && !retained.sequence_.mark_submitted()) {
-    (void)vkDeviceWaitIdle(ctx.device());
-    vkDestroyFence(ctx.device(), fence, nullptr);
-    retained.retire();
-    state.SkipWithError("mark_submitted failed");
-    return false;
-  }
-  retained.submitted_ = retained.live_;
-  result = vkWaitForFences(ctx.device(), 1, &fence, VK_TRUE, UINT64_MAX);
-  if (result != VK_SUCCESS) { (void)vkDeviceWaitIdle(ctx.device()); }
-  vkDestroyFence(ctx.device(), fence, nullptr);
-  if (retained.live_) {
-    auto completed = retained.sequence_.complete();
-    retained.live_ = false;
-    if (!completed || result != VK_SUCCESS) {
-      state.SkipWithError(result != VK_SUCCESS ? "fence wait failed" : "recording completion failed");
-      return false;
+  if (result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST) {
+    // A submit that reports device loss may still put the buffer and fence in use.
+    auto const waited = vkWaitForFences(ctx.device(), 1, &fence, VK_TRUE, UINT64_MAX);
+    if (result == VK_SUCCESS) { result = waited; }
+    if (waited != VK_SUCCESS && waited != VK_ERROR_DEVICE_LOST) {
+      auto const lock = ctx.lock_queue();
+      auto const retired = vkQueueWaitIdle(ctx.queue());
+      if (retired != VK_SUCCESS && retired != VK_ERROR_DEVICE_LOST) { std::terminate(); }
     }
-  } else if (result != VK_SUCCESS) {
-    state.SkipWithError("fence wait failed");
+  }
+  vkDestroyFence(ctx.device(), fence, nullptr);
+  if (result != VK_SUCCESS) {
+    state.SkipWithError("Vulkan submission or fence wait failed");
     return false;
   }
   return true;
 }
 
-enum class iteration_result : std::uint8_t { failed, recorded, submitted };
-
 template<class Record>
-auto record_iteration(benchmark::State &state, queue_context &ctx, Record const &record, bool manual, bool submit)
-  -> iteration_result
+auto record_iteration(benchmark::State &state,
+  queue_context &ctx,
+  Record const &record,
+  test::command_buffer &commands,
+  bool manual) -> bool
 {
-  // Library submission retires its own sequence. record_into recordings are retired below.
-  if (submit && !manual) {
-    auto result = try_sync_wait(stdexec::schedule(ctx.get_scheduler()) | vkexec::record(record));
-    if (!result.has_value()) {
+  if (!manual) {
+    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::record(record)
+                | stdexec::then([]() noexcept { return true; })
+                | stdexec::upon_error([](auto const &) noexcept { return false; });
+    auto result = stdexec::sync_wait(std::move(work));
+    if (!result || !std::get<0>(*result)) {
       state.SkipWithError("sequence execution failed");
-      return iteration_result::failed;
+      return false;
     }
-    return iteration_result::submitted;
+    return true;
   }
 
-  auto opened = detail::submit_scope::open(ctx);
-  if (!opened) {
+  if (commands.begin_recording() != VK_SUCCESS) {
     state.SkipWithError("command buffer allocation failed");
-    return iteration_result::failed;
+    return false;
   }
-  auto scope = expected_take(opened);
-  external_recording retained;
-  if (manual) {
-    record(scope.cmd_);
-  } else {
-    auto result = record_into(ctx,
-      scope.cmd_,
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::record(record),
-      { detail::context_access::queue_info(ctx) });
-    if (!result) {
-      state.SkipWithError("record_into failed");
-      return iteration_result::failed;
-    }
-    retained.sequence_ = expected_take(result);
-    retained.command_ = scope.cmd_;
-    retained.live_ = true;
-  }
-  if (!scope.end_recording()) {
-    retained.retire();
+  record(commands.cmd_);
+  if (vkEndCommandBuffer(commands.cmd_) != VK_SUCCESS) {
     state.SkipWithError("end recording failed");
-    return iteration_result::failed;
+    return false;
   }
-  if (!submit) {
-    // Reset exactly once: external recordings reset inside retire(); manual Vulkan resets here.
-    if (retained.live_) {
-      retained.retire();
-    } else if (vkResetCommandBuffer(scope.cmd_, 0) != VK_SUCCESS) {
-      state.SkipWithError("command buffer reset failed");
-      return iteration_result::failed;
-    }
-    return iteration_result::recorded;
+  if (!submit_native(state, ctx, commands.cmd_)) { return false; }
+  if (commands.recycle() != VK_SUCCESS) {
+    state.SkipWithError("command pool reset failed");
+    return false;
   }
-
-  return submit_external(state, ctx, scope, retained) ? iteration_result::submitted : iteration_result::failed;
+  return true;
 }
 
 inline auto record_linear(test::recording_buffer const &buffer,
   test::compute_fixture const &compute,
   std::int64_t count,
-  bool submit,
   VkCommandBuffer cmd) -> void
 {
   VkMemoryBarrier dependency{};
@@ -184,7 +113,7 @@ inline auto record_linear(test::recording_buffer const &buffer,
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, compute.layout_, 0, 1, &compute.set_, 0, nullptr);
     vkCmdDispatch(cmd, 1, 1, 1);
   }
-  if (submit) {
+  {
     VkBufferMemoryBarrier barrier{};
     barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
     barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -211,7 +140,7 @@ inline auto compute_output_matches(std::span<std::uint32_t> words, std::int64_t 
   return matches;
 }
 
-inline auto linear(benchmark::State &state, bool manual, bool submit) -> void
+inline auto linear(benchmark::State &state, bool manual) -> void
 {
   auto made = examples::native_device::make();
   if (!made) {
@@ -234,6 +163,11 @@ inline auto linear(benchmark::State &state, bool manual, bool submit) -> void
     return;
   }
   auto compute = std::move(*pipeline);
+  test::command_buffer commands{ ctx.device() };
+  if (manual && commands.create_pool(ctx.queue_family()) != VK_SUCCESS) {
+    state.SkipWithError("command pool creation failed");
+    return;
+  }
   void *mapped = nullptr;
   if (vkMapMemory(ctx.device(), buffer->memory_, 0, buffer->byte_size, 0, &mapped) != VK_SUCCESS) {
     state.SkipWithError("buffer map failed");
@@ -242,26 +176,25 @@ inline auto linear(benchmark::State &state, bool manual, bool submit) -> void
   auto const words = std::span{ static_cast<std::uint32_t *>(mapped), buffer->byte_size / sizeof(std::uint32_t) };
   std::ranges::fill(words, initial_value);
   auto const count = state.range(0);
-  auto record = [&](VkCommandBuffer cmd) -> void { record_linear(*buffer, *compute, count, submit, cmd); };
+  auto record = [&](VkCommandBuffer cmd) -> void { record_linear(*buffer, *compute, count, cmd); };
   std::uint64_t executed = 0;
   bool failed = false;
   for (auto iteration : state) {
     (void)iteration;
-    auto const result = record_iteration(state, ctx, record, manual, submit);
-    if (result == iteration_result::failed) {
+    if (!record_iteration(state, ctx, record, commands, manual)) {
       failed = true;
       break;
     }
-    if (result == iteration_result::submitted) { ++executed; }
+    ++executed;
   }
 
-  if (submit && !failed) {
+  if (!failed) {
     bool const matches = compute_output_matches(words, count, executed);
     if (!matches) { state.SkipWithError("compute output mismatch"); }
   }
   vkUnmapMemory(ctx.device(), buffer->memory_);
   state.counters.insert_or_assign("passes", static_cast<double>(count));
-  state.counters.insert_or_assign("submissions", submit ? 1.0 : 0.0);
+  state.counters.insert_or_assign("submissions", 1.0);
 }
 }// namespace vkexec::bench
 #endif

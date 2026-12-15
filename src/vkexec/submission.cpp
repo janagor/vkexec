@@ -1,7 +1,6 @@
 #include <mutex>
 #include <vkexec/detail/submission.hpp>
 
-#include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
@@ -12,15 +11,18 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <system_error>
 #include <vector>
 
 namespace vkexec::detail {
 
 auto legacy_wait_stage(VkPipelineStageFlags stage) -> result<VkPipelineStageFlags>
 {
-  if (stage == 0) { return fail(errc::unsupported, "NONE wait stage cannot be represented by legacy submission"); }
+  if (stage == 0) {
+    return fail(std::errc::operation_not_supported, "NONE wait stage cannot be represented by legacy submission");
+  }
   if ((stage & VK_PIPELINE_STAGE_HOST_BIT) != 0) {
-    return fail(errc::unsupported, "HOST wait stage cannot be represented by legacy submission");
+    return fail(std::errc::operation_not_supported, "HOST wait stage cannot be represented by legacy submission");
   }
   return stage;
 }
@@ -28,7 +30,7 @@ auto legacy_wait_stage(VkPipelineStageFlags stage) -> result<VkPipelineStageFlag
 auto legacy_signal_stage(VkPipelineStageFlags stage) -> status
 {
   if (stage != VK_PIPELINE_STAGE_ALL_COMMANDS_BIT) {
-    return fail(errc::unsupported, "signal stage cannot be represented by legacy submission");
+    return fail(std::errc::operation_not_supported, "signal stage cannot be represented by legacy submission");
   }
   return {};
 }
@@ -69,16 +71,16 @@ legacy_submission_view::legacy_submission_view(legacy_submission const &lowered,
 auto submit(queue_submit const &info, VkQueue queue, std::mutex &queue_mutex) -> status
 {
   if (info.command_buffers_.empty()) {
-    return fail(errc::invalid_argument, "queue_submit requires at least one command buffer");
+    return fail(std::errc::invalid_argument, "queue_submit requires at least one command buffer");
   }
-  if (queue == VK_NULL_HANDLE) { return fail(errc::invalid_argument, "queue_submit requires a VkQueue"); }
+  if (queue == VK_NULL_HANDLE) { return fail(std::errc::invalid_argument, "queue_submit requires a VkQueue"); }
   if (std::ranges::any_of(
         info.waits_, [](semaphore_submit const &wait) -> bool { return wait.semaphore_ == VK_NULL_HANDLE; })) {
-    return fail(errc::invalid_argument, "queue_submit wait semaphore is null");
+    return fail(std::errc::invalid_argument, "queue_submit wait semaphore is null");
   }
   if (std::ranges::any_of(
         info.signals_, [](semaphore_submit const &signal) -> bool { return signal.semaphore_ == VK_NULL_HANDLE; })) {
-    return fail(errc::invalid_argument, "queue_submit signal semaphore is null");
+    return fail(std::errc::invalid_argument, "queue_submit signal semaphore is null");
   }
 
   VKEXEC_TRY_ASSIGN(lowered, lower_legacy_submit(info));

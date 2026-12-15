@@ -26,7 +26,46 @@ class scheduler;
 namespace detail {
   struct scheduler_access;
   [[nodiscard]] auto post_host(queue_context *ctx, host_task_fn task) -> status;
-  [[nodiscard]] auto submit_queue_marker(queue_context &ctx, stop_fn stop, done_fn done) -> status;
+  [[nodiscard]] auto submit_fenced(queue_context &ctx, VkCommandBuffer cmd, stop_fn stop, done_fn done) -> status;
+
+#if VKEXEC_HAS_EXCEPTIONS
+  using execution_completion_signatures = stdexec::completion_signatures<stdexec::set_value_t(),
+    stdexec::set_error_t(error),
+    stdexec::set_error_t(std::exception_ptr),
+    stdexec::set_stopped_t()>;
+#else
+  using execution_completion_signatures =
+    stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(error), stdexec::set_stopped_t()>;
+#endif
+
+  template<class Receiver> auto deliver_fence_error(Receiver &receiver, fence_error failure) noexcept -> void
+  {
+    if (auto *code = std::get_if<std::error_code>(&failure)) {
+      stdexec::set_error(std::move(receiver), error{ .code_ = *code, .detail_ = {} });
+      return;
+    }
+#if VKEXEC_HAS_EXCEPTIONS
+    if (auto *exception = std::get_if<std::exception_ptr>(&failure)) {
+      stdexec::set_error(std::move(receiver), std::move(*exception));
+      return;
+    }
+    std::terminate();
+#else
+    // An exception-enabled library worker can report allocation failure to a
+    // consumer compiled without exceptions. That sender has only a code channel.
+    stdexec::set_error(
+      std::move(receiver), error{ .code_ = std::make_error_code(std::errc::not_enough_memory), .detail_ = {} });
+#endif
+  }
+
+  template<class StopToken> [[nodiscard]] auto observe_stop(StopToken token) -> stop_fn
+  {
+    if constexpr (stdexec::unstoppable_token<StopToken>) {
+      return {};
+    } else {
+      return [token = std::move(token)]() noexcept -> bool { return token.stop_requested(); };
+    }
+  }
 
   template<class Receiver, class Task>
   auto dispatch_host(queue_context *state, Receiver &receiver, Task &&task) noexcept -> void
@@ -38,29 +77,10 @@ namespace detail {
       if (!queued) { stdexec::set_error(std::move(receiver), std::move(queued.error())); }
 #if VKEXEC_HAS_EXCEPTIONS
     } catch (...) {
-      stdexec::set_error(std::move(receiver), unexpected_exception_error());
+      stdexec::set_error(std::move(receiver), std::current_exception());
     }
 #endif
   }
-
-  /**
-   * Sender environment that advertises the vkexec domain but no completion scheduler.
-   *
-   * Use for senders that are vkexec-domain but do not guarantee where any completion
-   * signal is delivered.
-   */
-  struct domain_env
-  {
-    // cppcheck-suppress functionStatic
-    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
-    [[nodiscard]] constexpr auto query(stdexec::get_completion_domain_t<stdexec::set_value_t> /*tag*/) const noexcept
-      -> domain
-    { return {}; }
-
-    // cppcheck-suppress functionStatic
-    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
-    [[nodiscard]] constexpr auto query(stdexec::get_domain_t /*tag*/) const noexcept -> domain { return {}; }
-  };
 
 }// namespace detail
 
@@ -96,15 +116,14 @@ struct scheduler_env
  *
  * A pre-requested stop completes inline with `set_stopped`. Otherwise the host
  * agent submits a fenced queue marker and delivers `set_value` after retirement.
- * An empty state completes with `set_error(errc::invalid_argument)`.
+ * An empty internal state completes with an invalid argument error.
  * A pre-requested stop takes precedence. No scheduling guarantee is made for
  * `set_error` or `set_stopped`.
  */
 struct schedule_sender
 {
   using sender_concept = stdexec::sender_t;
-  using completion_signatures =
-    stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(error), stdexec::set_stopped_t()>;
+  using completion_signatures = detail::execution_completion_signatures;
 
   queue_context *state_{ nullptr };
 
@@ -135,26 +154,24 @@ struct schedule_sender
 #if VKEXEC_HAS_EXCEPTIONS
       try {
 #endif
-        detail::stop_fn stop;
-        if constexpr (!stdexec::unstoppable_token<decltype(token)>) {
-          stop = [token]() noexcept -> bool { return token.stop_requested(); };
-        }
-        auto result = detail::submit_queue_marker(
-          *state_, std::move(stop), [this](std::optional<error> &&failure, bool stopped) noexcept -> void {
+        auto result = detail::submit_fenced(*state_,
+          VK_NULL_HANDLE,
+          detail::observe_stop(token),
+          [this](std::optional<detail::fence_error> &&failure, bool stopped) noexcept -> void {
             finish(std::move(failure), stopped);
           });
         if (!result) { stdexec::set_error(std::move(receiver_), std::move(result.error())); }
 #if VKEXEC_HAS_EXCEPTIONS
       } catch (...) {
-        stdexec::set_error(std::move(receiver_), unexpected_exception_error());
+        stdexec::set_error(std::move(receiver_), std::current_exception());
       }
 #endif
     }
 
-    auto finish(std::optional<error> failure, bool stopped) noexcept -> void
+    auto finish(std::optional<detail::fence_error> failure, bool stopped) noexcept -> void
     {
       if (failure) {
-        stdexec::set_error(std::move(receiver_), std::move(*failure));
+        detail::deliver_fence_error(receiver_, std::move(*failure));
       } else if (stopped) {
         stdexec::set_stopped(std::move(receiver_));
       } else {
@@ -232,17 +249,6 @@ namespace detail {
 inline auto scheduler_env::query(stdexec::get_completion_scheduler_t<stdexec::set_value_t> /*tag*/) const noexcept
   -> scheduler
 { return detail::scheduler_access::make(state_); }
-
-/**
- * True when `Pred` is a sender whose value completion is guaranteed to happen
- * on a `vkexec::scheduler` (not merely a sender associated with vkexec).
- *
- * Used by recording adaptors to require a scheduler-completing predecessor.
- */
-template<class Pred>
-concept vkexec_predecessor = stdexec::sender<Pred> && requires(Pred const &pred) {
-  { stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(pred)) } -> std::same_as<scheduler>;
-};
 
 }// namespace vkexec
 

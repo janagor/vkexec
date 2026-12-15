@@ -5,14 +5,16 @@
 
 #include "native_device.hpp"
 
+#include <stdexec/execution.hpp>
 #include <vkexec/config.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/sync_wait.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <concepts>
 #include <exception>
 #include <memory>
+#include <optional>
 #if VKEXEC_HAS_EXCEPTIONS
 #include <stdexcept>
 #endif
@@ -45,23 +47,20 @@ template<class T> [[nodiscard]] auto require_value(result<T> value) -> T
   return std::move(*value);
 }
 
-template<class Sender> [[nodiscard]] auto sync_wait_value(Sender &&sender)
+// Use only in assertions about a typed error, including no-exceptions builds.
+template<class Sender> [[nodiscard]] auto capture_sender_error(Sender &&sender) -> std::optional<error>
 {
-  auto outcome = vkexec::try_sync_wait_value(std::forward<Sender>(sender));
-  if (!outcome) { skip_if_no_vulkan(outcome.error()); }
-  return std::move(*outcome);
+  std::optional<error> observed;
+  auto work = std::forward<Sender>(sender) | stdexec::upon_error([&](auto failure) -> void {
+    if constexpr (std::same_as<decltype(failure), error>) {
+      observed.emplace(std::move(failure));
+    } else {
+      std::rethrow_exception(failure);
+    }
+  });
+  (void)stdexec::sync_wait(std::move(work));
+  return observed;
 }
-
-template<class... Values>
-[[nodiscard]] inline auto sync_wait_completed(sync_wait_outcome<Values...> const &outcome) -> bool
-{ return !outcome.failed() && outcome.values_.has_value() && !outcome.stopped_; }
-
-template<class... Values>
-[[nodiscard]] inline auto sync_wait_stopped(sync_wait_outcome<Values...> const &outcome) -> bool
-{ return !outcome.failed() && (outcome.stopped_ || !outcome.values_.has_value()); }
-
-template<class Sender> [[nodiscard]] auto sync_wait_sender(Sender &&sender)
-{ return try_sync_wait(std::forward<Sender>(sender)); }
 
 [[nodiscard]] inline auto require_device(examples::device_options const &opts = {}) -> examples::native_device
 {

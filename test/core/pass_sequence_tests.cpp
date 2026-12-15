@@ -1,7 +1,6 @@
 #include "recording_steps.hpp"
 #include "test_helpers.hpp"
 #include "vkexec/detail/pass_steps.hpp"
-#include "vkexec/submit_scope.hpp"
 
 #include <utility>
 #include <vkexec/error.hpp>
@@ -90,8 +89,8 @@ TEST_CASE("explicit barrier callback records between surrounding passes", "[vkex
       nullptr);
   });
   auto work = stdexec::schedule(ctx->get_scheduler()) | step(1) | barrier | step(2) | step(3);
-  auto result = vkexec::test::sync_wait_sender(std::move(work));
-  REQUIRE(vkexec::test::sync_wait_completed(result));
+  auto result = stdexec::sync_wait(std::move(work));
+  REQUIRE(result.has_value());
   CHECK(order == std::vector<int>{ 1, barrier_marker, 2, 3 });
 }
 
@@ -106,8 +105,8 @@ TEST_CASE("runtime recording loop is lazy and when_all runs both senders", "[vke
   };
   auto both = stdexec::when_all(make(), make());
   CHECK(recorded.load(std::memory_order_relaxed) == 0);
-  auto result = vkexec::test::sync_wait_sender(std::move(both));
-  REQUIRE(vkexec::test::sync_wait_completed(result));
+  auto result = stdexec::sync_wait(std::move(both));
+  REQUIRE(result.has_value());
   CHECK(recorded.load(std::memory_order_relaxed) == 2 * recording_iterations);
 }
 
@@ -137,10 +136,10 @@ TEST_CASE("after-GPU failure reports error and prevents later success callbacks"
   auto work =
     stdexec::schedule(ctx->get_scheduler())
     | vkexec::test::recording_step(vkexec::test::make_callback_pass_step(
-      record, []() -> vkexec::status { return vkexec::fail(vkexec::errc::invalid_argument, "after-GPU failure"); }))
+      record, []() -> vkexec::status { return vkexec::fail(std::errc::invalid_argument, "after-GPU failure"); }))
     | vkexec::test::recording_step(vkexec::test::make_callback_pass_step(record, [&]() -> void { skipped = false; }));
-  auto result = vkexec::test::sync_wait_sender(std::move(work));
-  REQUIRE(result.failed());
-  CHECK(result.error_->detail_ == "after-GPU failure");
+  auto result = vkexec::test::capture_sender_error(std::move(work));
+  REQUIRE(result);
+  CHECK(result->detail_ == "after-GPU failure");
   CHECK(skipped);
 }

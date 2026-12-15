@@ -28,22 +28,22 @@ auto profiler::create(VkPhysicalDevice physical, VkDevice device, profiler_optio
   if (device == VK_NULL_HANDLE || physical == VK_NULL_HANDLE || options.queries_per_pool_ < queries_per_region
       || options.queries_per_pool_ % queries_per_region != 0 || options.max_in_flight_regions_ == 0
       || options.max_completed_events_ == 0) {
-    return fail(errc::invalid_argument, "invalid profiler device or options");
+    return fail(std::errc::invalid_argument, "invalid profiler device or options");
   }
 
   VkPhysicalDeviceProperties properties{};
   vkGetPhysicalDeviceProperties(physical, &properties);
   if (!std::isfinite(properties.limits.timestampPeriod) || properties.limits.timestampPeriod <= 0.0F) {
-    return fail(errc::unsupported, "device has no valid timestamp period");
+    return fail(std::errc::operation_not_supported, "device has no valid timestamp period");
   }
 
   std::uint32_t count = 0;
   vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, nullptr);
-  if (count == 0) { return fail(errc::unsupported, "device has no queue families"); }
+  if (count == 0) { return fail(std::errc::operation_not_supported, "device has no queue families"); }
   std::vector<VkQueueFamilyProperties> families(count);
   vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, families.data());
   families.resize(count);
-  if (count == 0) { return fail(errc::unsupported, "device has no queue families"); }
+  if (count == 0) { return fail(std::errc::operation_not_supported, "device has no queue families"); }
   return profiler{ std::make_shared<detail::profiler_state>(
     device, options, std::move(families), properties.limits.timestampPeriod) };
 }
@@ -115,12 +115,14 @@ auto profiler_state::supported(queue_ref queue) const noexcept -> bool
 auto profiler_state::reserve(queue_ref queue) -> result<query_allocation>
 {
   constexpr std::uint32_t queries_per_region = 2;
-  if (!supported(queue)) { return fail(errc::unsupported, "queue family cannot record timestamp queries"); }
+  if (!supported(queue)) {
+    return fail(std::errc::operation_not_supported, "queue family cannot record timestamp queries");
+  }
   auto owner = weak_from_this().lock();
-  if (!owner) { return fail(errc::invalid_argument, "profiler state must have shared ownership"); }
+  if (!owner) { return fail(std::errc::invalid_argument, "profiler state must have shared ownership"); }
   std::scoped_lock const lock(mutex_);
   if (in_flight_ >= options_.max_in_flight_regions_) {
-    return fail(errc::out_of_range, "profiling region capacity exceeded");
+    return fail(std::errc::result_out_of_range, "profiling region capacity exceeded");
   }
   auto page = std::shared_ptr<query_pool_page>{};
   auto const candidate = std::ranges::find_if(pages_, [family = queue.family_](auto const &candidate_page) -> bool {

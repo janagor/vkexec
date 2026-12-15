@@ -14,7 +14,6 @@
 
 #include "scheduler_test_support.hpp"
 #include "test_helpers.hpp"
-#include "vkexec/detail/sender_expr.hpp"
 #include "vkexec/pass.hpp"
 #include "vkexec/queue_context.hpp"
 #include "vkexec/queue_submit.hpp"// IWYU pragma: keep
@@ -37,15 +36,6 @@ TEST_CASE("schedule_sender advertises completion domain", "[vkexec][scheduler][d
   STATIC_REQUIRE(std::same_as<decltype(sched.query(stdexec::get_domain_t{})), vkexec::domain>);
 }
 
-TEST_CASE("domain-only sender environment advertises vkexec domain", "[vkexec][scheduler][domain]")
-{
-  vkexec::detail::domain_env const env{};
-
-  STATIC_REQUIRE(
-    std::same_as<decltype(env.query(stdexec::get_completion_domain_t<stdexec::set_value_t>{})), vkexec::domain>);
-  STATIC_REQUIRE(std::same_as<decltype(env.query(stdexec::get_domain_t{})), vkexec::domain>);
-}
-
 TEST_CASE("semantic pass expression preserves predecessor value completion scheduler", "[vkexec][scheduler]")
 {
   auto const sched = vkexec::detail::scheduler_access::make(nullptr);
@@ -66,8 +56,7 @@ TEST_CASE("pass closures compose independently from a sender", "[vkexec][schedul
   auto sndr = sched.schedule() | pipeline;
   auto second = sched.schedule() | pipeline;
   STATIC_REQUIRE(stdexec::sender<decltype(sndr)>);
-  STATIC_REQUIRE(vkexec::detail::is_sender_expr_v<decltype(sndr)>);
-  STATIC_REQUIRE(std::same_as<vkexec::detail::expression_tag_t<decltype(sndr)>, vkexec::detail::native_record_t>);
+  STATIC_REQUIRE(vkexec::detail::is_recording_expression<decltype(sndr)>);
   auto lowered = stdexec::transform_sender(sndr, stdexec::env<>{});
   auto second_lowered = stdexec::transform_sender(second, stdexec::env<>{});
   REQUIRE(!lowered.state_);
@@ -82,7 +71,7 @@ TEST_CASE("native recording direct and pipe forms produce the same sender", "[vk
   auto piped = sched.schedule() | native;
 
   STATIC_REQUIRE(std::same_as<decltype(direct), decltype(piped)>);
-  STATIC_REQUIRE(vkexec::detail::is_sender_expr_v<decltype(direct)>);
+  STATIC_REQUIRE(vkexec::detail::is_recording_expression<decltype(direct)>);
   REQUIRE(stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(direct))
           == stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(piped)));
 }
@@ -182,15 +171,14 @@ TEST_CASE("let_value does not establish a recording queue for following adaptors
   auto with_host = std::move(ambiguous) | stdexec::then([]() noexcept -> void {});
   using direct = decltype(ambiguous);
   using after_then = decltype(with_host);
-  STATIC_REQUIRE(vkexec::vkexec_predecessor<direct>);
-  STATIC_REQUIRE(vkexec::vkexec_predecessor<after_then>);
+  STATIC_REQUIRE(vkexec::detail::vkexec_predecessor<direct>);
+  STATIC_REQUIRE(vkexec::detail::vkexec_predecessor<after_then>);
   STATIC_REQUIRE_FALSE(vkexec::detail::record_queue_is_known<direct>());
   STATIC_REQUIRE_FALSE(vkexec::detail::record_queue_is_known<after_then>());
 
   auto explicit_queue = std::move(with_host) | stdexec::continues_on(compute);
   auto record_after_transfer = std::move(explicit_queue) | native;
-  auto const result = vkexec::test::sync_wait_sender(std::move(record_after_transfer));
-  REQUIRE(result.failed());
+  REQUIRE(vkexec::test::capture_sender_error(std::move(record_after_transfer)));
 }
 
 TEST_CASE("pass composition retains each concrete step type", "[vkexec][pass]")

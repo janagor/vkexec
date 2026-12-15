@@ -7,7 +7,7 @@ The central sender composition comes directly from the example:
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
 :start-at: sim_params const params
-:end-at: vkexec::examples::sync_wait_graph(std::move(work));
+:end-at: if (!completed) { vkexec::examples::fail_check("Vulkan execution stopped"); }
 ```
 
-The example helper performs a synchronous wait and reports errors consistently across exception configurations. The public boundaries are `vkexec::sync_wait`, `vkexec::try_sync_wait`, or an asynchronously connected receiver.
+The example uses `stdexec::sync_wait` to observe retirement before reading its buffers. [Completion](../concepts/completion.md) describes the standard value, error, and stopped behavior.

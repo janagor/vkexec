@@ -88,8 +88,8 @@ TEST_CASE("buffer suballocations preserve data across partial graph overlaps", "
         vkCmdCopyBuffer(cmd, buffer, output, copy_count, &copy);
       })
     | vkexec::test::record_host_visibility(output, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-  auto const waited = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(waited));
+  auto const waited = stdexec::sync_wait(std::move(graph));
+  REQUIRE(waited.has_value());
   REQUIRE(readback.invalidate());
   auto const bytes = readback.mapped();
   for (VkDeviceSize offset{}; offset < readback.byte_size(); offset += sizeof(std::uint32_t)) {
@@ -199,8 +199,8 @@ TEST_CASE("mipmap graph uses disjoint mips in each blit and verifies every outpu
         copies.data());
     })
     | vkexec::test::record_host_visibility(output, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-  auto const waited = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(waited));
+  auto const waited = stdexec::sync_wait(std::move(graph));
+  REQUIRE(waited.has_value());
   REQUIRE(readback.invalidate());
   auto const bytes = readback.mapped();
   for (std::size_t index{}; index < bytes.size(); ++index) {

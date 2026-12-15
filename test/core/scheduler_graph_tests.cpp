@@ -8,7 +8,6 @@
 #include "vkexec/pass.hpp"
 #include "vkexec/queue_submit.hpp"
 #include "vkexec/scheduler.hpp"
-#include "vkexec/submit_scope.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <future>
@@ -37,14 +36,13 @@ TEST_CASE("ordinary pass completion commit runs only after success", "[vkexec][p
   int commits = 0;
   auto successful = stdexec::schedule(ctx->get_scheduler())
                     | vkexec::test::recording_step(completion_commit_step{ .commits_ = &commits });
-  auto success = vkexec::test::sync_wait_sender(std::move(successful));
-  REQUIRE(vkexec::test::sync_wait_completed(success));
+  auto success = stdexec::sync_wait(std::move(successful));
+  REQUIRE(success.has_value());
   REQUIRE(commits == 1);
 
   auto failing = stdexec::schedule(ctx->get_scheduler())
                  | vkexec::test::recording_step(completion_commit_step{ .commits_ = &commits, .should_fail_ = true });
-  auto failure = vkexec::test::sync_wait_sender(std::move(failing));
-  REQUIRE(failure.failed());
+  REQUIRE(vkexec::test::capture_sender_error(std::move(failing)));
   REQUIRE(commits == 1);
 
   stdexec::inplace_stop_source source;
@@ -52,8 +50,8 @@ TEST_CASE("ordinary pass completion commit runs only after success", "[vkexec][p
   auto cancelled = stdexec::write_env(stdexec::schedule(ctx->get_scheduler())
                                         | vkexec::test::recording_step(completion_commit_step{ .commits_ = &commits }),
     stdexec::prop{ stdexec::get_stop_token, source.get_token() });
-  auto stopped = vkexec::test::sync_wait_sender(std::move(cancelled));
-  REQUIRE(vkexec::test::sync_wait_stopped(stopped));
+  auto stopped = stdexec::sync_wait(std::move(cancelled));
+  REQUIRE(!stopped.has_value());
   REQUIRE(commits == 1);
 }
 
@@ -80,14 +78,14 @@ TEST_CASE("static graph shares recording identity within a batch and changes it 
            | vkexec::test::recording_step(informed_pass_step{ .observed_ = &second });
   };
 
-  REQUIRE(vkexec::test::sync_wait_completed(vkexec::test::sync_wait_sender(make_graph())));
-  REQUIRE(first.submission_id_ >= vkexec::detail::first_submission_id);
+  REQUIRE(stdexec::sync_wait(make_graph()).has_value());
+  REQUIRE(first.submission_id_ >= 1U);
   REQUIRE(first.submission_id_ == second.submission_id_);
   REQUIRE(first.queue_.queue_ == queue.queue_);
   REQUIRE(first.queue_.family_ == queue.family_);
 
   auto const previous_id = first.submission_id_;
-  REQUIRE(vkexec::test::sync_wait_completed(vkexec::test::sync_wait_sender(make_graph())));
+  REQUIRE(stdexec::sync_wait(make_graph()).has_value());
   REQUIRE(first.submission_id_ != previous_id);
   REQUIRE(first.submission_id_ == second.submission_id_);
 }
@@ -102,12 +100,10 @@ TEST_CASE("four-argument recording failure propagates from a graph", "[vkexec][p
                | vkexec::test::recording_step(informed_pass_step{ .observed_ = &observed, .should_fail_ = true })
                | vkexec::test::recording_step(counting_pass_step{ .record_count_ = &skipped });
 
-  auto const result = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(result.failed());
-  REQUIRE(result.error_.has_value());
-  REQUIRE(result.error_.value().code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
-  REQUIRE_FALSE(result.stopped_);
-  REQUIRE(observed.submission_id_ >= vkexec::detail::first_submission_id);
+  auto const result = vkexec::test::capture_sender_error(std::move(graph));
+  REQUIRE(result);
+  REQUIRE(result->code_ == std::make_error_code(std::errc::invalid_argument));
+  REQUIRE(observed.submission_id_ >= 1U);
   REQUIRE(skipped == 0);
 }
 
@@ -118,10 +114,10 @@ TEST_CASE("copying a native recording retains independent callable state", "[vke
   auto graph =
     stdexec::schedule(ctx->get_scheduler())
     | vkexec::record([&observed, calls = 0](VkCommandBuffer /*cmd*/) mutable -> void { observed.push_back(++calls); });
-  auto first = vkexec::test::sync_wait_sender(graph);
-  auto second = vkexec::test::sync_wait_sender(graph);
-  REQUIRE(vkexec::test::sync_wait_completed(first));
-  REQUIRE(vkexec::test::sync_wait_completed(second));
+  auto first = stdexec::sync_wait(graph);
+  auto second = stdexec::sync_wait(graph);
+  REQUIRE(first.has_value());
+  REQUIRE(second.has_value());
   REQUIRE(observed == std::vector<int>{ 1, 1 });
 }
 

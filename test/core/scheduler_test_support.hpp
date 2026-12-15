@@ -7,7 +7,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <vkexec/config.hpp>
-#include <vkexec/detail/sender_expr.hpp>
 #include <vkexec/domain.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
@@ -15,7 +14,6 @@
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
-#include <vkexec/submit_scope.hpp>
 
 #include <stdexec/execution.hpp>
 #include <stdexec/stop_token.hpp>
@@ -100,6 +98,9 @@ struct schedule_outcome_receiver
 
   auto set_value() const && noexcept -> void { complete(1); }
   auto set_error(vkexec::error const & /*err*/) const && noexcept -> void { complete(2); }
+#if VKEXEC_HAS_EXCEPTIONS
+  auto set_error(std::exception_ptr const & /*exception*/) const && noexcept -> void { complete(2); }
+#endif
   auto set_stopped() const && noexcept -> void { complete(3); }
 
   // cppcheck-suppress functionStatic
@@ -129,7 +130,7 @@ struct counting_pass_step
   auto record(vkexec::queue_context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
   {
     ++(*record_count_);
-    if (should_fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
+    if (should_fail_) { return vkexec::fail(std::errc::invalid_argument); }
     return {};
   }
 };
@@ -145,7 +146,7 @@ struct informed_pass_step
   {
     (void)info.ensure_submission_id();
     *observed_ = info;
-    if (should_fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
+    if (should_fail_) { return vkexec::fail(std::errc::invalid_argument); }
     return {};
   }
 };
@@ -157,7 +158,7 @@ struct completion_commit_step
 
   auto record(vkexec::queue_context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
   {
-    if (should_fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
+    if (should_fail_) { return vkexec::fail(std::errc::invalid_argument); }
     return {};
   }
 
@@ -250,12 +251,16 @@ static_assert(!pipeable_with<vkexec::schedule_sender, move_only_closure_t &>);
 static_assert(advertises_completion_scheduler<vkexec::schedule_sender, stdexec::set_value_t>);
 static_assert(!advertises_completion_scheduler<vkexec::schedule_sender, stdexec::set_error_t>);
 static_assert(!advertises_completion_scheduler<vkexec::schedule_sender, stdexec::set_stopped_t>);
-static_assert(std::same_as<vkexec::schedule_sender::completion_signatures,
-  stdexec::
-    completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(vkexec::error), stdexec::set_stopped_t()>>);
-static_assert(std::same_as<vkexec::detail::submit_and_wait_sender::completion_signatures,
-  stdexec::
-    completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(vkexec::error), stdexec::set_stopped_t()>>);
+using expected_completion_signatures = stdexec::completion_signatures<stdexec::set_value_t(),
+  stdexec::set_error_t(vkexec::error),
+#if VKEXEC_HAS_EXCEPTIONS
+  stdexec::set_error_t(std::exception_ptr),
+#endif
+  stdexec::set_stopped_t()>;
+
+static_assert(std::same_as<vkexec::schedule_sender::completion_signatures, expected_completion_signatures>);
+static_assert(
+  std::same_as<vkexec::detail::pass_sequence_sender<>::completion_signatures, expected_completion_signatures>);
 
 static_assert(noexcept(
   std::declval<vkexec::detail::pass_sequence_sender<> const &>().connect(std::declval<completion_probe_receiver>())));
@@ -263,11 +268,8 @@ static_assert(noexcept(
 static_assert(advertises_completion_scheduler<vkexec::detail::pass_sequence_sender<>, stdexec::set_value_t>);
 static_assert(!advertises_completion_scheduler<vkexec::detail::pass_sequence_sender<>, stdexec::set_error_t>);
 
-static_assert(!advertises_completion_scheduler<vkexec::detail::enter_submit_scope_sender, stdexec::set_value_t>);
-static_assert(!advertises_completion_scheduler<vkexec::detail::submit_and_wait_sender, stdexec::set_value_t>);
-static_assert(!advertises_completion_scheduler<vkexec::detail::submit_fence_sender, stdexec::set_value_t>);
 
-static_assert(vkexec::vkexec_predecessor<vkexec::schedule_sender>);
-static_assert(vkexec::vkexec_predecessor<vkexec::detail::pass_sequence_sender<>>);
+static_assert(vkexec::detail::vkexec_predecessor<vkexec::schedule_sender>);
+static_assert(vkexec::detail::vkexec_predecessor<vkexec::detail::pass_sequence_sender<>>);
 
 #endif// VKEXEC_TEST_SCHEDULER_TEST_SUPPORT_HPP

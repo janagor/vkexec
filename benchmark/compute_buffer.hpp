@@ -37,7 +37,7 @@ struct compute_buffer
     info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     if (vkCreateBuffer(device, &info, nullptr, &resource->buffer_) != VK_SUCCESS) {
-      return fail(errc::vulkan, "compute benchmark buffer allocation failed");
+      return fail(std::errc::io_error, "compute benchmark buffer allocation failed");
     }
     VkMemoryRequirements requirements{};
     vkGetBufferMemoryRequirements(device, resource->buffer_, &requirements);
@@ -55,14 +55,14 @@ struct compute_buffer
       allocation.allocationSize = requirements.size;
       allocation.memoryTypeIndex = index;
       if (vkAllocateMemory(device, &allocation, nullptr, &resource->memory_) != VK_SUCCESS) {
-        return fail(errc::vulkan, "compute benchmark memory allocation failed");
+        return fail(std::errc::io_error, "compute benchmark memory allocation failed");
       }
       if (vkBindBufferMemory(device, resource->buffer_, resource->memory_, 0) != VK_SUCCESS) {
-        return fail(errc::vulkan, "compute benchmark buffer binding failed");
+        return fail(std::errc::io_error, "compute benchmark buffer binding failed");
       }
       return resource;
     }
-    return fail(errc::unsupported, "no buffer memory type");
+    return fail(std::errc::operation_not_supported, "no buffer memory type");
   }
 };
 }// namespace vkexec::bench

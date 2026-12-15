@@ -2,10 +2,10 @@
 #include "../common/ktx_texture.hpp"
 #include "../common/sampler.hpp"
 #include "common/smoke_frames.hpp"
+#include "example_error.hpp"
 #include "glfw_window.hpp"
 #include "load_gltf_mesh.hpp"
 #include "scene.hpp"
-#include "sync_wait_helpers.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <vkexec/error_helpers.hpp>
@@ -87,7 +87,7 @@ namespace {
         VK_QUEUE_FAMILY_IGNORED,
         VK_QUEUE_FAMILY_IGNORED);
     });
-    vkexec::examples::sync_wait_graph(work);
+    if (!stdexec::sync_wait(work)) { ::vkexec::examples::fail_check("Vulkan execution stopped"); }
     win.present(present_frame);
   }
 

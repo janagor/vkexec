@@ -1,7 +1,7 @@
 #ifndef VKEXEC_EXAMPLES_SAMPLER_HPP
 #define VKEXEC_EXAMPLES_SAMPLER_HPP
 
-#include "sync_wait_helpers.hpp"
+#include "example_error.hpp"
 
 #include <vulkan/vulkan_core.h>
 

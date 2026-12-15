@@ -1,12 +1,12 @@
 #include "common/shader_loader.hpp"
 #include "common/smoke_frames.hpp"
+#include "example_error.hpp"
 #include "glfw_window.hpp"
 #include "graphics_pipeline.hpp"
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
 #include "native_memory.hpp"
 #include "particle_barriers.hpp"
-#include "sync_wait_helpers.hpp"
 
 #include <vkexec/pass.hpp>
 
@@ -162,7 +162,7 @@ auto run(int argc, char const *const *argv) -> int
           vkCmdDraw(cmd, particle_count, 1, 0, 0);
           vkCmdEndRenderPass(cmd);
         });
-    vkexec::examples::sync_wait_graph(std::move(work));
+    if (!stdexec::sync_wait(std::move(work))) { ::vkexec::examples::fail_check("Vulkan execution stopped"); }
     win.present(*image);
     frames.complete_synchronous();
   }

@@ -17,48 +17,6 @@ namespace vkexec {
 namespace {
 
   /**
-   * Standard error category for `errc` values.
-   *
-   * @see category, make_error_code
-   */
-  class vkexec_error_category final : public std::error_category
-  {
-  public:
-    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
-    [[nodiscard]] auto name() const noexcept -> char const * override { return "vkexec"; }
-
-    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
-    [[nodiscard]] auto message(int error_value) const -> std::string override { return message_text(error_value); }
-
-    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
-    [[nodiscard]] auto message_text(int error_value) const noexcept -> char const *
-    {
-      switch (static_cast<errc>(error_value)) {
-      case errc::invalid_argument:
-        return "invalid argument";
-      case errc::io_error:
-        return "I/O error";
-      case errc::parse_error:
-        return "parse error";
-      case errc::unsupported:
-        return "unsupported operation";
-      case errc::out_of_range:
-        return "out of range";
-      case errc::empty_result:
-        return "empty result";
-      case errc::cancelled:
-        return "cancelled";
-      case errc::vulkan:
-        return "vulkan error";
-      case errc::unexpected_exception:
-        return "unexpected C++ exception";
-      default:
-        return "unknown vkexec error";
-      }
-    }
-  };
-
-  /**
    * Standard error category whose values are failed `VkResult` integers.
    *
    * @see vulkan_category, make_vk_error_code
@@ -148,20 +106,11 @@ namespace {
 
 }// namespace
 
-auto category() noexcept -> std::error_category const &
-{
-  static vkexec_error_category const instance{};
-  return instance;
-}
-
 auto vulkan_category() noexcept -> std::error_category const &
 {
   static vulkan_error_category const instance{};
   return instance;
 }
-
-auto make_error_code(errc error) noexcept -> std::error_code
-{ return std::error_code{ static_cast<int>(error), category() }; }
 
 auto make_vk_error_code(int vk_result) noexcept -> std::error_code
 {
@@ -169,18 +118,12 @@ auto make_vk_error_code(int vk_result) noexcept -> std::error_code
   return std::error_code{ vk_result, vulkan_category() };
 }
 
-auto make_error(errc code, std::string detail) -> error
+auto make_error(std::errc code, std::string detail) -> error
 {
   return error{
-    .code_ = make_error_code(code),
+    .code_ = std::make_error_code(code),
     .detail_ = std::move(detail),
   };
-}
-
-auto to_string(error const &err) -> std::string
-{
-  if (err.detail_.empty()) { return err.message(); }
-  return err.detail_;
 }
 
 }// namespace vkexec

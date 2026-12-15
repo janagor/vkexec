@@ -1,7 +1,7 @@
 #include "glfw_window.hpp"
 #include "native_memory.hpp"
 
-#include "sync_wait_helpers.hpp"
+#include "example_error.hpp"
 
 #include <VkBootstrap.h>
 #define GLFW_INCLUDE_NONE

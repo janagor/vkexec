@@ -1,8 +1,8 @@
+#include "example_error.hpp"
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
 #include "native_device.hpp"
 #include "native_memory.hpp"
-#include "sync_wait_helpers.hpp"
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
 
@@ -70,7 +70,9 @@ static auto run() -> int
     vkCmdPushConstants(cmd, pipe.layout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
     vkCmdDispatch(cmd, (static_cast<std::uint32_t>(element_count) + local_size_x - 1) / local_size_x, 1, 1);
   });
-  vkexec::examples::sync_wait_graph(std::move(graph) | vkexec::record(vkexec::examples::compute_visible_to_host));
+  if (!stdexec::sync_wait(std::move(graph) | vkexec::record(vkexec::examples::compute_visible_to_host))) {
+    ::vkexec::examples::fail_check("Vulkan execution stopped");
+  }
   if (auto result = output.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
 
   float const expected = initial * scale;

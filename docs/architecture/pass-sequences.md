@@ -4,4 +4,4 @@ The Vulkan domain collects adjacent recording callbacks into a private tuple on 
 
 The command-buffer lease is returned after retirement. Application pipeline, descriptor, buffer, and image objects are borrowed by the callbacks. The optional profiler adds timestamp commands and publishes the samples after successful retirement.
 
-See [Ordered GPU recordings](../concepts/pass-sequences.md) for composition and [External recording](../record_into.md) for caller-owned command buffers.
+See [Ordered GPU recordings](../concepts/pass-sequences.md) for composition and direct use of callbacks with caller-owned command buffers.

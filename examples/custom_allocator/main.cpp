@@ -1,5 +1,5 @@
+#include "example_error.hpp"
 #include "native_device.hpp"
-#include "sync_wait_helpers.hpp"
 #include "vma_allocator.hpp"
 
 #include <vkexec/pass.hpp>
@@ -49,7 +49,7 @@ template<buffer_allocator A> auto fill_and_check(vkexec::queue_context &ctx, A &
     });
 
   // Completion establishes GPU retirement before readback and destruction.
-  example::sync_wait_graph(std::move(work));
+  if (!stdexec::sync_wait(std::move(work))) { ::vkexec::examples::fail_check("Vulkan execution stopped"); }
   auto data = example::require_value(buffer.readback());
   if (data.size() != bytes
       || !std::ranges::all_of(data, [](std::byte value) -> bool { return value == expected_byte; })) {

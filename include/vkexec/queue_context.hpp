@@ -51,7 +51,8 @@ class queue_context
   friend struct detail::context_access;
   friend struct detail::submit_scope;
   friend auto detail::post_host(queue_context *ctx, detail::host_task_fn task) -> status;
-  friend auto detail::submit_queue_marker(queue_context &ctx, detail::stop_fn stop, detail::done_fn done) -> status;
+  friend auto detail::submit_fenced(queue_context &ctx, VkCommandBuffer cmd, detail::stop_fn stop, detail::done_fn done)
+    -> status;
 
 public:
   //! Throws std::invalid_argument for null handles or VK_QUEUE_FAMILY_IGNORED.
@@ -76,19 +77,12 @@ public:
 
   //! Submit caller-owned command buffers and binary semaphores on this queue.
   //! The caller manages their retirement and synchronizes access to its fence.
+  //! Treat VK_ERROR_DEVICE_LOST as an accepted submission for resource lifetime.
   [[nodiscard]] auto submit(queue_submit const &info) const -> status;
 
 private:
   [[nodiscard]] auto acquire_command_pool() -> result<VkCommandPool>;
   auto release_command_pool(VkCommandPool pool) noexcept -> void;
-  [[nodiscard]] auto submit_and_wait(VkCommandBuffer cmd) const -> status;
-  [[nodiscard]] auto submit_async(VkCommandBuffer cmd, VkSemaphore *out_semaphore, VkFence *out_fence) const -> status;
-
-  [[nodiscard]] auto
-    enqueue_fence_wait(VkSemaphore semaphore, VkFence fence, detail::stop_fn stop, detail::done_fn done) -> status;
-  [[nodiscard]] auto prepare_borrowed_fence_wait(detail::stop_fn stop, detail::done_fn done)
-    -> result<std::unique_ptr<detail::prepared_fence_wait>>;
-  [[nodiscard]] auto enqueue_host(detail::host_task_fn task) -> status;
   [[nodiscard]] auto host_agent_thread_id() const noexcept -> std::thread::id;
 
   std::unique_ptr<detail::context_state> impl_;
@@ -99,33 +93,6 @@ namespace detail {
   {
     [[nodiscard]] static auto queue_info(queue_context const &ctx) noexcept -> queue_ref
     { return { .queue_ = ctx.queue(), .family_ = ctx.queue_family() }; }
-
-    [[nodiscard]] static auto submit_and_wait(queue_context &ctx, VkCommandBuffer cmd) -> status
-    { return ctx.submit_and_wait(cmd); }
-
-    [[nodiscard]] static auto
-      submit_async(queue_context &ctx, VkCommandBuffer cmd, VkSemaphore *semaphore, VkFence *fence) -> status
-    { return ctx.submit_async(cmd, semaphore, fence); }
-
-    template<class StopToken, class Done>
-      requires stdexec::stoppable_token<std::remove_cvref_t<StopToken>> && std::constructible_from<done_fn, Done &&>
-    [[nodiscard]] static auto
-      enqueue_fence_wait(queue_context &ctx, VkSemaphore semaphore, VkFence fence, StopToken token, Done &&done)
-        -> status
-    {
-      stop_fn stop;
-      if constexpr (!stdexec::unstoppable_token<std::remove_cvref_t<StopToken>>) {
-        stop = [token = std::move(token)]() noexcept -> bool { return token.stop_requested(); };
-      }
-      return ctx.enqueue_fence_wait(semaphore, fence, std::move(stop), done_fn(std::forward<Done>(done)));
-    }
-
-    [[nodiscard]] static auto prepare_borrowed_fence_wait(queue_context &ctx, stop_fn stop, done_fn done)
-      -> result<std::unique_ptr<prepared_fence_wait>>
-    { return ctx.prepare_borrowed_fence_wait(std::move(stop), std::move(done)); }
-
-    [[nodiscard]] static auto enqueue_host(queue_context &ctx, host_task_fn task) -> status
-    { return ctx.enqueue_host(std::move(task)); }
 
     [[nodiscard]] static auto host_agent_thread_id(queue_context const &ctx) noexcept -> std::thread::id
     { return ctx.host_agent_thread_id(); }

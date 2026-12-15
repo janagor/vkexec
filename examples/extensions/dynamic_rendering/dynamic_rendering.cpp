@@ -3,7 +3,7 @@
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
 
-#include "../../sync_wait_helpers.hpp"
+#include "../../example_error.hpp"
 
 #include <vulkan/vulkan_core.h>
 
@@ -114,7 +114,7 @@ auto run() -> int
     auto work = stdexec::schedule(ctx.get_scheduler())
                 | vkexec::record(
                   [image = *image, phase](VkCommandBuffer cmd) -> void { record_swapchain_clear(cmd, image, phase); });
-    vkexec::examples::sync_wait_graph(std::move(work));
+    if (!stdexec::sync_wait(std::move(work))) { ::vkexec::examples::fail_check("Vulkan execution stopped"); }
     win.present(*image);
     phase += phase_step;
   }

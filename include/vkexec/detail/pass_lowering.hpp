@@ -1,13 +1,10 @@
 #ifndef VKEXEC_DETAIL_PASS_LOWERING_HPP
 #define VKEXEC_DETAIL_PASS_LOWERING_HPP
 
-// Implementation tail included by pass.hpp after the pass sender and step types
-// are complete. This header is intentionally not a standalone public include.
+#include <vkexec/detail/recording_sender.hpp>
 
 #include <exec/env.hpp>
 
-#include <cassert>
-#include <iterator>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -21,28 +18,16 @@ template<class Pred, static_pass_step... Steps> struct pass_chain
   std::tuple<Steps...> steps_;
 };
 
-template<class Pred, class Env>
-[[nodiscard]] auto collect_pass_chain(Pred &&pred, Env const & /*env*/) -> pass_chain<std::decay_t<Pred>>
-{ return { .pred_ = std::forward<Pred>(pred), .steps_ = {} }; }
+template<class Pred, class... Steps>
+[[nodiscard]] auto collect_pass_chain(Pred &&pred, Steps &&...steps)
+  -> pass_chain<std::decay_t<Pred>, std::decay_t<Steps>...>
+{ return { .pred_ = std::forward<Pred>(pred), .steps_ = std::tuple{ std::forward<Steps>(steps)... } }; }
 
-template<class Pred, static_pass_step... Steps, static_pass_step Step>
-[[nodiscard]] auto append_lowered_step(pass_chain<Pred, Steps...> chain, Step step) -> pass_chain<Pred, Steps..., Step>
-{
-  return { .pred_ = std::move(chain.pred_),
-    .steps_ = std::tuple_cat(std::move(chain.steps_), std::tuple<Step>{ std::move(step) }) };
-}
-
-template<recording_tag Tag, class Data, class Child, class Env>
-// NOLINTNEXTLINE(performance-unnecessary-value-param) -- child and data may be move-only
-[[nodiscard]] auto collect_pass_chain(sender_expr<Tag, Data, Child> expr, Env const &env)
-{
-  auto chain = collect_pass_chain(std::move(expr.child_), env);
-  using pred_t = decltype(chain.pred_);
-  using values_t = stdexec::value_types_of_t<pred_t, Env, std::tuple, std::variant>;
-  static_assert(std::same_as<values_t, std::variant<std::tuple<>>>,
-    "vkexec::record requires a Vulkan predecessor completing with set_value(). Use let_value for upstream values.");
-  return append_lowered_step(std::move(chain), std::move(expr.data_));
-}
+template<static_pass_step Step, class Child, class... Steps>
+// The expression is moved out member by member.
+// NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
+[[nodiscard]] auto collect_pass_chain(recording_expression<Step, Child> &&expr, Steps &&...steps)
+{ return collect_pass_chain(std::move(expr.child_), std::move(expr.step_), std::forward<Steps>(steps)...); }
 
 template<static_pass_step... Steps> struct materialize_pass_sequence_fn
 {
@@ -81,10 +66,16 @@ template<static_pass_step... Old, static_pass_step... Steps>
     .steps_ = std::tuple_cat(std::move(chain.pred_.steps_), std::move(chain.steps_)) };
 }
 
-template<recording_tag Tag, class Data, class Child, class Env>
-[[nodiscard]] auto lower_vkexec_sender(stdexec::set_value_t /*tag*/, sender_expr<Tag, Data, Child> expr, Env const &env)
-  -> decltype(materialize_pass_chain(collect_pass_chain(std::move(expr), env)))
-{ return materialize_pass_chain(collect_pass_chain(std::move(expr), env)); }
+template<static_pass_step Step, class Child, class Env>
+[[nodiscard]] auto lower_recording(recording_expression<Step, Child> expr, Env const & /*env*/)
+  -> decltype(materialize_pass_chain(collect_pass_chain(std::move(expr))))
+{
+  auto chain = collect_pass_chain(std::move(expr));
+  using values = stdexec::value_types_of_t<decltype(chain.pred_), Env, std::tuple, std::variant>;
+  static_assert(std::same_as<values, std::variant<std::tuple<>>>,
+    "vkexec::record requires a Vulkan predecessor completing with set_value(). Use let_value for upstream values.");
+  return materialize_pass_chain(std::move(chain));
+}
 
 }// namespace vkexec::detail
 

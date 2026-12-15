@@ -8,10 +8,6 @@
 
 namespace vkexec::detail::stdexec_compat {
 
-// NVIDIA/stdexec implementation detail. Required to preserve the root
-// environment semantics of sync_wait.
-using root_t = stdexec::__root_t;
-
 // stdexec exposes the expression tag publicly. Examining the child of a
 // synchronous continuation still requires the sender-authoring alias.
 template<class Sender> using child_of_t = stdexec::__child_of<Sender>;

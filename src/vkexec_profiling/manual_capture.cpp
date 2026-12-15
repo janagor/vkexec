@@ -61,9 +61,11 @@ auto manual_capture::create(profiler const &profiler,
 {
   if (command_buffer == VK_NULL_HANDLE || queue.queue_ == VK_NULL_HANDLE || !profiler.state_
       || profiler.state_->device() != ctx.device()) {
-    return fail(errc::invalid_argument, "manual capture requires a command buffer and matching context");
+    return fail(std::errc::invalid_argument, "manual capture requires a command buffer and matching context");
   }
-  if (!profiler.supported(queue)) { return fail(errc::unsupported, "queue family cannot record timestamp queries"); }
+  if (!profiler.supported(queue)) {
+    return fail(std::errc::operation_not_supported, "queue family cannot record timestamp queries");
+  }
   return manual_capture{ profiler.state_, command_buffer, queue };
 }
 
@@ -98,7 +100,7 @@ manual_capture::~manual_capture() { release(); }
 auto manual_capture::scoped_region(std::string name) -> result<region>
 {
   constexpr std::uint32_t queries_per_region = 2;
-  if (!state_ || submitted_) { return fail(errc::invalid_argument, "capture is not recording"); }
+  if (!state_ || submitted_) { return fail(std::errc::invalid_argument, "capture is not recording"); }
   auto reserved = state_->reserve(queue_);
   if (!reserved) { return fail(reserved); }
   auto const index = static_cast<std::uint32_t>(samples_.size());
@@ -146,7 +148,7 @@ manual_capture::region::~region()
 auto manual_capture::mark_submitted(VkFence fence) -> status
 {
   if (!state_ || submitted_ || active_regions_ != 0 || fence == VK_NULL_HANDLE) {
-    return fail(errc::invalid_argument, "capture requires closed regions and a submission fence");
+    return fail(std::errc::invalid_argument, "capture requires closed regions and a submission fence");
   }
   submitted_ = true;
   fence_ = fence;
@@ -156,9 +158,13 @@ auto manual_capture::mark_submitted(VkFence fence) -> status
 
 auto manual_capture::resolve_after_gpu() -> status
 {
-  if (!state_ || !submitted_ || resolved_) { return fail(errc::invalid_argument, "capture has not been submitted"); }
+  if (!state_ || !submitted_ || resolved_) {
+    return fail(std::errc::invalid_argument, "capture has not been submitted");
+  }
   auto const completion = detail::fence_status(state_->device(), fence_);
-  if (completion == VK_NOT_READY) { return fail(errc::out_of_range, "capture submission is still in flight"); }
+  if (completion == VK_NOT_READY) {
+    return fail(std::errc::result_out_of_range, "capture submission is still in flight");
+  }
   if (completion != VK_SUCCESS) {
     if (completion == VK_ERROR_DEVICE_LOST) { quarantine(); }
     return fail(completion, "vkGetFenceStatus");
@@ -185,9 +191,13 @@ auto manual_capture::resolve_after_gpu() -> status
 
 auto manual_capture::discard_after_gpu() -> status
 {
-  if (!state_ || !submitted_ || resolved_) { return fail(errc::invalid_argument, "capture has not been submitted"); }
+  if (!state_ || !submitted_ || resolved_) {
+    return fail(std::errc::invalid_argument, "capture has not been submitted");
+  }
   auto const completion = detail::fence_status(state_->device(), fence_);
-  if (completion == VK_NOT_READY) { return fail(errc::out_of_range, "capture submission is still in flight"); }
+  if (completion == VK_NOT_READY) {
+    return fail(std::errc::result_out_of_range, "capture submission is still in flight");
+  }
   if (completion != VK_SUCCESS) {
     if (completion == VK_ERROR_DEVICE_LOST) { quarantine(); }
     return fail(completion, "vkGetFenceStatus");
