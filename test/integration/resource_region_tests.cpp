@@ -2,14 +2,13 @@
 #include <vkexec/result.hpp>
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
+#include "native_memory.hpp"
 #include "test_helpers.hpp"
-#include "vma_test_helpers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/resource_allocator.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -52,15 +51,12 @@ constexpr std::array<std::byte, channels> expected_pixel{ full_channel, std::byt
 TEST_CASE("buffer suballocations preserve data across partial graph overlaps", "[vkexec][gpu][ranges]")
 {
   auto ctx = vkexec::test::require_context();
-  auto allocator = vkexec::test::require_allocator(*ctx);
-  auto source = vkexec::test::sync_wait_value(vkexec::allocate_buffer(allocator,
-    vkexec::buffer_create_info{ .size_ = buffer_size,
-      .usage_ = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-      .memory_ = vkexec::memory_domain::device_local }));
-  auto readback = vkexec::test::sync_wait_value(vkexec::allocate_buffer(allocator,
-    vkexec::buffer_create_info{ .size_ = half_size + buffer_size,
-      .usage_ = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-      .memory_ = vkexec::memory_domain::staging }));
+  auto source = vkexec::test::require_value(vkexec::examples::allocated_buffer::make(*ctx,
+    buffer_size,
+    VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT));
+  auto readback = vkexec::test::require_value(vkexec::examples::allocated_buffer::make(
+    *ctx, half_size + buffer_size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   auto *const buffer = source.handle();
   auto *const output = readback.handle();
   auto dependency = vkexec::record([](VkCommandBuffer cmd) -> void {
@@ -92,7 +88,7 @@ TEST_CASE("buffer suballocations preserve data across partial graph overlaps", "
   REQUIRE(vkexec::test::sync_wait_completed(waited));
   REQUIRE(readback.invalidate());
   auto const bytes = readback.mapped();
-  for (VkDeviceSize offset{}; offset < readback.size(); offset += sizeof(std::uint32_t)) {
+  for (VkDeviceSize offset{}; offset < readback.byte_size(); offset += sizeof(std::uint32_t)) {
     std::uint32_t actual{};
     auto const word = bytes.subspan(offset, sizeof(actual));
     std::memcpy(&actual, word.data(), sizeof(actual));
@@ -117,13 +113,11 @@ TEST_CASE("mipmap graph uses disjoint mips in each blit and verifies every outpu
   vkGetPhysicalDeviceFormatProperties(ctx->physical_device(), format, &properties);
   constexpr VkFormatFeatureFlags required_features = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
   if ((properties.optimalTilingFeatures & required_features) != required_features) { SKIP("RGBA8 blits unavailable"); }
-  auto allocator = vkexec::test::require_allocator(*ctx);
-  auto image = vkexec::test::sync_wait_value(vkexec::allocate_image(allocator,
-    vkexec::image_create_info{ .extent_ = { .width = image_extent, .height = image_extent, .depth = 1 },
-      .format_ = format,
-      .usage_ = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-      .mip_levels_ = mip_count,
-      .queue_families_ = {} }));
+  auto image_info = vkexec::examples::image_2d_info({ .width = image_extent, .height = image_extent },
+    format,
+    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+  image_info.mipLevels = mip_count;
+  auto image = vkexec::test::require_value(vkexec::examples::allocated_image::make(*ctx, image_info));
   std::array<VkBufferImageCopy, mip_count> copies{};
   VkDeviceSize readback_size{};
   for (std::uint32_t mip{}; mip < mip_count; ++mip) {
@@ -139,9 +133,8 @@ TEST_CASE("mipmap graph uses disjoint mips in each blit and verifies every outpu
       .imageExtent = { .width = extent, .height = extent, .depth = 1 } };
     readback_size += static_cast<VkDeviceSize>(extent) * extent * channels;
   }
-  auto readback = vkexec::test::sync_wait_value(vkexec::allocate_buffer(allocator,
-    vkexec::buffer_create_info{
-      .size_ = readback_size, .usage_ = VK_BUFFER_USAGE_TRANSFER_DST_BIT, .memory_ = vkexec::memory_domain::staging }));
+  auto readback = vkexec::test::require_value(vkexec::examples::allocated_buffer::make(
+    *ctx, readback_size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   auto *const handle = image.handle();
   auto *const output = readback.handle();
   auto graph =

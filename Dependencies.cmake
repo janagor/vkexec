@@ -115,7 +115,6 @@ function(vkexec_setup_dependencies)
   endif()
 
   if(vkexec_BUILD_EXAMPLES
-     AND vkexec_BUILD_VMA
      AND NOT TARGET glfw)
     cpmaddpackage(
       NAME
@@ -152,25 +151,8 @@ function(vkexec_setup_dependencies)
       "VK_BOOTSTRAP_INSTALL ${_vkexec_install_dependencies}")
   endif()
 
-  if(vkexec_BUILD_VMA AND NOT TARGET GPUOpen::VulkanMemoryAllocator)
-    find_package(VulkanMemoryAllocator CONFIG QUIET)
-  endif()
-  if(vkexec_BUILD_VMA AND NOT TARGET GPUOpen::VulkanMemoryAllocator)
-    cpmaddpackage(
-      NAME
-      VulkanMemoryAllocator
-      GITHUB_REPOSITORY
-      "GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator"
-      GIT_TAG
-      "v3.4.0"
-      SYSTEM
-      YES
-      OPTIONS
-      "VMA_ENABLE_INSTALL ${_vkexec_install_dependencies}")
-  endif()
 
   if(vkexec_BUILD_EXAMPLES
-     AND vkexec_BUILD_VMA
      AND NOT TARGET tinygltf::tinygltf)
     cpmaddpackage(
       NAME

@@ -13,16 +13,12 @@
 #include "sync_wait_helpers.hpp"
 
 #include "native_compute.hpp"
+#include "native_memory.hpp"
 #include <vkexec/context.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/image_view.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_submit.hpp>
-#include <vkexec/resource_allocator.hpp>
 #include <vkexec/result.hpp>
-#include <vkexec_vma/allocator.hpp>
-#include <vkexec_vma/gpu_buffer.hpp>
-#include <vkexec_vma/image.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -91,8 +87,8 @@ struct bloom_params
 
 struct bloom_image
 {
-  vkexec::vma::image image_;
-  vkexec::owned::image_view view_;
+  vkexec::examples::allocated_image image_;
+  vkexec::examples::image_view view_;
   VkExtent2D extent_{};
 };
 
@@ -116,8 +112,8 @@ struct frame_resources
   vkexec::examples::offscreen_target shadow_;
   vkexec::examples::offscreen_target hdr_;
   std::vector<bloom_image> bloom_;
-  vkexec::vma::gpu_buffer camera_buffer_;
-  vkexec::vma::gpu_buffer light_buffer_;
+  vkexec::examples::allocated_buffer camera_buffer_;
+  vkexec::examples::allocated_buffer light_buffer_;
   vkexec::examples::graphics_pipeline shadow_pipeline_;
   std::vector<vkexec::examples::graphics_pipeline> forward_;
   vkexec::examples::graphics_pipeline composite_;
@@ -199,17 +195,12 @@ inline auto check(vkexec::status result) -> void
 [[nodiscard]] inline auto half_extent(VkExtent2D extent) -> VkExtent2D
 { return VkExtent2D{ .width = std::max(1U, extent.width / 2), .height = std::max(1U, extent.height / 2) }; }
 
-[[nodiscard]] inline auto make_bloom_image(vkexec::context &ctx, vkexec::vma::allocator &allocator, VkExtent2D extent)
-  -> bloom_image
+[[nodiscard]] inline auto make_bloom_image(vkexec::context &ctx, VkExtent2D extent) -> bloom_image
 {
-  auto image = vkexec::examples::sync_wait_value(vkexec::allocate_image(allocator,
-    vkexec::image_create_info{
-      .extent_ = { .width = extent.width, .height = extent.height, .depth = 1 },
-      .format_ = hdr_format,
-      .usage_ = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
-      .queue_families_ = {},
-    }));
-  auto view = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_image_view(ctx, image));
+  auto image = vkexec::examples::require_value(vkexec::examples::allocated_image::make(
+    ctx, vkexec::examples::image_2d_info(extent, hdr_format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT)));
+  auto view = vkexec::examples::require_value(
+    vkexec::examples::image_view::make(ctx.device(), image.handle(), hdr_format, vkexec::examples::whole_mip()));
   return bloom_image{ .image_ = std::move(image), .view_ = std::move(view), .extent_ = extent };
 }
 
@@ -247,7 +238,6 @@ inline auto check(vkexec::status result) -> void
 }
 
 [[nodiscard]] inline auto make_frame(vkexec::examples::glfw_window &win,
-  vkexec::vma::allocator &allocator,
   std::filesystem::path const &shader_dir,
   std::vector<vkexec::examples::ktx_texture> const &textures,
   vkexec::examples::sampler_owner const &material_sampler,
@@ -257,7 +247,6 @@ inline auto check(vkexec::status result) -> void
 {
   auto &ctx = win.ctx();
   auto shadow_result = vkexec::examples::offscreen_target::create(ctx,
-    allocator,
     vkexec::examples::offscreen_target_config{
       .extent_ = { .width = shadow_extent, .height = shadow_extent },
       .color_formats_ = {},
@@ -267,7 +256,6 @@ inline auto check(vkexec::status result) -> void
   if (!shadow_result) { vkexec::examples::abort_with_error(shadow_result.error()); }
   auto shadow = std::move(*shadow_result);
   auto hdr_result = vkexec::examples::offscreen_target::create(ctx,
-    allocator,
     vkexec::examples::offscreen_target_config{
       .extent_ = scaled_extent(win.extent()),
       .color_formats_ = { hdr_format },
@@ -283,24 +271,18 @@ inline auto check(vkexec::status result) -> void
   for (VkExtent2D &level : levels) {
     level_extent = half_extent(level_extent);
     level = level_extent;
-    bloom.push_back(make_bloom_image(ctx, allocator, level));
+    bloom.push_back(make_bloom_image(ctx, level));
   }
   for (std::size_t level = bloom_levels - 1; level > 0; --level) {
-    bloom.push_back(make_bloom_image(ctx, allocator, levels.at(level - 1)));
+    bloom.push_back(make_bloom_image(ctx, levels.at(level - 1)));
   }
 
-  auto camera_buffer = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
-    vkexec::vma::gpu_buffer_create_info{
-      .size_ = sizeof(vkexec::examples::camera_data),
-      .usage_ = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-      .memory_ = vkexec::vma::buffer_memory::host_visible,
-    }));
-  auto light_buffer = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
-    vkexec::vma::gpu_buffer_create_info{
-      .size_ = sizeof(light_data),
-      .usage_ = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-      .memory_ = vkexec::vma::buffer_memory::host_visible,
-    }));
+  auto camera_buffer = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(ctx,
+    sizeof(vkexec::examples::camera_data),
+    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
+  auto light_buffer = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(
+    ctx, sizeof(light_data), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   std::memcpy(light_buffer.mapped().data(), &light, sizeof(light));
   check(light_buffer.flush());
 

@@ -16,6 +16,6 @@ The snippet shows the public fields; the compiled context tests and your Vulkan 
 
 ## Keep allocation separate
 
-Adopting a context does **not** adopt or create a VMA allocator. You can continue using your own Vulkan memory system because pass and binding APIs consume borrowed Vulkan handles. If you want vkexec's VMA wrappers around an existing `VmaAllocator`, call `vma::factory::adopt_allocator(*ctx, external_vma)` separately. It borrows the allocator; vkexec does not destroy the external VMA handle.
+Applications creating their own device can continue to allocate resources with Vulkan or a library of their choice. Recording callbacks use the Vulkan handles directly.
 
 Finish GPU work, destroy context-dependent resources and the vkexec context, then destroy the embedder's device and instance. See [Ownership](../concepts/ownership.md) for the full lifetime rule.

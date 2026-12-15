@@ -2,6 +2,6 @@
 
 Recording callbacks can capture Vulkan buffers, images, pipelines, layouts, and descriptor sets. The application creates and manages these objects and controls the commands that reference them.
 
-The allocation protocol is typed. `allocate_buffer(allocator, info)` and `allocate_image(allocator, info)` return senders whose value types match the allocator's declared `buffer_type` and `image_type`. `buffer_allocator`, `image_allocator`, and `resource_allocator` concepts validate that contract. Typed buffer helpers retain those owning resources.
+vkexec does not query allocator state or allocate memory for application resources.
 
-Lifetime and synchronization remain application responsibilities. Keep owners alive until GPU completion, flush mapped writes before device use, invalidate mapped readback where required, and place barriers between conflicting GPU accesses. Read [Custom allocators](../guides/custom-allocator.md) for the protocol and [Barriers](../guides/barriers.md) for pass-local ordering.
+Lifetime and synchronization remain application responsibilities. Keep owners alive until GPU completion, flush mapped writes before device use, invalidate mapped readback where required, and place barriers between conflicting GPU accesses. Read [Custom allocators](../guides/custom-allocator.md) for a VMA example and [Barriers](../guides/barriers.md) for pass-local ordering.

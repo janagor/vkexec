@@ -1,12 +1,11 @@
 #include "native_barriers.hpp"
+#include "native_memory.hpp"
 #include "test_helpers.hpp"
-#include "vma_test_helpers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/resource_allocator.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -22,18 +21,13 @@ TEST_CASE("native resource barriers record finite buffer and image ranges", "[vk
   constexpr VkDeviceSize barrier_offset = 64;
   constexpr VkDeviceSize barrier_size = 128;
   auto ctx = vkexec::test::require_context();
-  auto allocator = vkexec::test::require_allocator(*ctx);
-  auto buffer = vkexec::test::sync_wait_value(vkexec::allocate_buffer(
-    allocator, vkexec::buffer_create_info{ .size_ = buffer_size, .usage_ = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT }));
-  auto img = vkexec::test::sync_wait_value(vkexec::allocate_image(allocator,
-    vkexec::image_create_info{
-      .extent_ = { .width = width, .height = height, .depth = 1 },
-      .format_ = VK_FORMAT_R8G8B8A8_UNORM,
-      .usage_ = VK_IMAGE_USAGE_STORAGE_BIT,
-      .mip_levels_ = 4,
-      .array_layers_ = array_layers,
-      .queue_families_ = {},
-    }));
+  auto buffer = vkexec::test::require_value(vkexec::examples::allocated_buffer::make(
+    *ctx, buffer_size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
+  auto image_info = vkexec::examples::image_2d_info(
+    { .width = width, .height = height }, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT);
+  image_info.mipLevels = 4;
+  image_info.arrayLayers = array_layers;
+  auto img = vkexec::test::require_value(vkexec::examples::allocated_image::make(*ctx, image_info));
 
   auto graph = stdexec::schedule(ctx->get_scheduler())
                | vkexec::record([handle = buffer.handle()](VkCommandBuffer cmd) -> void {

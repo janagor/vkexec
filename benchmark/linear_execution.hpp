@@ -3,7 +3,7 @@
 #include "../test/support/recording_buffer.hpp"
 #include "../test/support/recording_compute.hpp"
 #include <benchmark/benchmark.h>
-#include <vkexec/factory.hpp>
+#include <vkexec/context.hpp>
 #include <vkexec/record_into.hpp>
 #include <vkexec/recorded_sequence.hpp>
 #include <vkexec/sync_wait.hpp>

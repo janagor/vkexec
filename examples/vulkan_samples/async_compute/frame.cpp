@@ -10,7 +10,6 @@
 #include <filesystem>
 #include <vkexec/context.hpp>
 #include <vkexec/error_helpers.hpp>
-#include <vkexec_vma/allocator.hpp>
 
 
 #include <vkexec/pass.hpp>
@@ -272,7 +271,6 @@ auto rebuild_frames(vkexec::examples::glfw_window &win,
   std::vector<frame_resources> &frames,
   frame_executions &in_flight,
   vkexec::examples::smoke_frames *smoke,
-  vkexec::vma::allocator &allocator,
   std::filesystem::path const &shader_dir,
   std::vector<vkexec::examples::ktx_texture> const &textures,
   vkexec::examples::sampler_owner const &material_sampler,
@@ -286,7 +284,7 @@ auto rebuild_frames(vkexec::examples::glfw_window &win,
   frames.clear();
   frames.reserve(frames_in_flight);
   for (std::size_t index = 0; index < frames_in_flight; ++index) {
-    frames.push_back(make_frame(win, allocator, shader_dir, textures, material_sampler, bloom_sampler, compute, light));
+    frames.push_back(make_frame(win, shader_dir, textures, material_sampler, bloom_sampler, compute, light));
   }
 }
 

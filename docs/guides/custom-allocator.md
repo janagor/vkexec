@@ -1,33 +1,13 @@
 # Custom allocators
 
-Core execution uses Vulkan handles and has no VMA dependency. A custom allocator supplies an owning buffer and/or image type plus allocation senders; `vkexec::allocate_buffer` and `vkexec::allocate_image` dispatch through `tag_invoke`.
+Applications can allocate Vulkan buffers and images with Vulkan or an allocator of their choice. Keep the allocation owner alive through GPU completion and pass the Vulkan handles into native `vkexec::record` callbacks.
 
-## Implement the resource types
+The [custom allocator example](https://github.com/janagor/vkexec/tree/main/examples/custom_allocator) enables VMA with `vkexec_BUILD_CUSTOM_ALLOCATOR_EXAMPLE`. Its local concept describes synchronous allocation of a mapped readback buffer. The buffer supplies a Vulkan handle for GPU work and invalidates its mapped memory before host readback.
 
-A buffer resource is movable and exposes `handle() -> VkBuffer` and `size()`. An image resource is movable and exposes `handle() -> VkImage` and `format()`. Mapped buffer helpers additionally require `mapped()`; typed writes require `flush()`, and readback requires `invalidate()`. The exact concepts are defined in [`resource_allocator.hpp`](https://github.com/janagor/vkexec/blob/main/include/vkexec/resource_allocator.hpp).
-
-The test suite compiles this small resource model:
-
-```{literalinclude} ../../test/core/resource_allocator_tests.cpp
+```{literalinclude} ../../examples/custom_allocator/main.cpp
 :language: cpp
-:start-after: docs: custom allocator resource types begin
-:end-before: docs: custom allocator resource types end
+:start-at: template<class A>
+:end-at: static_assert(buffer_allocator<vma_allocator>);
 ```
 
-The test objects use null Vulkan handles, so they check the C++ protocol rather than actual GPU allocation.
-
-## Return typed allocation senders
-
-Declare `buffer_type` and `image_type` on the allocator. Implement ADL-visible `tag_invoke` overloads that return senders completing with those exact types. The result can be infallible or report `vkexec::error`; a different error type does not satisfy the allocator concept.
-
-```{literalinclude} ../../test/core/resource_allocator_tests.cpp
-:language: cpp
-:start-after: docs: custom allocator customizations begin
-:end-before: docs: custom allocator customizations end
-```
-
-An allocation sender should defer work until start, as in the test. A production allocator must create valid Vulkan objects, retain their allocation tokens, and release them after GPU use ends. Core recording only borrows the resource handles; it never queries allocator-specific state.
-
-## Choose the right concept
-
-`buffer_allocator<A>` checks buffer creation, `image_allocator<A>` checks images, and `resource_allocator<A>` requires both. `mapped_buffer_allocator` adds the mapped buffer capabilities used by typed helpers. The public `buffer<T, B>` template retains the resource type `B`, so a custom allocator can integrate without changing GPU execution. See [Resources](../concepts/resources.md) and [VMA](vma.md) for a concrete implementation.
+The allocation concept and the VMA model are private to the example. See [Resources](../concepts/resources.md) for lifetime and synchronization rules.

@@ -6,4 +6,4 @@ A `scheduler` retains the context runtime independently of the public `context` 
 
 `on_queue(queue)` selects a different queue before recording. The completion scheduler carries that queue selection into subsequent recordings, including across a `stdexec::then` continuation.
 
-Resources that require an explicit `destroy(ctx, ...)` still need the public context for cleanup. Borrowed pipelines, buffers, and other resources must remain valid through submitted work. Adopting a context does not adopt an allocator. For the embedding path, read [Adopting a context](../guides/adopting-context.md); for ownership rules, read [Ownership](ownership.md).
+Borrowed pipelines, buffers, and other resources must remain valid through submitted work. The application owns their allocation and destruction. For the embedding path, read [Adopting a context](../guides/adopting-context.md); for ownership rules, read [Ownership](ownership.md).

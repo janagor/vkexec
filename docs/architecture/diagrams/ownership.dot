@@ -4,8 +4,6 @@ digraph ownership {
   scheduler -> "shared runtime";
   "pass graph" -> "shared runtime";
   "submit scope" -> "shared runtime";
-  context -> "owning resources" [label="must outlive"];
-  "owning resources" -> "borrowed handles" -> "pass graph" -> "GPU completion";
-  "VMA allocator" -> "VMA resources";
+  "application resources" -> "borrowed handles" -> "pass graph" -> "GPU completion";
   "embedder Vulkan objects" -> "shared runtime" [label="must outlive adopted runtime"];
 }

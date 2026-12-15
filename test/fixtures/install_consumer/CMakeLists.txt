@@ -40,8 +40,14 @@ foreach(include_directory IN LISTS vkexec_headers)
           vkexec_extensions
           vkexec/presentation_abort_state.hpp
           vkexec_features/dynamic_rendering.hpp
-          vkexec_vma/graphics.hpp
-          vkexec_vma/offscreen_target.hpp
+          vkexec_vma
+          vk_mem_alloc.h
+          vkexec/buffer.hpp
+          vkexec/factory.hpp
+          vkexec/image_view.hpp
+          vkexec/resource_allocator.hpp
+          vkexec/resources.hpp
+          vkexec/sampler.hpp
           vkexec/barrier.hpp
           vkexec/barrier_params.hpp
           vkexec/bind_resources.hpp
@@ -58,11 +64,16 @@ foreach(include_directory IN LISTS vkexec_headers)
     endif()
   endforeach()
 endforeach()
-if(VKEXEC_EXPECT_VMA)
-  list(APPEND vkexec_required_targets vkexec::vma)
-elseif(TARGET vkexec::vma)
-  message(FATAL_ERROR "Unexpected optional target: vkexec::vma")
+if(TARGET vkexec::vma OR TARGET GPUOpen::VulkanMemoryAllocator)
+  message(FATAL_ERROR "VMA dependency leaked into the installed package")
 endif()
+file(GLOB package_metadata "${vkexec_DIR}/*.cmake")
+foreach(metadata IN LISTS package_metadata)
+  file(READ "${metadata}" metadata_contents)
+  if(metadata_contents MATCHES "VulkanMemoryAllocator|vkexec_vma|vkexec::vma")
+    message(FATAL_ERROR "VMA dependency in package metadata: ${metadata}")
+  endif()
+endforeach()
 if(VKEXEC_EXPECT_PROFILING)
   list(APPEND vkexec_required_targets vkexec::profiling)
 elseif(TARGET vkexec::profiling)
@@ -142,9 +153,6 @@ endfunction()
 
 vkexec_add_install_consumer(core vkexec::vkexec)
 vkexec_add_install_consumer(features vkexec::features)
-if(VKEXEC_EXPECT_VMA)
-  vkexec_add_install_consumer(vma vkexec::vma)
-endif()
 if(VKEXEC_EXPECT_PROFILING)
   vkexec_add_install_consumer(profiling vkexec::profiling)
 endif()

@@ -129,14 +129,12 @@ vkexec_add_test_executable(
   core/sender_tests.cpp
   core/error_tests.cpp
   core/move_only_function_tests.cpp
-  core/sampler_tests.cpp
   core/scheduler_tests.cpp
   core/scheduler_pass_tests.cpp
   core/scheduler_graph_tests.cpp
   core/record_into_tests.cpp
   core/pass_sequence_tests.cpp
   ${vkexec_gpu_failure_sources}
-  core/resource_allocator_tests.cpp
   core/synchronization_tests.cpp)
 # Whole-target define keeps inline fault-injection bodies ODR-consistent across this executable.
 target_compile_definitions(vkexec_core_tests PRIVATE VKEXEC_ENABLE_ALLOCATION_FAULT_INJECTION=1)
@@ -210,47 +208,21 @@ vkexec_add_test_executable(
   SOURCES
   core/concurrency_tests.cpp)
 
-if(vkexec_BUILD_VMA)
-  vkexec_add_test_executable(
-    vkexec_vma_tests
-    vma
-    LIBRARIES
-    vkexec::vma
-    SOURCES
-    vma/buffer_tests.cpp
-    vma/gpu_buffer_tests.cpp
-    vma/image_tests.cpp
-    vma/image_barrier_tests.cpp
-    integration/resource_region_tests.cpp)
-  vkexec_add_test_executable(
-    vkexec_vma_features_tests
-    vma_features
-    LIBRARIES
-    vkexec::vma
-    vkexec::features
-    SOURCES
-    vma/features/gpu_buffer_device_address_tests.cpp)
-  vkexec_add_test_executable(
-    vkexec_dynamic_rendering_vma_tests
-    dynamic_rendering_vma
-    LIBRARIES
-    vkexec_private_headers
-    vk-bootstrap::vk-bootstrap
-    vkexec::vma
-    SOURCES
-    integration/rendering_tests.cpp)
-endif()
-
-if(vkexec_BUILD_VMA)
-  vkexec_add_test_executable(
-    vkexec_pipeline_vma_tests
-    pipeline_vma
-    LIBRARIES
-    vkexec::vkexec
-    vkexec::vma
-    SOURCES
-    integration/gpu_tests.cpp)
-endif()
+vkexec_add_test_executable(
+  vkexec_resource_execution_tests
+  resource_execution
+  LIBRARIES
+  vkexec::vkexec
+  vkexec::features
+  vkexec_private_headers
+  vk-bootstrap::vk-bootstrap
+  vkexec_example_memory
+  SOURCES
+  integration/buffer_device_address_tests.cpp
+  integration/gpu_tests.cpp
+  integration/rendering_tests.cpp
+  integration/resource_barrier_tests.cpp
+  integration/resource_region_tests.cpp)
 if(vkexec_BUILD_PROFILING)
   vkexec_add_test_executable(
     vkexec_profiling_dispatch_tests
@@ -303,9 +275,6 @@ vkexec_add_header_checks(vkexec_features_header_checks vkexec::features ${VKEXEC
 if(vkexec_BUILD_PROFILING)
   vkexec_add_header_checks(vkexec_profiling_header_checks vkexec::profiling ${VKEXEC_PROFILING_HEADERS})
 endif()
-if(vkexec_BUILD_VMA)
-  vkexec_add_header_checks(vkexec_vma_header_checks vkexec::vma ${VKEXEC_VMA_HEADERS})
-endif()
 
 # Only this implementation test may include the private vk-bootstrap adapter.
 add_executable(vk_bootstrap_feature_tests vk_bootstrap_feature_tests.cpp)
@@ -323,11 +292,3 @@ get_property(vkexec_test_executables GLOBAL PROPERTY VKEXEC_TEST_EXECUTABLES)
 get_property(vkexec_header_check_targets GLOBAL PROPERTY VKEXEC_HEADER_CHECK_TARGETS)
 add_custom_target(vkexec_tests DEPENDS ${vkexec_test_executables} ${vkexec_header_check_targets}
                                        vk_bootstrap_feature_tests)
-
-# Compile-only check: public factories compose with the typed buffer helper.
-if(vkexec_BUILD_VMA)
-  add_library(vkexec_public_factory_compile OBJECT public_factory_compile.cpp)
-  target_link_libraries(vkexec_public_factory_compile PRIVATE vkexec::vma)
-  target_compile_features(vkexec_public_factory_compile PRIVATE cxx_std_23)
-  add_dependencies(vkexec_tests vkexec_public_factory_compile)
-endif()

@@ -10,7 +10,6 @@ adopting-context
 compute-pipelines
 resource-binding
 barriers
-vma
 custom-allocator
 descriptor-backends
 dynamic-rendering

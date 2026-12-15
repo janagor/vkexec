@@ -1,4 +1,5 @@
 #include "graphics_pipeline.hpp"
+#include "native_memory.hpp"
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -7,7 +8,6 @@
 #include <string>
 #include <vector>
 #include <vkexec/pass.hpp>
-#include <vkexec_vma/gpu_buffer.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include "glfw_window.hpp"
@@ -39,19 +39,15 @@ static auto run() -> int
     .validation_layers_ = true,
     .depth_ = true });
   auto mesh_data = vkexec::examples::sync_wait_value(vkexec::examples::load_gltf_mesh(gltf_path));
-  auto allocator = vkexec::examples::make_vma_allocator(win.ctx());
-  auto vertices = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
-    vkexec::vma::gpu_buffer_create_info{
-      .size_ = std::as_bytes(std::span{ mesh_data.vertices_ }).size(),
-      .usage_ = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-      .memory_ = vkexec::vma::buffer_memory::host_visible,
-    }));
-  auto indices = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
-    vkexec::vma::gpu_buffer_create_info{
-      .size_ = std::as_bytes(std::span{ mesh_data.indices_ }).size(),
-      .usage_ = VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-      .memory_ = vkexec::vma::buffer_memory::host_visible,
-    }));
+
+  auto vertices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.ctx(),
+    std::as_bytes(std::span{ mesh_data.vertices_ }).size(),
+    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
+  auto indices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.ctx(),
+    std::as_bytes(std::span{ mesh_data.indices_ }).size(),
+    VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   std::memcpy(vertices.mapped().data(), mesh_data.vertices_.data(), vertices.mapped().size());
   std::memcpy(indices.mapped().data(), mesh_data.indices_.data(), indices.mapped().size());
   if (auto flushed = vertices.flush(); !flushed) { vkexec::examples::abort_with_error(flushed.error()); }

@@ -2,7 +2,7 @@ add_library(vkexec_example_window STATIC glfw_window.cpp graphics_pipeline.cpp)
 target_include_directories(vkexec_example_window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(
   vkexec_example_window
-  PUBLIC vkexec::vkexec vkexec::vma glfw
+  PUBLIC vkexec::vkexec vkexec_example_memory glfw
   PRIVATE vk-bootstrap::vk-bootstrap
           vkexec::vkexec_options
           vkexec::vkexec_warnings
@@ -31,7 +31,7 @@ if(vkexec_BUILD_PROFILING)
             vkexec::vkexec_warnings
             vkexec::vkexec
             vkexec::profiling
-            vkexec::vma
+            vkexec_example_memory
             vkexec_exception_options)
   set_target_properties(gpu_profiling PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   vkexec_configure_linker(gpu_profiling)
@@ -100,7 +100,7 @@ foreach(
   layers
   mesh)
   set_target_properties(${example} PROPERTIES CXX_SCAN_FOR_MODULES OFF)
-  target_link_libraries(${example} PRIVATE vkexec::vma vkexec_exception_options)
+  target_link_libraries(${example} PRIVATE vkexec_example_memory vkexec_exception_options)
 endforeach()
 
 vkexec_configure_linker(compute)

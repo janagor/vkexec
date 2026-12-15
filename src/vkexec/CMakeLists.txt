@@ -7,10 +7,8 @@ add_library(
   submission.cpp
   completion_waiter.cpp
   host_agent.cpp
-  image_view.cpp
   submit_scope.cpp
-  vulkan_requirements.cpp
-  sampler.cpp)
+  vulkan_requirements.cpp)
 
 add_library(vkexec::vkexec ALIAS vkexec)
 if(PROJECT_IS_TOP_LEVEL

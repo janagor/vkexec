@@ -3,6 +3,7 @@
 
 #include "sync_wait_helpers.hpp"
 
+#include <vkexec/error_helpers.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <algorithm>

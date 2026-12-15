@@ -5,7 +5,6 @@ target_link_libraries(
           vkexec::vkexec_warnings
           vkexec::vkexec
           vkexec::features
-          vkexec::vma
           vkexec_example_window
           vkexec_exception_options)
 target_include_directories(vkexec_vs_compute_nbody PRIVATE "${PROJECT_SOURCE_DIR}/examples"

@@ -1,7 +1,7 @@
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
+#include "native_memory.hpp"
 #include "sync_wait_helpers.hpp"
-#include <vkexec/buffer.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
 
@@ -35,10 +35,9 @@ struct sim_params
 static auto run() -> int
 {
   auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context({ .validation_layers_ = true }));
-  auto allocator = vkexec::examples::make_vma_allocator(*ctx);
-  auto positions = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, 0.0F));
+  auto positions = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, 0.0F));
   auto velocities =
-    vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, initial_velocity));
+    vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, initial_velocity));
 
   using vkexec::examples::storage_buffer;
   std::array const bindings{ storage_buffer(positions.handle(), positions.byte_size()),
@@ -57,22 +56,24 @@ static auto run() -> int
       vkCmdDispatch(cmd, (static_cast<std::uint32_t>(element_count) + local_size_x - 1) / local_size_x, 1, 1);
     })
     | vkexec::record(vkexec::examples::compute_visible_to_host));
-  if (auto result = positions.resource().invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
-  if (auto result = velocities.resource().invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
+  if (auto result = positions.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
+  if (auto result = velocities.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
 
   float const expected_v = initial_velocity * damping;
   float const expected_p = expected_v * timestep;
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   for (std::size_t const index : { std::size_t{ 0 }, element_count / 2, element_count - 1 }) {
-    if (std::fabs(velocities.data()[index] - expected_v) > epsilon
-        || std::fabs(positions.data()[index] - expected_p) > epsilon) {
-      std::cerr << "mismatch at " << index << ": p=" << positions.data()[index] << " v=" << velocities.data()[index]
-                << " (expected p=" << expected_p << " v=" << expected_v << ")\n";
+    if (std::fabs(velocities.float_values()[index] - expected_v) > epsilon
+        || std::fabs(positions.float_values()[index] - expected_p) > epsilon) {
+      std::cerr << "mismatch at " << index << ": p=" << positions.float_values()[index]
+                << " v=" << velocities.float_values()[index] << " (expected p=" << expected_p << " v=" << expected_v
+                << ")\n";
       vkexec::examples::fail_check("sim result mismatch");
     }
   }
 
-  std::cout << "vkexec sim ok: p[0]=" << positions.data()[0] << " v[0]=" << velocities.data()[0] << '\n';
+  std::cout << "vkexec sim ok: p[0]=" << positions.float_values()[0] << " v[0]=" << velocities.float_values()[0]
+            << '\n';
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   return 0;
 }

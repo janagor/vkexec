@@ -7,6 +7,4 @@ Generated from the installed public include trees. Implementation and detail hea
 
 core
 execution
-resources
-vma
 ```

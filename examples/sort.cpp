@@ -1,7 +1,7 @@
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
+#include "native_memory.hpp"
 #include "sync_wait_helpers.hpp"
-#include <vkexec/buffer.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/result.hpp>
@@ -39,8 +39,7 @@ struct sort_params
 static auto run() -> int
 {
   auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context({ .validation_layers_ = true }));
-  auto allocator = vkexec::examples::make_vma_allocator(*ctx);
-  auto data = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, 0.0F));
+  auto data = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, 0.0F));
 
   // NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
   std::mt19937 rng{ rng_seed };
@@ -49,12 +48,12 @@ static auto run() -> int
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   for (std::size_t index = 0; index < element_count; ++index) {
     float const value = dist(rng);
-    data.data()[index] = value;
+    data.float_values()[index] = value;
     expected.at(index) = value;
   }
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   std::ranges::sort(expected);
-  if (auto result = data.resource().flush(); !result) { vkexec::examples::abort_with_error(result.error()); }
+  if (auto result = data.flush(); !result) { vkexec::examples::abort_with_error(result.error()); }
 
   using vkexec::examples::storage_buffer;
   std::array const bindings{ storage_buffer(data.handle(), data.byte_size()) };
@@ -89,19 +88,20 @@ static auto run() -> int
     }
   });
   vkexec::examples::sync_wait_graph(std::move(work) | vkexec::record(vkexec::examples::compute_visible_to_host));
-  if (auto result = data.resource().invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
+  if (auto result = data.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
 
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   for (std::size_t index = 0; index < element_count; ++index) {
-    if (std::fabs(data.data()[index] - expected.at(index)) > epsilon) {
-      std::cerr << "sort mismatch at " << index << ": got " << data.data()[index] << " expected " << expected.at(index)
-                << '\n';
+    if (std::fabs(data.float_values()[index] - expected.at(index)) > epsilon) {
+      std::cerr << "sort mismatch at " << index << ": got " << data.float_values()[index] << " expected "
+                << expected.at(index) << '\n';
       vkexec::examples::fail_check("sort result mismatch");
     }
   }
 
-  std::cout << "vkexec sort ok: N=" << element_count << " first=" << data.data()[0]
-            << " mid=" << data.data()[element_count / 2] << " last=" << data.data()[element_count - 1] << '\n';
+  std::cout << "vkexec sort ok: N=" << element_count << " first=" << data.float_values()[0]
+            << " mid=" << data.float_values()[element_count / 2] << " last=" << data.float_values()[element_count - 1]
+            << '\n';
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   return 0;
 }

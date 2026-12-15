@@ -10,9 +10,9 @@
 #include "load_gltf_mesh.hpp"
 #include "sync_wait_helpers.hpp"
 
+#include "native_memory.hpp"
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec_vma/gpu_buffer.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -156,19 +156,15 @@ namespace {
       vkexec::examples::load_gltf_mesh(std::string{ VKEXEC_SAMPLE_ASSET_DIR } + "/bonza/Bonza.gltf", false));
     scene_bounds const bounds = find_bounds(scene.vertices_);
     light_data const light = make_light(bounds);
-    auto allocator = vkexec::examples::make_vma_allocator(ctx);
-    auto vertices = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
-      vkexec::vma::gpu_buffer_create_info{
-        .size_ = std::as_bytes(std::span{ scene.vertices_ }).size(),
-        .usage_ = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-        .memory_ = vkexec::vma::buffer_memory::host_visible,
-      }));
-    auto indices = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
-      vkexec::vma::gpu_buffer_create_info{
-        .size_ = std::as_bytes(std::span{ scene.indices_ }).size(),
-        .usage_ = VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-        .memory_ = vkexec::vma::buffer_memory::host_visible,
-      }));
+
+    auto vertices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(ctx,
+      std::as_bytes(std::span{ scene.vertices_ }).size(),
+      VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
+    auto indices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(ctx,
+      std::as_bytes(std::span{ scene.indices_ }).size(),
+      VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
     std::memcpy(vertices.mapped().data(), scene.vertices_.data(), vertices.mapped().size());
     std::memcpy(indices.mapped().data(), scene.indices_.data(), indices.mapped().size());
     check(vertices.flush());
@@ -181,8 +177,8 @@ namespace {
     textures.reserve(scene.base_color_textures_.size());
     for (std::string const &texture_path : scene.base_color_textures_) {
       if (texture_path.empty()) { vkexec::examples::fail_check("Bonza material has no base-color texture"); }
-      textures.push_back(vkexec::examples::load_ktx_texture(
-        ctx, allocator, asset_dir / "bonza" / texture_path, frames_to_run.uncompressed()));
+      textures.push_back(
+        vkexec::examples::load_ktx_texture(ctx, asset_dir / "bonza" / texture_path, frames_to_run.uncompressed()));
     }
     auto uploads = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
                    | vkexec::record([&textures](VkCommandBuffer cmd) -> void {
@@ -195,17 +191,8 @@ namespace {
     auto compute = make_compute_pipelines(ctx, shader_dir);
     std::vector<frame_resources> frames;
     frame_executions in_flight{};
-    rebuild_frames(win,
-      frames,
-      in_flight,
-      &frames_to_run,
-      allocator,
-      shader_dir,
-      textures,
-      material_sampler,
-      bloom_sampler,
-      compute,
-      light);
+    rebuild_frames(
+      win, frames, in_flight, &frames_to_run, shader_dir, textures, material_sampler, bloom_sampler, compute, light);
     vkexec::examples::free_camera camera{
       { bounds.center_.at(0),
         bounds.center_.at(1) + (bounds.radius_ * camera_height_scale),
@@ -227,7 +214,6 @@ namespace {
           frames,
           in_flight,
           &frames_to_run,
-          allocator,
           shader_dir,
           textures,
           material_sampler,
