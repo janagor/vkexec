@@ -2,14 +2,13 @@
 #include "common/smoke_frames.hpp"
 #include "glfw_window.hpp"
 #include "graphics_pipeline.hpp"
+#include "native_compute.hpp"
+#include "native_descriptors.hpp"
 #include "particle_barriers.hpp"
 #include "sync_wait_helpers.hpp"
 
-#include <vkexec/barrier.hpp>
 #include <vkexec/buffer.hpp>
-#include <vkexec/compute_pipeline.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/pipeline.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -82,55 +81,29 @@ auto run(int argc, char const *const *argv) -> int
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 
   std::filesystem::path const shader_dir{ VKEXEC_SAMPLE_SHADER_DIR };
-  using enum vkexec::buffer_access;
-  auto calculate = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(ctx,
+  auto const bind = [](auto const &buffer) -> vkexec::examples::descriptor_binding {
+    return vkexec::examples::storage_buffer(buffer.handle(), buffer.byte_size());
+  };
+  std::array const calculate_buffers{ bind(pos_x), bind(pos_y), bind(acc_x), bind(acc_y) };
+  std::array const integrate_buffers{ bind(pos_x), bind(pos_y), bind(vel_x), bind(vel_y), bind(acc_x), bind(acc_y) };
+  std::array const draw_buffers{ bind(pos_x), bind(pos_y) };
+  vkexec::examples::native_compute const calculate{ ctx.device(),
     vkexec::examples::load_spirv(shader_dir / "particle_calculate.comp.spv"),
-    vkexec::layout_desc{
-      .binding_kinds_ = {},
-      .binding_slots_ = {},
-      .bindings_ = { readonly, readonly, writeonly, writeonly },
-      .push_constant_size_ = 0,
-      .specialization_ = {},
-      .local_size_ = { local_size_x, 1, 1 },
-    }));
-  auto integrate = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(ctx,
+    vkexec::examples::descriptor_types(calculate_buffers),
+    0 };
+  vkexec::examples::native_compute const integrate{ ctx.device(),
     vkexec::examples::load_spirv(shader_dir / "particle_integrate.comp.spv"),
-    vkexec::layout_desc{
-      .binding_kinds_ = {},
-      .binding_slots_ = {},
-      .bindings_ = { readwrite, readwrite, readwrite, readwrite, readonly, readonly },
-      .push_constant_size_ = sizeof(integrate_params),
-      .specialization_ = {},
-      .local_size_ = { local_size_x, 1, 1 },
-    }));
-
-  auto const bind = [](auto const &buffer, std::uint32_t slot) -> vkexec::storage_binding {
-    return { .buffer_ = buffer.vk_buffer(), .byte_size_ = buffer.size() * sizeof(float), .binding_ = slot };
-  };
-  std::array<vkexec::storage_binding, 4> const calculate_buffers{
-    bind(pos_x, 0),
-    bind(pos_y, 1),
-    bind(acc_x, 2),
-    bind(acc_y, 3),
-  };
-  std::array<vkexec::storage_binding, 6> const integrate_buffers{
-    bind(pos_x, 0),
-    bind(pos_y, 1),
-    bind(vel_x, 2),
-    bind(vel_y, 3),
-    bind(acc_x, 4),
-    bind(acc_y, 5),
-  };
-  std::array<vkexec::storage_binding, 2> const draw_buffers{ bind(pos_x, 0), bind(pos_y, 1) };
-  auto calculate_bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(calculate, calculate_buffers));
-  auto integrate_bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(integrate, integrate_buffers));
+    vkexec::examples::descriptor_types(integrate_buffers),
+    sizeof(integrate_params) };
+  auto *const calculate_set = calculate.allocate(calculate_buffers);
+  auto *const integrate_set = integrate.allocate(integrate_buffers);
 
   vkexec::examples::graphics_pipeline const graphics(ctx.device(),
     win.render_pass(),
     { .topology_ = VK_PRIMITIVE_TOPOLOGY_POINT_LIST },
     vkexec::examples::load_spirv(shader_dir / "particle.vert.spv"),
     vkexec::examples::load_spirv(shader_dir / "particle.frag.spv"),
-    vkexec::examples::storage_resources(draw_buffers));
+    draw_buffers);
 
   auto last = std::chrono::steady_clock::now();
   std::cout << "vkexec Compute N-Body - close the window to exit\n";
@@ -147,15 +120,36 @@ auto run(int argc, char const *const *argv) -> int
     auto work =
       stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
       | vkexec::record(vkexec::examples::recycle_particle_buffers)
-      | vkexec::compute_pass(calculate_bound, particle_count) | vkexec::barrier::compute_to_compute()
-      | vkexec::compute_pass(integrate_bound, integrate_params{ delta_time }, particle_count)
+      | vkexec::record([&calculate, calculate_set](VkCommandBuffer cmd) -> void {
+          calculate.bind(cmd, calculate_set);
+          vkCmdDispatch(cmd, (particle_count + local_size_x - 1) / local_size_x, 1, 1);
+        })
+      | vkexec::record([](VkCommandBuffer cmd) -> void {
+          VkMemoryBarrier2 barrier{};
+          barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+          barrier.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+          barrier.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+          barrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+          barrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+          VkDependencyInfo dependency{};
+          dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+          dependency.memoryBarrierCount = 1;
+          dependency.pMemoryBarriers = &barrier;
+          vkCmdPipelineBarrier2(cmd, &dependency);
+        })
+      | vkexec::record(
+        [&integrate, integrate_set, params = integrate_params{ delta_time }](VkCommandBuffer cmd) -> void {
+          integrate.bind(cmd, integrate_set);
+          vkCmdPushConstants(cmd, integrate.layout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+          vkCmdDispatch(cmd, (particle_count + local_size_x - 1) / local_size_x, 1, 1);
+        })
       | vkexec::record([image = *image, pass = win.render_pass(), &graphics](VkCommandBuffer cmd) -> void {
           vkexec::examples::particles_ready_for_draw(cmd);
           VkClearColorValue const clear{ .float32 = { clear_red, clear_green, clear_blue, 1.0F } };
           vkexec::examples::begin_color_pass(cmd, pass, image.framebuffer_, image.extent_, clear);
           vkexec::examples::set_viewport(cmd, image.extent_);
           vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics.handle());
-          VkDescriptorSet const set = graphics.descriptors();
+          auto *const set = graphics.descriptors();
           vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics.layout(), 0, 1, &set, 0, nullptr);
           vkCmdDraw(cmd, particle_count, 1, 0, 0);
           vkCmdEndRenderPass(cmd);

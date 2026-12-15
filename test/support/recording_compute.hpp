@@ -1,11 +1,12 @@
 #ifndef VKEXEC_TEST_RECORDING_COMPUTE_HPP
 #define VKEXEC_TEST_RECORDING_COMPUTE_HPP
+#include "compute_fixture.hpp"
+
 #include <array>
 #include <cstdint>
 #include <memory>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/pipeline.hpp>
 #include <vkexec/result.hpp>
 #include <vulkan/vulkan_core.h>
 
@@ -213,40 +214,11 @@ inline constexpr std::array<std::uint32_t, 200> recording_spirv{
   0x000100fdU,
   0x00010038U,
 };
-struct recording_compute
+[[nodiscard]] inline auto make_recording_compute(VkDevice device, VkBuffer buffer, VkDeviceSize size)
+  -> result<std::unique_ptr<compute_fixture>>
 {
-  context *ctx_{};
-  handles::compute_pipeline pipeline_;
-  VkDescriptorSet set_{};
-  compute_bind bind_;
-  recording_compute() = default;
-  recording_compute(recording_compute const &) = delete;
-  auto operator=(recording_compute const &) -> recording_compute & = delete;
-  recording_compute(recording_compute &&) = delete;
-  auto operator=(recording_compute &&) -> recording_compute & = delete;
-  ~recording_compute()
-  {
-    if (set_ != VK_NULL_HANDLE) { free_compute_set(*ctx_, pipeline_, set_); }
-    if (ctx_ != nullptr) { destroy(*ctx_, pipeline_); }
-  }
-  [[nodiscard]] static auto make(context &ctx, VkBuffer buffer, VkDeviceSize size)
-    -> result<std::unique_ptr<recording_compute>>
-  {
-    auto fixture = std::make_unique<recording_compute>();
-    fixture->ctx_ = &ctx;
-    layout_desc layout{};
-    layout.bindings_ = { buffer_access::readwrite };
-    layout.local_size_ = { 1, 1, 1 };
-    auto pipeline = create(ctx, recording_spirv, layout);
-    if (!pipeline) { return fail(pipeline); }
-    fixture->pipeline_ = expected_take(pipeline);
-    std::array const bindings{ storage_binding{ .buffer_ = buffer, .byte_size_ = size, .binding_ = 0 } };
-    auto bound = bind_storage(ctx, fixture->pipeline_, bindings);
-    if (!bound) { return fail(bound); }
-    fixture->set_ = bound->set_;
-    fixture->bind_ = bind_compute(fixture->pipeline_, fixture->set_);
-    return fixture;
-  }
-};
+  VkDescriptorBufferInfo const binding{ .buffer = buffer, .offset = 0, .range = size };
+  return compute_fixture::make(device, recording_spirv, std::span{ &binding, 1 });
+}
 }// namespace vkexec::test
 #endif

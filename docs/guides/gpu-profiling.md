@@ -5,22 +5,23 @@ The profiling target is optional; core `vkexec::vkexec` does not depend on it.
 
 ## Pass sequences
 
-Wrap one primitive pass adaptor to measure its GPU commands:
+Wrap a recording adaptor to measure its GPU commands.
 
 ```cpp
 #include <vkexec_profiling/profiling.hpp>
 
 auto profiler = vkexec::profiling::profiler::create(ctx);
 auto graph = stdexec::schedule(ctx.get_scheduler())
-  | vkexec::profiling::profiled(*profiler, "first", vkexec::compute_pass(first_bind, first_groups))
-  | vkexec::profiling::profiled(*profiler, "second", vkexec::compute_pass(second_bind, second_groups));
+  | vkexec::profiling::profiled(*profiler, "first", vkexec::record(record_first))
+  | vkexec::record(dependency)
+  | vkexec::profiling::profiled(*profiler, "second", vkexec::record(record_second));
 auto completed = vkexec::sync_wait(std::move(graph));
 auto events = profiler->take_completed();
 ```
 
-The wrapper records timestamps around one primitive pass inside the sequence's command buffer. Barriers explicitly placed outside that pass are outside the measured interval; barriers recorded inside the pass are included. Events publish after GPU retirement and successful pass callbacks. Errors and cancellation do not publish success samples. Each execution reserves its own query pairs. The profiler and recording context must use the same device, and the selected queue family must support timestamps.
+The wrapper records timestamps around one recording inside the sequence's command buffer. Barriers explicitly placed outside that pass are outside the measured interval; barriers recorded inside the pass are included. Events publish after GPU retirement and successful pass callbacks. Errors and cancellation do not publish success samples. Each execution reserves its own query pairs. The profiler and recording context must use the same device, and the selected queue family must support timestamps.
 
-The wrapper resets queries before recording the primitive pass, so the pass
+The wrapper resets queries before recording the recording, so the pass
 must begin outside an active render pass or dynamic rendering scope. It may
 begin and end its own rendering scope internally.
 

@@ -266,7 +266,7 @@ TEST_CASE("sequence reports submission and fence errors once", "[vkexec][gpu][fa
   dispatch_reset const installed{ dispatch, *ctx };
   terminal_counts counts;
   stdexec::inplace_stop_source source;
-  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([](VkCommandBuffer) {});
+  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::record([](VkCommandBuffer) {});
   auto operation =
     stdexec::connect(std::move(work), recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
   stdexec::start(operation);
@@ -286,9 +286,8 @@ TEST_CASE("sequence allocation failure before submission completes once", "[vkex
 
   stdexec::inplace_stop_source source;
   terminal_counts counts;
-  auto operation =
-    stdexec::connect((stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([](VkCommandBuffer) {})),
-      recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
+  auto operation = stdexec::connect((stdexec::schedule(ctx->get_scheduler()) | vkexec::record([](VkCommandBuffer) {})),
+    recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
   stdexec::start(operation);
   REQUIRE(counts.wait());
   REQUIRE(counts.errors_.load() == one_completion);

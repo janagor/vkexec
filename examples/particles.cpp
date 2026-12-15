@@ -1,11 +1,11 @@
 #include "graphics_pipeline.hpp"
+#include "native_compute.hpp"
+#include "native_descriptors.hpp"
 #include "particle_barriers.hpp"
 #include "sync_wait_helpers.hpp"
 #include <vkexec/buffer.hpp>
-#include <vkexec/compute_pipeline.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/pipeline.hpp>
 
 #include "glfw_window.hpp"
 #include <stdexec/execution.hpp>
@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <iostream>
 #include <random>
+#include <utility>
 
 namespace {
 constexpr std::uint32_t particle_count = 8192;
@@ -99,33 +100,25 @@ static auto run() -> int
     // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   }
 
-  using enum vkexec::buffer_access;
-  auto compute_pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(ctx,
-    particle_update_spirv,
-    vkexec::layout_desc{
-      .binding_kinds_ = {},
-      .binding_slots_ = {},
-      .bindings_ = { readwrite, readwrite, readwrite, readwrite },
-      .push_constant_size_ = sizeof(particle_params),
-      .specialization_ = {},
-      .local_size_ = { local_size_x, 1, 1 },
-    }));
-
-  std::array<vkexec::storage_binding, 4> const compute_buffers{
-    vkexec::storage_binding{ .buffer_ = pos_x.vk_buffer(), .byte_size_ = pos_x.size() * sizeof(float), .binding_ = 0 },
-    vkexec::storage_binding{ .buffer_ = pos_y.vk_buffer(), .byte_size_ = pos_y.size() * sizeof(float), .binding_ = 1 },
-    vkexec::storage_binding{ .buffer_ = vel_x.vk_buffer(), .byte_size_ = vel_x.size() * sizeof(float), .binding_ = 2 },
-    vkexec::storage_binding{ .buffer_ = vel_y.vk_buffer(), .byte_size_ = vel_y.size() * sizeof(float), .binding_ = 3 },
+  using vkexec::examples::storage_buffer;
+  std::array const bindings{
+    storage_buffer(pos_x.handle(), pos_x.byte_size()),
+    storage_buffer(pos_y.handle(), pos_y.byte_size()),
+    storage_buffer(vel_x.handle(), vel_x.byte_size()),
+    storage_buffer(vel_y.handle(), vel_y.byte_size()),
   };
-  auto compute_bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(compute_pipe, compute_buffers));
+  vkexec::examples::native_compute const compute_pipe{
+    ctx.device(), particle_update_spirv, vkexec::examples::descriptor_types(bindings), sizeof(particle_params)
+  };
+  auto *const compute_set = compute_pipe.allocate(bindings);
 
-  std::array<vkexec::storage_binding, 6> const draw_buffers{
-    vkexec::storage_binding{ .buffer_ = pos_x.vk_buffer(), .byte_size_ = pos_x.size() * sizeof(float), .binding_ = 0 },
-    vkexec::storage_binding{ .buffer_ = pos_y.vk_buffer(), .byte_size_ = pos_y.size() * sizeof(float), .binding_ = 1 },
-    vkexec::storage_binding{ .buffer_ = col_r.vk_buffer(), .byte_size_ = col_r.size() * sizeof(float), .binding_ = 2 },
-    vkexec::storage_binding{ .buffer_ = col_g.vk_buffer(), .byte_size_ = col_g.size() * sizeof(float), .binding_ = 3 },
-    vkexec::storage_binding{ .buffer_ = col_b.vk_buffer(), .byte_size_ = col_b.size() * sizeof(float), .binding_ = 4 },
-    vkexec::storage_binding{ .buffer_ = col_a.vk_buffer(), .byte_size_ = col_a.size() * sizeof(float), .binding_ = 5 },
+  std::array const draw_buffers{
+    storage_buffer(pos_x.handle(), pos_x.byte_size()),
+    storage_buffer(pos_y.handle(), pos_y.byte_size()),
+    storage_buffer(col_r.handle(), col_r.byte_size()),
+    storage_buffer(col_g.handle(), col_g.byte_size()),
+    storage_buffer(col_b.handle(), col_b.byte_size()),
+    storage_buffer(col_a.handle(), col_a.byte_size()),
   };
 
   vkexec::examples::graphics_pipeline const gfx(ctx.device(),
@@ -133,7 +126,7 @@ static auto run() -> int
     { .topology_ = VK_PRIMITIVE_TOPOLOGY_POINT_LIST, .alpha_blend_ = true },
     particle_vert,
     particle_frag,
-    vkexec::examples::storage_resources(draw_buffers));
+    draw_buffers);
 
   auto last = std::chrono::steady_clock::now();
   std::cout << "vkexec particles (compute update + point sprites) - close the window to exit\n";
@@ -149,20 +142,25 @@ static auto run() -> int
 
     auto const image = win.acquire();
     if (!image) { continue; }
-    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
-                | vkexec::record(vkexec::examples::recycle_particle_buffers)
-                | vkexec::compute_pass(compute_bound, params, particle_count)
-                | vkexec::record([image = *image, pass = win.render_pass(), &gfx](VkCommandBuffer cmd) -> void {
-                    vkexec::examples::particles_ready_for_draw(cmd);
-                    VkClearColorValue const clear{ .float32 = { clear_r, clear_g, clear_b, 1.0F } };
-                    vkexec::examples::begin_color_pass(cmd, pass, image.framebuffer_, image.extent_, clear);
-                    vkexec::examples::set_viewport(cmd, image.extent_);
-                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx.handle());
-                    VkDescriptorSet const set = gfx.descriptors();
-                    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx.layout(), 0, 1, &set, 0, nullptr);
-                    vkCmdDraw(cmd, particle_count, 1, 0, 0);
-                    vkCmdEndRenderPass(cmd);
-                  });
+    auto work =
+      stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+      | vkexec::record(vkexec::examples::recycle_particle_buffers)
+      | vkexec::record([&compute_pipe, compute_set, params](VkCommandBuffer cmd) -> void {
+          compute_pipe.bind(cmd, compute_set);
+          vkCmdPushConstants(cmd, compute_pipe.layout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+          vkCmdDispatch(cmd, (particle_count + local_size_x - 1) / local_size_x, 1, 1);
+        })
+      | vkexec::record([image = *image, pass = win.render_pass(), &gfx](VkCommandBuffer cmd) -> void {
+          vkexec::examples::particles_ready_for_draw(cmd);
+          VkClearColorValue const clear{ .float32 = { clear_r, clear_g, clear_b, 1.0F } };
+          vkexec::examples::begin_color_pass(cmd, pass, image.framebuffer_, image.extent_, clear);
+          vkexec::examples::set_viewport(cmd, image.extent_);
+          vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx.handle());
+          auto *const set = gfx.descriptors();
+          vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx.layout(), 0, 1, &set, 0, nullptr);
+          vkCmdDraw(cmd, particle_count, 1, 0, 0);
+          vkCmdEndRenderPass(cmd);
+        });
     vkexec::examples::sync_wait_graph(std::move(work));
     win.present(*image);
   }

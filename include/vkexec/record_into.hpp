@@ -34,8 +34,7 @@ template<class Graph>
     auto graph = [&]() -> auto {
       if constexpr (!detail::is_pass_sequence_sender_v<Graph>) {
         auto env = scheduler_env{ .state_ = state };
-        return detail::materialize_pass_chain(
-          detail::collect_pass_chain(detail::normalize_vkexec_expression(std::forward<Graph>(expression), env), env));
+        return detail::materialize_pass_chain(detail::collect_pass_chain(std::forward<Graph>(expression), env));
       } else {
         return std::forward<Graph>(expression);
       }

@@ -77,8 +77,7 @@ namespace {
   {
     auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
                 | vkexec::record([&](VkCommandBuffer cmd) -> void {
-                    check(record_commands(ctx,
-                      frame,
+                    record_commands(frame,
                       scene,
                       vertices,
                       indices,
@@ -88,7 +87,7 @@ namespace {
                       frame_phase::all,
                       false,
                       VK_QUEUE_FAMILY_IGNORED,
-                      VK_QUEUE_FAMILY_IGNORED));
+                      VK_QUEUE_FAMILY_IGNORED);
                   });
     vkexec::examples::sync_wait_graph(std::move(work));
     win.present(present_frame);
@@ -161,8 +160,7 @@ namespace {
     auto const compute_family = compute_queue.family_;
     command_list commands{ ctx };
     VkCommandBuffer graphics = commands.begin(ctx.graphics_queue_ref());
-    check(record_commands(ctx,
-      frame,
+    record_commands(frame,
       scene,
       vertices,
       indices,
@@ -172,11 +170,10 @@ namespace {
       frame_phase::graphics,
       transfer,
       graphics_family,
-      compute_family));
+      compute_family);
     commands.end(graphics);
     VkCommandBuffer compute = commands.begin(compute_queue);
-    check(record_commands(ctx,
-      frame,
+    record_commands(frame,
       scene,
       vertices,
       indices,
@@ -186,11 +183,10 @@ namespace {
       frame_phase::compute,
       transfer,
       graphics_family,
-      compute_family));
+      compute_family);
     commands.end(compute);
     VkCommandBuffer composite = commands.begin(ctx.graphics_queue_ref());
-    check(record_commands(ctx,
-      frame,
+    record_commands(frame,
       scene,
       vertices,
       indices,
@@ -200,7 +196,7 @@ namespace {
       frame_phase::composite,
       transfer,
       graphics_family,
-      compute_family));
+      compute_family);
     commands.end(composite);
 
     auto execution = std::make_unique<separated_frame>(ctx);

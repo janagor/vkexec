@@ -70,8 +70,7 @@ public:
 
   ~profiled_pass_step() = default;
 
-  auto record(context &ctx, VkCommandBuffer cmd, vkexec::detail::pass_cleanup &cleanup, pass_recording_info const &info)
-    -> status
+  auto record(context &ctx, VkCommandBuffer cmd, vkexec::detail::pass_recording_info const &info) -> status
   {
     constexpr std::uint32_t queries_per_region = 2;
     constexpr std::uint32_t end_offset = 1;
@@ -87,7 +86,7 @@ public:
     auto const first = allocation_->first_query_;
     vkCmdResetQueryPool(cmd, pool, first, queries_per_region);
     vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, pool, first);
-    auto recorded = vkexec::detail::record_step(inner_, ctx, cmd, cleanup, info);
+    auto recorded = vkexec::detail::record_step(inner_, ctx, cmd, info);
     if (!recorded) {
       allocation_.reset();
       return recorded;

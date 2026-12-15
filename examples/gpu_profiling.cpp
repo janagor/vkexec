@@ -1,16 +1,17 @@
+#include "native_compute.hpp"
+#include "native_descriptors.hpp"
 #include "sync_wait_helpers.hpp"
 
 #include <vkexec/buffer.hpp>
-#include <vkexec/compute_pipeline.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/pipeline.hpp>
 #include <vkexec_profiling/chrome_trace.hpp>
 #include <vkexec_profiling/profile_event.hpp>
 #include <vkexec_profiling/profiled.hpp>
 #include <vkexec_profiling/profiler.hpp>
 
 #include <stdexec/execution.hpp>
+#include <vulkan/vulkan_core.h>
 
 #include <array>
 #include <cstddef>
@@ -20,6 +21,7 @@
 #include <map>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -42,31 +44,45 @@ auto run() -> int
   auto allocator = vkexec::examples::make_vma_allocator(*ctx);
   auto values =
     vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, initial_value));
-  auto pipeline = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx,
-    shader,
-    vkexec::layout_desc{
-      .binding_kinds_ = {},
-      .binding_slots_ = {},
-      .bindings_ = { vkexec::buffer_access::readwrite },
-      .push_constant_size_ = sizeof(parameters),
-      .specialization_ = {},
-      .local_size_ = { local_size, 1, 1 },
-    }));
-  std::array<vkexec::storage_binding, 1> const buffers{ vkexec::storage_binding{
-    .buffer_ = values.vk_buffer(), .byte_size_ = values.size() * sizeof(float) } };
-  auto bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(pipeline, buffers));
+  std::array const bindings{ vkexec::examples::storage_buffer(values.handle(), values.byte_size()) };
+  vkexec::examples::native_compute const pipe{
+    ctx->device(), shader, vkexec::examples::descriptor_types(bindings), sizeof(parameters)
+  };
+  auto *const set = pipe.allocate(bindings);
   auto profiler = vkexec::profiling::profiler::create(*ctx);
   if (!profiler) {
     std::cerr << "profiler initialization failed\n";
     return 1;
   }
 
+  auto dispatch = [&pipe, set](parameters params) -> auto {
+    return vkexec::record([&pipe, set, params](VkCommandBuffer cmd) -> void {
+      pipe.bind(cmd, set);
+      vkCmdPushConstants(cmd, pipe.layout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+      vkCmdDispatch(cmd, (element_count + local_size - 1) / local_size, 1, 1);
+    });
+  };
+  auto dependency = vkexec::record([](VkCommandBuffer cmd) -> void {
+    VkMemoryBarrier barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(cmd,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+      0,
+      1,
+      &barrier,
+      0,
+      nullptr,
+      0,
+      nullptr);
+  });
   auto graph = stdexec::schedule(ctx->get_scheduler())
-               | vkexec::profiling::profiled(
-                 *profiler, "first-add", vkexec::compute_pass(bound, parameters{ first_add }, element_count))
-               | vkexec::profiling::profiled(
-                 *profiler, "second-add", vkexec::compute_pass(bound, parameters{ second_add }, element_count));
-  vkexec::examples::sync_wait_graph(graph);
+               | vkexec::profiling::profiled(*profiler, "first-add", dispatch(parameters{ first_add })) | dependency
+               | vkexec::profiling::profiled(*profiler, "second-add", dispatch(parameters{ second_add }));
+  vkexec::examples::sync_wait_graph(std::move(graph) | vkexec::record(vkexec::examples::compute_visible_to_host));
+  if (auto result = values.resource().invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
   constexpr std::array<std::uint32_t, 3> check_indices{ 0, element_count / 2, element_count - 1 };
   constexpr auto expected_value = initial_value + first_add + second_add;
   for (auto const index : check_indices) {

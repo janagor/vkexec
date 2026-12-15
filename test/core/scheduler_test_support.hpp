@@ -1,3 +1,4 @@
+#include "recording_steps.hpp"
 #ifndef VKEXEC_TEST_SCHEDULER_TEST_SUPPORT_HPP
 #define VKEXEC_TEST_SCHEDULER_TEST_SUPPORT_HPP
 
@@ -5,8 +6,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vkexec/barrier.hpp>
-#include <vkexec/bind_resources.hpp>
 #include <vkexec/config.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/detail/object_synchronization.hpp>
@@ -14,7 +13,6 @@
 #include <vkexec/domain.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/pipeline.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
@@ -121,9 +119,7 @@ struct move_only_pass_step
   move_only_pass_step(move_only_pass_step const &) = delete;
   auto operator=(move_only_pass_step const &) -> move_only_pass_step & = delete;
 
-  static auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/)
-    -> vkexec::status
-  { return {}; }
+  static auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/) -> vkexec::status { return {}; }
 };
 
 struct counting_pass_step
@@ -131,8 +127,7 @@ struct counting_pass_step
   int *record_count_{ nullptr };
   bool should_fail_{ false };
 
-  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/) const
-    -> vkexec::status
+  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
   {
     ++(*record_count_);
     if (should_fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
@@ -142,13 +137,11 @@ struct counting_pass_step
 
 struct informed_pass_step
 {
-  vkexec::pass_recording_info *observed_{};
+  vkexec::detail::pass_recording_info *observed_{};
   bool should_fail_{};
 
-  auto record(vkexec::context & /*ctx*/,
-    VkCommandBuffer /*cmd*/,
-    vkexec::detail::pass_cleanup & /*cleanup*/,
-    vkexec::pass_recording_info const &info) const -> vkexec::status
+  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_recording_info const &info) const
+    -> vkexec::status
   {
     (void)info.ensure_submission_id();
     *observed_ = info;
@@ -162,8 +155,7 @@ struct completion_commit_step
   int *commits_{};
   bool should_fail_{};
 
-  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/) const
-    -> vkexec::status
+  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
   {
     if (should_fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
     return {};
@@ -178,8 +170,7 @@ struct dual_record_pass_step
 {
   int *selected_{};
 
-  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/) const
-    -> vkexec::status
+  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
   {
     *selected_ = legacy_signature;
     return {};
@@ -187,8 +178,7 @@ struct dual_record_pass_step
 
   auto record(vkexec::context & /*ctx*/,
     VkCommandBuffer /*cmd*/,
-    vkexec::detail::pass_cleanup & /*cleanup*/,
-    vkexec::pass_recording_info const & /*info*/) const -> vkexec::status
+    vkexec::detail::pass_recording_info const & /*info*/) const -> vkexec::status
   {
     *selected_ = context_signature;
     return {};
@@ -200,11 +190,8 @@ struct dual_record_pass_step
 
 template<class AfterGpu> [[nodiscard]] auto make_empty_pass_step(AfterGpu after_gpu)
 {
-  return vkexec::detail::make_callback_pass_step(
-    [](vkexec::context & /*host*/,
-      VkCommandBuffer /*cmd*/,
-      vkexec::detail::pass_cleanup & /*cleanup*/) -> vkexec::status { return {}; },
-    std::move(after_gpu));
+  return vkexec::test::make_callback_pass_step(
+    [](vkexec::context & /*host*/, VkCommandBuffer /*cmd*/) -> vkexec::status { return {}; }, std::move(after_gpu));
 }
 
 struct release_flag
@@ -235,7 +222,7 @@ template<class Sender, class CompletionTag>
 concept advertises_completion_scheduler =
   requires(Sender const &sndr) { stdexec::get_completion_scheduler<CompletionTag>(stdexec::get_env(sndr)); };
 
-using move_only_graph_t = vkexec::pass_sequence_sender<move_only_pass_step>;
+using move_only_graph_t = vkexec::detail::pass_sequence_sender<move_only_pass_step>;
 
 template<class Graph>
 concept rvalue_connectable_graph = requires(Graph graph, completion_probe_receiver receiver) {
@@ -250,7 +237,7 @@ template<class Sender, class Closure>
 concept pipeable_with =
   requires(Sender &&sender, Closure &&closure) { std::forward<Sender>(sender) | std::forward<Closure>(closure); };
 
-using move_only_closure_t = decltype(vkexec::make_pass_adaptor(std::declval<move_only_pass_step>()));
+using move_only_closure_t = decltype(vkexec::test::recording_step(std::declval<move_only_pass_step>()));
 
 static_assert(vkexec::detail::static_pass_step<move_only_pass_step>);
 static_assert(std::move_constructible<move_only_graph_t>);
@@ -269,17 +256,17 @@ static_assert(std::same_as<vkexec::detail::submit_and_wait_sender::completion_si
   stdexec::
     completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(vkexec::error), stdexec::set_stopped_t()>>);
 
-static_assert(
-  noexcept(std::declval<vkexec::pass_sequence_sender<> const &>().connect(std::declval<completion_probe_receiver>())));
+static_assert(noexcept(
+  std::declval<vkexec::detail::pass_sequence_sender<> const &>().connect(std::declval<completion_probe_receiver>())));
 
-static_assert(advertises_completion_scheduler<vkexec::pass_sequence_sender<>, stdexec::set_value_t>);
-static_assert(!advertises_completion_scheduler<vkexec::pass_sequence_sender<>, stdexec::set_error_t>);
+static_assert(advertises_completion_scheduler<vkexec::detail::pass_sequence_sender<>, stdexec::set_value_t>);
+static_assert(!advertises_completion_scheduler<vkexec::detail::pass_sequence_sender<>, stdexec::set_error_t>);
 
 static_assert(!advertises_completion_scheduler<vkexec::detail::enter_submit_scope_sender, stdexec::set_value_t>);
 static_assert(!advertises_completion_scheduler<vkexec::detail::submit_and_wait_sender, stdexec::set_value_t>);
 static_assert(!advertises_completion_scheduler<vkexec::detail::submit_fence_sender, stdexec::set_value_t>);
 
 static_assert(vkexec::vkexec_predecessor<vkexec::schedule_sender>);
-static_assert(vkexec::vkexec_predecessor<vkexec::pass_sequence_sender<>>);
+static_assert(vkexec::vkexec_predecessor<vkexec::detail::pass_sequence_sender<>>);
 
 #endif// VKEXEC_TEST_SCHEDULER_TEST_SUPPORT_HPP

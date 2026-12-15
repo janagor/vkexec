@@ -185,9 +185,9 @@ namespace {
         ctx, allocator, asset_dir / "bonza" / texture_path, frames_to_run.uncompressed()));
     }
     auto uploads = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
-                   | vkexec::record([&ctx, &textures](VkCommandBuffer cmd) -> void {
+                   | vkexec::record([&textures](VkCommandBuffer cmd) -> void {
                        for (auto const &texture : textures) {
-                         vkexec::examples::record_ktx_texture_upload(ctx, cmd, texture);
+                         vkexec::examples::record_ktx_texture_upload(cmd, texture);
                        }
                      });
     vkexec::examples::sync_wait_graph(std::move(uploads));

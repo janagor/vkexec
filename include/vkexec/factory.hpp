@@ -8,7 +8,6 @@
 //! accept any allocator modeling the required resource protocol.
 
 #include <vkexec/buffer.hpp>
-#include <vkexec/compute_pipeline.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/image_view.hpp>
 #include <vkexec/resource_allocator.hpp>

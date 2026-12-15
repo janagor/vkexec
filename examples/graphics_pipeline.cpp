@@ -1,20 +1,17 @@
 #include "graphics_pipeline.hpp"
+#include "native_descriptors.hpp"
 
 #include "load_gltf_mesh.hpp"
 #include "sync_wait_helpers.hpp"
 
 #include <vkexec/error_helpers.hpp>
-#include <vkexec/pipeline.hpp>
-#include <vkexec/resource_table.hpp>
 #include <vulkan/vulkan_core.h>
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <utility>
 #include <vector>
 
 namespace vkexec::examples {
@@ -23,21 +20,6 @@ namespace {
   auto check_vk(VkResult result, char const *operation) -> void
   {
     if (result != VK_SUCCESS) { abort_with_error(make_vk_error(result, operation)); }
-  }
-
-  auto descriptor_type(resource_kind kind) -> VkDescriptorType
-  {
-    switch (kind) {
-    case resource_kind::storage_buffer:
-      return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    case resource_kind::storage_image:
-      return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    case resource_kind::sampled_image:
-      return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-    case resource_kind::sampler:
-      return VK_DESCRIPTOR_TYPE_SAMPLER;
-    }
-    fail_check("invalid graphics resource kind");
   }
 
   struct shader_module
@@ -196,15 +178,14 @@ namespace {
 
 struct graphics_pipeline::state
 {
-  explicit state(VkDevice device) : device_(device) {}
+  explicit state(VkDevice device) : device_(device), sets_(device) {}
   state(state const &) = delete;
   auto operator=(state const &) -> state & = delete;
   state(state &&) = delete;
   auto operator=(state &&) -> state & = delete;
 
   VkDevice device_;
-  VkDescriptorSetLayout set_layout_{ VK_NULL_HANDLE };
-  VkDescriptorPool pool_{ VK_NULL_HANDLE };
+  descriptor_sets sets_;
   VkDescriptorSet set_{ VK_NULL_HANDLE };
   VkPipelineLayout layout_{ VK_NULL_HANDLE };
   VkPipeline pipeline_{ VK_NULL_HANDLE };
@@ -213,48 +194,6 @@ struct graphics_pipeline::state
   {
     vkDestroyPipeline(device_, pipeline_, nullptr);
     vkDestroyPipelineLayout(device_, layout_, nullptr);
-    vkDestroyDescriptorPool(device_, pool_, nullptr);
-    vkDestroyDescriptorSetLayout(device_, set_layout_, nullptr);
-  }
-
-  auto allocate_descriptors(resource_table const &resources) -> void
-  {
-    std::vector<VkDescriptorSetLayoutBinding> bindings;
-    std::vector<VkDescriptorPoolSize> sizes;
-    for (auto const &binding : resources.entries()) {
-      auto const type = descriptor_type(binding.resource_.kind_);
-      bindings.push_back({ .binding = binding.slot_,
-        .descriptorType = type,
-        .descriptorCount = 1,
-        .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-        .pImmutableSamplers = nullptr });
-      auto found = std::ranges::find(sizes, type, &VkDescriptorPoolSize::type);
-      if (found != sizes.end()) {
-        ++found->descriptorCount;
-      } else {
-        sizes.push_back({ .type = type, .descriptorCount = 1 });
-      }
-    }
-    VkDescriptorSetLayoutCreateInfo layout_info{};
-    layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layout_info.bindingCount = static_cast<std::uint32_t>(bindings.size());
-    layout_info.pBindings = bindings.data();
-    check_vk(vkCreateDescriptorSetLayout(device_, &layout_info, nullptr, &set_layout_), "vkCreateDescriptorSetLayout");
-
-    VkDescriptorPoolCreateInfo pool_info{};
-    pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pool_info.maxSets = 1;
-    pool_info.poolSizeCount = static_cast<std::uint32_t>(sizes.size());
-    pool_info.pPoolSizes = sizes.data();
-    check_vk(vkCreateDescriptorPool(device_, &pool_info, nullptr, &pool_), "vkCreateDescriptorPool");
-
-    VkDescriptorSetAllocateInfo alloc{};
-    alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    alloc.descriptorPool = pool_;
-    alloc.descriptorSetCount = 1;
-    alloc.pSetLayouts = &set_layout_;
-    check_vk(vkAllocateDescriptorSets(device_, &alloc, &set_), "vkAllocateDescriptorSets");
-    write_resource_descriptors(device_, set_, resources.entries());
   }
 };
 
@@ -263,15 +202,18 @@ graphics_pipeline::graphics_pipeline(VkDevice device,
   pipeline_settings settings,
   std::span<std::uint32_t const> vertex_spirv,
   std::span<std::uint32_t const> fragment_spirv,
-  resource_table const &resources)
+  std::span<descriptor_binding const> resources)
   : state_(std::make_unique<state>(device))
 {
-  if (!resources.empty()) { state_->allocate_descriptors(resources); }
+  if (!resources.empty()) {
+    state_->sets_.initialize(descriptor_types(resources), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 1);
+    state_->set_ = state_->sets_.allocate(resources);
+  }
   VkPipelineLayoutCreateInfo layout_info{};
   layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
   if (!resources.empty()) {
     layout_info.setLayoutCount = 1;
-    layout_info.pSetLayouts = &state_->set_layout_;
+    layout_info.pSetLayouts = &state_->sets_.layout_;
   }
   check_vk(vkCreatePipelineLayout(device, &layout_info, nullptr, &state_->layout_), "vkCreatePipelineLayout");
 
@@ -288,16 +230,6 @@ auto graphics_pipeline::operator=(graphics_pipeline &&) noexcept -> graphics_pip
 auto graphics_pipeline::handle() const noexcept -> VkPipeline { return state_->pipeline_; }
 auto graphics_pipeline::layout() const noexcept -> VkPipelineLayout { return state_->layout_; }
 auto graphics_pipeline::descriptors() const noexcept -> VkDescriptorSet { return state_->set_; }
-
-auto storage_resources(std::span<storage_binding const> buffers) -> resource_table
-{
-  std::vector<resource_binding> resources;
-  resources.reserve(buffers.size());
-  for (auto const &buffer : buffers) {
-    resources.push_back({ .slot_ = buffer.binding_, .resource_ = buffer_resource(buffer.buffer_, buffer.byte_size_) });
-  }
-  return resource_table{ std::move(resources) };
-}
 
 auto set_viewport(VkCommandBuffer cmd, VkExtent2D extent) -> void
 {

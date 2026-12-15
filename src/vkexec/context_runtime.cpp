@@ -1,6 +1,9 @@
+#include <vkexec/detail/submission_id.hpp>
+
 #include <VkBootstrap.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <exception>
 #include <future>
@@ -75,26 +78,14 @@ detail::context_state::~context_state()
   }
 }
 
+auto detail::allocate_submission_id() noexcept -> std::uint64_t
+{
+  static std::atomic<std::uint64_t> next_id{ 1 };
+  return next_id.fetch_add(1, std::memory_order_relaxed);
+}
+
 auto context::lock_queue(VkQueue queue) const -> queue_guard
 { return queue_guard{ impl_->queue_synchronization_.state(queue) }; }
-
-auto detail::descriptor_pool_access::lock(context const &ctx, VkDescriptorPool pool) -> std::unique_lock<std::mutex>
-{ return std::unique_lock{ *ctx.impl_->descriptor_pool_synchronization_.state(pool) }; }
-
-auto detail::descriptor_pool_access::register_owned(context const &ctx, VkDescriptorPool pool) -> status
-{
-  if (pool == VK_NULL_HANDLE) { return {}; }
-#if VKEXEC_HAS_EXCEPTIONS
-  try {
-#endif
-    (void)ctx.impl_->descriptor_pool_synchronization_.state(pool);
-#if VKEXEC_HAS_EXCEPTIONS
-  } catch (...) {
-    return fail(unexpected_exception_error());
-  }
-#endif
-  return {};
-}
 
 auto context::acquire_command_pool(std::uint32_t family) -> result<VkCommandPool>
 {

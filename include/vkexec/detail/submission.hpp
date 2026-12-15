@@ -2,7 +2,6 @@
 #define VKEXEC_DETAIL_SUBMISSION_HPP
 
 #include <vkexec/detail/object_synchronization.hpp>
-#include <vkexec/detail/synchronization.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 

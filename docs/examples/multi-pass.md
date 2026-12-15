@@ -4,8 +4,8 @@ The compiled [`passes.cpp`](https://github.com/janagor/vkexec/blob/main/examples
 
 ```{literalinclude} ../../examples/passes.cpp
 :language: cpp
-:start-at: auto graph = stdexec::schedule(ctx->get_scheduler())
-:end-at: vkexec::examples::sync_wait_graph(graph);
+:start-at: auto dispatch =
+:end-at: compute_visible_to_host));
 ```
 
-`barrier::compute_to_compute()` orders the second dispatch after writes from the first. It does not create a host wait or a separate submission. See [Pass sequences](../concepts/pass-sequences.md) and [Barriers](../guides/barriers.md).
+The middle callback records a Vulkan memory barrier to make the first dispatch’s writes visible to the second. Both dispatches and the barrier share one submission. See [Pass sequences](../concepts/pass-sequences.md) and [Barriers](../guides/barriers.md).

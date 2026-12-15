@@ -1,11 +1,9 @@
+#include "compute_fixture.hpp"
 #include "test_helpers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vkexec/compute_pipeline.hpp>
-#include <vkexec/detail/pass_types.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/pipeline.hpp>
 #include <vkexec_profiling/profile_event.hpp>
 #include <vkexec_profiling/profiled.hpp>
 #include <vkexec_profiling/profiler.hpp>
@@ -19,8 +17,6 @@
 namespace {
 
 #include "shaders/compute_dispatch_tests/compute_spirv.hpp"
-constexpr std::uint32_t local_size = 1;
-constexpr std::size_t push_constant_size = 0;
 
 }// namespace
 
@@ -30,17 +26,13 @@ TEST_CASE("profiled compute dispatch reports a valid GPU sample", "[vkexec][prof
   auto profiler = vkexec::profiling::profiler::create(*ctx);
   REQUIRE(profiler);
   if (!profiler->supported(ctx->compute_queue_ref())) { SKIP("compute queue has no timestamp support"); }
-  auto pipeline = vkexec::test::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx,
-    compute_spirv,
-    vkexec::layout_desc{ .binding_kinds_ = {},
-      .binding_slots_ = {},
-      .bindings_ = {},
-      .push_constant_size_ = push_constant_size,
-      .specialization_ = {},
-      .local_size_ = { local_size, local_size, local_size } }));
-  auto bind = vkexec::bind_compute(pipeline.resources());
-  auto graph = stdexec::schedule(ctx->get_scheduler())
-               | vkexec::profiling::profiled(*profiler, "dispatch", vkexec::compute_pass(bind, vkexec::dispatch{}));
+  auto pipeline = vkexec::test::compute_fixture::make(ctx->device(), compute_spirv);
+  REQUIRE(pipeline);
+  auto dispatch = vkexec::record([handle = (*pipeline)->pipeline_](VkCommandBuffer cmd) -> void {
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, handle);
+    vkCmdDispatch(cmd, 1, 1, 1);
+  });
+  auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::profiling::profiled(*profiler, "dispatch", dispatch);
   auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(outcome));
   auto events = profiler->take_completed();

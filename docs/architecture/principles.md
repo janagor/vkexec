@@ -10,18 +10,18 @@ Building a pipeline describes work. It does not record commands or submit to a q
 
 ## Typed composition by default
 
-Semantic expressions and statically known pass sequences preserve concrete types through lowering. Runtime-variable command counts use ordinary C++ loops inside recording callbacks.
+Recording sequences preserve the concrete callable types through lowering. Runtime-variable command counts use ordinary C++ loops inside recording callbacks.
 
 ## GPU execution is asynchronous
 
 On successful submission, a pass sequence's `start()` returns without waiting for the GPU. Blocking belongs at an explicit synchronous consumer such as `sync_wait`.
 
-## Backend mechanisms stay behind semantic APIs
+## Native Vulkan commands
 
-Public algorithm names describe work. Descriptor and Vulkan capability mechanisms are selected during lowering or in their own modules.
+Recording callbacks use Vulkan handles and commands directly. Applications configure pipelines, descriptors, and Vulkan features before recording.
 
 ## Ownership is explicit
 
 Execution uses borrowed Vulkan handles. Owning wrappers and allocation protocols are separate layers. A context may own or adopt its instance and device.
 
-Core is not a replacement for stdexec, a universal Vulkan allocator, or a facade that hides Vulkan handles. It does not emulate every descriptor backend through another. Typed sequences record on one queue with explicit Vulkan synchronization.
+The core provides command recording and submission on one queue at a time. Applications supply the Vulkan synchronization required by their commands.

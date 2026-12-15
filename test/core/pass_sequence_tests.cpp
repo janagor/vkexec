@@ -1,9 +1,9 @@
+#include "recording_steps.hpp"
 #include "test_helpers.hpp"
 #include "vkexec/detail/pass_steps.hpp"
 #include "vkexec/submit_scope.hpp"
 
 #include <utility>
-#include <vkexec/barrier.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/result.hpp>
@@ -55,6 +55,9 @@ struct recording_receiver
 
   auto set_value() const && noexcept -> void { counts_->signal(counts_->values_); }
   auto set_error(vkexec::error const & /*error*/) const && noexcept -> void { counts_->signal(counts_->errors_); }
+#if VKEXEC_HAS_EXCEPTIONS
+  auto set_error(std::exception_ptr /*exception*/) const && noexcept -> void { counts_->signal(counts_->errors_); }
+#endif
   auto set_stopped() const && noexcept -> void { counts_->signal(counts_->stopped_); }
 
   [[nodiscard]] auto get_env() const noexcept -> decltype(stdexec::prop{ stdexec::get_stop_token, token_ })
@@ -62,31 +65,29 @@ struct recording_receiver
 };
 }// namespace
 
-TEST_CASE("ordered sequence records passes around an explicit barrier", "[vkexec][gpu][sequence]")
-{
-  auto ctx = vkexec::test::require_context();
-  std::vector<int> order;
-  auto step = [&](int value) -> auto {
-    return vkexec::custom_pass([&, value](VkCommandBuffer) -> void { order.push_back(value); });
-  };
-  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::on_queue(ctx->compute_queue_ref()) | step(1)
-              | vkexec::barrier::compute_to_compute() | step(2) | step(3);
-  CHECK(order.empty());
-  auto result = vkexec::test::sync_wait_sender(std::move(work));
-  REQUIRE(vkexec::test::sync_wait_completed(result));
-  CHECK(order == std::vector<int>{ 1, 2, 3 });
-}
-
 TEST_CASE("explicit barrier callback records between surrounding passes", "[vkexec][gpu][sequence]")
 {
   auto ctx = vkexec::test::require_context();
   std::vector<int> order;
   auto step = [&](int value) -> auto {
-    return vkexec::custom_pass([&, value](VkCommandBuffer) -> void { order.push_back(value); });
+    return vkexec::record([&, value](VkCommandBuffer) -> void { order.push_back(value); });
   };
-  auto barrier = vkexec::custom_pass([&](VkCommandBuffer cmd) -> vkexec::status {
+  auto barrier = vkexec::record([&](VkCommandBuffer cmd) -> void {
     order.push_back(barrier_marker);
-    return vkexec::barrier::compute_to_compute(*ctx, cmd);
+    VkMemoryBarrier dependency{};
+    dependency.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    dependency.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    dependency.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(cmd,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+      0,
+      1,
+      &dependency,
+      0,
+      nullptr,
+      0,
+      nullptr);
   });
   auto work = stdexec::schedule(ctx->get_scheduler()) | step(1) | barrier | step(2) | step(3);
   auto result = vkexec::test::sync_wait_sender(std::move(work));
@@ -99,7 +100,7 @@ TEST_CASE("runtime recording loop is lazy and when_all runs both senders", "[vke
   auto ctx = vkexec::test::require_context();
   std::atomic<int> recorded{};
   auto make = [&]() -> auto {
-    return stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([&](VkCommandBuffer) -> void {
+    return stdexec::schedule(ctx->get_scheduler()) | vkexec::record([&](VkCommandBuffer) -> void {
       for (int index = 0; index < recording_iterations; ++index) { recorded.fetch_add(1, std::memory_order_relaxed); }
     });
   };
@@ -118,7 +119,7 @@ TEST_CASE("pre-start sequence cancellation records and submits nothing", "[vkexe
   source.request_stop();
   bool recorded = false;
   auto work =
-    stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([&](VkCommandBuffer) -> void { recorded = true; });
+    stdexec::schedule(ctx->get_scheduler()) | vkexec::record([&](VkCommandBuffer) -> void { recorded = true; });
   auto operation =
     stdexec::connect(std::move(work), recording_receiver{ .counts_ = &counts, .token_ = source.get_token() });
   stdexec::start(operation);
@@ -132,12 +133,12 @@ TEST_CASE("after-GPU failure reports error and prevents later success callbacks"
 {
   auto ctx = vkexec::test::require_context();
   bool skipped = true;
-  auto record = [](vkexec::context &, VkCommandBuffer, vkexec::detail::pass_cleanup &) -> vkexec::status { return {}; };
+  auto record = [](vkexec::context &, VkCommandBuffer) -> vkexec::status { return {}; };
   auto work =
     stdexec::schedule(ctx->get_scheduler())
-    | vkexec::make_pass_adaptor(vkexec::detail::make_callback_pass_step(
+    | vkexec::test::recording_step(vkexec::test::make_callback_pass_step(
       record, []() -> vkexec::status { return vkexec::fail(vkexec::errc::invalid_argument, "after-GPU failure"); }))
-    | vkexec::make_pass_adaptor(vkexec::detail::make_callback_pass_step(record, [&]() -> void { skipped = false; }));
+    | vkexec::test::recording_step(vkexec::test::make_callback_pass_step(record, [&]() -> void { skipped = false; }));
   auto result = vkexec::test::sync_wait_sender(std::move(work));
   REQUIRE(result.failed());
   CHECK(result.error_->detail_ == "after-GPU failure");

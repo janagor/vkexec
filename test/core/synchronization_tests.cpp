@@ -4,7 +4,6 @@
 
 #include <vkexec/detail/object_synchronization.hpp>
 #include <vkexec/detail/submission.hpp>
-#include <vkexec/detail/synchronization.hpp>
 #include <vkexec/queue_submit.hpp>
 
 #include <vulkan/vulkan_core.h>
@@ -43,15 +42,6 @@ TEST_CASE("object synchronization blocks one handle without blocking another", "
   other.join();
   REQUIRE_FALSE(same_acquired.load());
   REQUIRE(other_acquired.load());
-}
-
-TEST_CASE("empty barrier stages use top or bottom of pipe only with empty access", "[vkexec][sync]")
-{
-  using vkexec::detail::legacy_scope_stage;
-  REQUIRE(legacy_scope_stage(0, 0, true).value() == VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
-  REQUIRE(legacy_scope_stage(0, 0, false).value() == VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
-  REQUIRE_FALSE(legacy_scope_stage(0, VK_ACCESS_SHADER_READ_BIT, true));
-  REQUIRE_FALSE(vkexec::detail::validate_scope(0, VK_ACCESS_SHADER_READ_BIT));
 }
 
 TEST_CASE("legacy submission validates wait and signal stages", "[vkexec][sync]")

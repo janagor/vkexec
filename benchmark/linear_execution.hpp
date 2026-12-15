@@ -3,7 +3,6 @@
 #include "../test/support/recording_buffer.hpp"
 #include "../test/support/recording_compute.hpp"
 #include <benchmark/benchmark.h>
-#include <vkexec/barrier.hpp>
 #include <vkexec/factory.hpp>
 #include <vkexec/record_into.hpp>
 #include <vkexec/recorded_sequence.hpp>
@@ -104,7 +103,7 @@ auto record_iteration(benchmark::State &state, context &ctx, Record const &recor
 {
   // Library submission retires its own sequence. record_into recordings are retired below.
   if (submit && !manual) {
-    auto result = try_sync_wait(stdexec::schedule(ctx.get_scheduler()) | custom_pass(record));
+    auto result = try_sync_wait(stdexec::schedule(ctx.get_scheduler()) | vkexec::record(record));
     if (!result.has_value()) {
       state.SkipWithError("sequence execution failed");
       return iteration_result::failed;
@@ -120,13 +119,10 @@ auto record_iteration(benchmark::State &state, context &ctx, Record const &recor
   auto scope = expected_take(opened);
   external_recording retained;
   if (manual) {
-    if (!record(scope.cmd_)) {
-      state.SkipWithError("recording failed");
-      return iteration_result::failed;
-    }
+    record(scope.cmd_);
   } else {
     auto result =
-      record_into(ctx, scope.cmd_, stdexec::schedule(ctx.get_scheduler()) | custom_pass(record), { scope.queue_ });
+      record_into(ctx, scope.cmd_, stdexec::schedule(ctx.get_scheduler()) | vkexec::record(record), { scope.queue_ });
     if (!result) {
       state.SkipWithError("record_into failed");
       return iteration_result::failed;
@@ -154,36 +150,45 @@ auto record_iteration(benchmark::State &state, context &ctx, Record const &recor
   return submit_external(state, ctx, scope, retained) ? iteration_result::submitted : iteration_result::failed;
 }
 
-inline auto record_linear(context &ctx,
-  test::recording_buffer const &buffer,
-  test::recording_compute const &compute,
+inline auto record_linear(test::recording_buffer const &buffer,
+  test::compute_fixture const &compute,
   std::int64_t count,
-  bool manual,
   bool submit,
-  VkCommandBuffer cmd) -> status
+  VkCommandBuffer cmd) -> void
 {
+  VkMemoryBarrier dependency{};
+  dependency.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+  dependency.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+  dependency.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
   for (std::int64_t index = 0; index < count; ++index) {
-    if (index != 0) { VKEXEC_TRY(barrier::compute_to_compute(ctx, cmd)); }
-    if (manual) {
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, compute.bind_.pipeline_);
-      vkCmdBindDescriptorSets(
-        cmd, VK_PIPELINE_BIND_POINT_COMPUTE, compute.bind_.layout_, 0, 1, &compute.set_, 0, nullptr);
-      vkCmdDispatch(cmd, 1, 1, 1);
-    } else {
-      record_pass(cmd, compute.bind_, nullptr, 0, dispatch{});
+    if (index != 0) {
+      vkCmdPipelineBarrier(cmd,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        0,
+        1,
+        &dependency,
+        0,
+        nullptr,
+        0,
+        nullptr);
     }
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, compute.pipeline_);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, compute.layout_, 0, 1, &compute.set_, 0, nullptr);
+    vkCmdDispatch(cmd, 1, 1, 1);
   }
   if (submit) {
-    VKEXEC_TRY(buffer_barrier(ctx,
-      cmd,
-      buffer_barrier_params{ .buffer_ = buffer.buffer_,
-        .size_ = buffer.byte_size,
-        .src_stage_ = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-        .dst_stage_ = VK_PIPELINE_STAGE_HOST_BIT,
-        .src_access_ = VK_ACCESS_SHADER_WRITE_BIT,
-        .dst_access_ = VK_ACCESS_HOST_READ_BIT }));
+    VkBufferMemoryBarrier barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.buffer = buffer.buffer_;
+    barrier.size = buffer.byte_size;
+    vkCmdPipelineBarrier(
+      cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &barrier, 0, nullptr);
   }
-  return {};
 }
 
 inline auto compute_output_matches(std::span<std::uint32_t> words, std::int64_t count, std::uint64_t executed) -> bool
@@ -215,7 +220,7 @@ inline auto linear(benchmark::State &state, bool manual, bool submit) -> void
     return;
   }
   auto buffer = std::move(*allocated);
-  auto pipeline = test::recording_compute::make(*ctx, buffer->buffer_, buffer->byte_size);
+  auto pipeline = test::make_recording_compute(ctx->device(), buffer->buffer_, buffer->byte_size);
   if (!pipeline) {
     state.SkipWithError("compute pipeline failed");
     return;
@@ -229,9 +234,7 @@ inline auto linear(benchmark::State &state, bool manual, bool submit) -> void
   auto const words = std::span{ static_cast<std::uint32_t *>(mapped), buffer->byte_size / sizeof(std::uint32_t) };
   std::ranges::fill(words, initial_value);
   auto const count = state.range(0);
-  auto record = [&](VkCommandBuffer cmd) -> status {
-    return record_linear(*ctx, *buffer, *compute, count, manual, submit, cmd);
-  };
+  auto record = [&](VkCommandBuffer cmd) -> void { record_linear(*buffer, *compute, count, submit, cmd); };
   std::uint64_t executed = 0;
   bool failed = false;
   for (auto iteration : state) {

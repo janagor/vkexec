@@ -27,8 +27,7 @@ struct frame_execution
 
 using frame_executions = std::array<std::unique_ptr<frame_execution>, frames_in_flight>;
 
-[[nodiscard]] auto record_commands(vkexec::context &ctx,
-  frame_resources const &frame,
+auto record_commands(frame_resources const &frame,
   vkexec::examples::gltf_mesh_data const &scene,
   VkBuffer vertices,
   VkBuffer indices,
@@ -38,7 +37,7 @@ using frame_executions = std::array<std::unique_ptr<frame_execution>, frames_in_
   frame_phase phase,
   bool transfer,
   std::uint32_t graphics_family,
-  std::uint32_t compute_family) -> vkexec::status;
+  std::uint32_t compute_family) -> void;
 
 auto drain_frames(frame_executions &in_flight, vkexec::examples::smoke_frames *smoke = nullptr) -> void;
 

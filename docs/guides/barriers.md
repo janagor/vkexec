@@ -1,3 +1,5 @@
 # Barriers
 
-Place `barrier::compute_to_compute()` between passes with dependent accesses. It records a GPU memory and execution barrier in the same pass sequence. Barriers use legacy `vkCmdPipelineBarrier` with legacy stage and access flags. See the [compiled pass example](../examples/multi-pass.md).
+Record a native barrier between operations with dependent accesses. Use `vkCmdPipelineBarrier2` when synchronization2 is enabled, or `vkCmdPipelineBarrier` on a legacy device. Choose stages and access masks that match the producer and consumer. Placing the barrier in an adjacent `vkexec::record` callback keeps it in the same submission.
+
+The [multi-pass compute example](../examples/multi-pass.md) makes the first dispatch's storage-buffer writes visible to the second dispatch.

@@ -335,7 +335,7 @@ TEST_CASE("external graph recording performs no submissions or waits", "[vkexec]
   {
     dispatch_reset const installed{ dispatch, *ctx };
     thread_submit_calls = &submit_calls;
-    auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([](VkCommandBuffer) {});
+    auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::record([](VkCommandBuffer) {});
     auto recorded = vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { scope.queue_ });
     thread_submit_calls = nullptr;
     REQUIRE(recorded);

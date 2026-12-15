@@ -1,3 +1,4 @@
+#include "recording_steps.hpp"
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
 #include <catch2/catch_test_macros.hpp>
@@ -13,9 +14,7 @@
 
 #include "scheduler_test_support.hpp"
 #include "test_helpers.hpp"
-#include "vkexec/barrier.hpp"
 #include "vkexec/context.hpp"
-#include "vkexec/detail/pass_types.hpp"
 #include "vkexec/detail/sender_expr.hpp"
 #include "vkexec/pass.hpp"
 #include "vkexec/queue_submit.hpp"// IWYU pragma: keep
@@ -51,7 +50,7 @@ TEST_CASE("semantic pass expression preserves predecessor value completion sched
 {
   vkexec::scheduler const sched{ nullptr };
   auto pred = sched.schedule() | stdexec::then([]() -> void {});
-  auto const sndr = pred | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 });
+  auto const sndr = pred | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
 
   STATIC_REQUIRE(stdexec::sender<decltype(sndr)>);
   auto const completion = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(sndr));
@@ -61,25 +60,26 @@ TEST_CASE("semantic pass expression preserves predecessor value completion sched
 TEST_CASE("pass closures compose independently from a sender", "[vkexec][scheduler]")
 {
   vkexec::scheduler const sched{ nullptr };
-  auto pipeline = vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 })
-                  | vkexec::barrier::compute_to_compute()
-                  | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 });
+  auto pipeline = vkexec::record([](VkCommandBuffer /*cmd*/) -> void {})
+                  | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {})
+                  | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
   auto sndr = sched.schedule() | pipeline;
   auto second = sched.schedule() | pipeline;
   STATIC_REQUIRE(stdexec::sender<decltype(sndr)>);
   STATIC_REQUIRE(vkexec::detail::is_sender_expr_v<decltype(sndr)>);
-  STATIC_REQUIRE(std::same_as<vkexec::detail::expression_tag_t<decltype(sndr)>, vkexec::compute_pass_t>);
+  STATIC_REQUIRE(std::same_as<vkexec::detail::expression_tag_t<decltype(sndr)>, vkexec::detail::native_record_t>);
   auto lowered = stdexec::transform_sender(sndr, stdexec::env<>{});
   auto second_lowered = stdexec::transform_sender(second, stdexec::env<>{});
   REQUIRE(!lowered.state_);
   REQUIRE(!second_lowered.state_);
 }
 
-TEST_CASE("compute pass direct and pipe forms produce the same sender", "[vkexec][scheduler]")
+TEST_CASE("native recording direct and pipe forms produce the same sender", "[vkexec][scheduler]")
 {
   vkexec::scheduler const sched{ nullptr };
-  auto direct = vkexec::compute_pass(sched.schedule(), vkexec::compute_bind{}, vkexec::dispatch{});
-  auto piped = sched.schedule() | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{});
+  auto native = vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
+  auto direct = native(sched.schedule());
+  auto piped = sched.schedule() | native;
 
   STATIC_REQUIRE(std::same_as<decltype(direct), decltype(piped)>);
   STATIC_REQUIRE(vkexec::detail::is_sender_expr_v<decltype(direct)>);
@@ -90,20 +90,20 @@ TEST_CASE("compute pass direct and pipe forms produce the same sender", "[vkexec
 TEST_CASE("semantic pass expressions fuse into one typed sequence", "[vkexec][scheduler]")
 {
   vkexec::scheduler const sched{ nullptr };
-  auto expr = sched.schedule() | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{})
-              | vkexec::barrier::compute_to_compute()
-              | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{});
+  auto expr = sched.schedule() | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {})
+              | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {})
+              | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
   auto sndr = stdexec::transform_sender(expr, stdexec::env<>{});
 
   STATIC_REQUIRE(std::tuple_size_v<std::remove_cvref_t<decltype(sndr.steps_)>> == 3);
-  REQUIRE(std::get<0>(sndr.steps_).bind_.pipeline_ == VK_NULL_HANDLE);
+  REQUIRE(!sndr.state_);
 }
 
 TEST_CASE("semantic pass expressions materialize across a then boundary", "[vkexec][scheduler]")
 {
   using expr_t = decltype(stdexec::schedule(std::declval<vkexec::scheduler>()) | stdexec::then([]() noexcept -> void {})
-                          | vkexec::make_pass_adaptor(std::declval<counting_pass_step>())
-                          | vkexec::make_pass_adaptor(std::declval<counting_pass_step>()));
+                          | vkexec::test::recording_step(std::declval<counting_pass_step>())
+                          | vkexec::test::recording_step(std::declval<counting_pass_step>()));
 
   STATIC_REQUIRE(stdexec::sender<expr_t>);
   using lowered_t = decltype(stdexec::transform_sender(std::declval<expr_t>(), stdexec::env<>{}));
@@ -173,8 +173,7 @@ TEST_CASE("record preserves explicit queue identity across a then boundary", "[v
   auto const env = stdexec::env<>{};
   // pass.hpp includes the implementation tail after declaring the sender types.
   // NOLINTBEGIN(misc-include-cleaner)
-  auto chain =
-    vkexec::detail::collect_pass_chain(vkexec::detail::normalize_vkexec_expression(std::move(next), env), env);
+  auto chain = vkexec::detail::collect_pass_chain(std::move(next), env);
   // NOLINTEND(misc-include-cleaner)
   REQUIRE(chain.queue_.has_value());
   CHECK(chain.queue_->family_ == alternate_family);
@@ -225,18 +224,18 @@ TEST_CASE("pass composition retains each concrete step type", "[vkexec][pass]")
   vkexec::scheduler const sched{ nullptr };
 
   auto graph = stdexec::transform_sender(
-    stdexec::schedule(sched) | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 }),
-    stdexec::env<>{});
+    stdexec::schedule(sched) | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}), stdexec::env<>{});
   STATIC_REQUIRE(vkexec::detail::is_pass_sequence_sender_v<decltype(graph)>);
   STATIC_REQUIRE(std::tuple_size_v<decltype(graph.steps_)> == 1);
 
-  auto graph2 = stdexec::transform_sender(std::move(graph) | vkexec::barrier::compute_to_compute(), stdexec::env<>{});
+  auto graph2 = stdexec::transform_sender(
+    std::move(graph) | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}), stdexec::env<>{});
   STATIC_REQUIRE(vkexec::detail::is_pass_sequence_sender_v<decltype(graph2)>);
   STATIC_REQUIRE(std::tuple_size_v<decltype(graph2.steps_)> == 2);
   STATIC_REQUIRE(!std::same_as<decltype(graph), decltype(graph2)>);
 
   auto graph3 = stdexec::transform_sender(
-    std::move(graph2) | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 }), stdexec::env<>{});
+    std::move(graph2) | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}), stdexec::env<>{});
   STATIC_REQUIRE(vkexec::detail::is_pass_sequence_sender_v<decltype(graph3)>);
   STATIC_REQUIRE(std::tuple_size_v<decltype(graph3.steps_)> == 3);
   STATIC_REQUIRE(!std::same_as<decltype(graph2), decltype(graph3)>);

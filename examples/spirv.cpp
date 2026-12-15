@@ -1,17 +1,19 @@
+#include "native_compute.hpp"
+#include "native_descriptors.hpp"
 #include "sync_wait_helpers.hpp"
 #include <vkexec/buffer.hpp>
-#include <vkexec/compute_pipeline.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/pipeline.hpp>
 
 #include <stdexec/execution.hpp>
+#include <vulkan/vulkan_core.h>
 
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <utility>
 
 namespace {
 constexpr std::size_t element_count = 1024;
@@ -46,33 +48,27 @@ static auto run() -> int
   auto input = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, initial));
   auto output = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, 0.0F));
 
-  using enum vkexec::buffer_access;
-  auto pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx,
-    scale_spirv,
-    vkexec::layout_desc{
-      .binding_kinds_ = {},
-      .binding_slots_ = {},
-      .bindings_ = { readonly, writeonly },
-      .push_constant_size_ = sizeof(host_push),
-      .specialization_ = {},
-      .local_size_ = { local_size_x, 1, 1 },
-    }));
-
-  std::array<vkexec::storage_binding, 2> const buffers{
-    vkexec::storage_binding{ .buffer_ = input.vk_buffer(), .byte_size_ = input.size() * sizeof(float), .binding_ = 0 },
-    vkexec::storage_binding{
-      .buffer_ = output.vk_buffer(), .byte_size_ = output.size() * sizeof(float), .binding_ = 1 },
+  using vkexec::examples::storage_buffer;
+  std::array const bindings{ storage_buffer(input.handle(), input.byte_size()),
+    storage_buffer(output.handle(), output.byte_size()) };
+  vkexec::examples::native_compute const pipe{
+    ctx->device(), scale_spirv, vkexec::examples::descriptor_types(bindings), sizeof(host_push)
   };
-  auto bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(pipe, buffers));
+  auto *const set = pipe.allocate(bindings);
 
   host_push push{};
   push.xform_.at(0) = scale;
   push.addr_ = placeholder_bda;
   push.count_ = static_cast<std::uint32_t>(element_count);
 
-  auto graph = stdexec::schedule(ctx->get_scheduler())
-               | vkexec::compute_pass(bound, push, static_cast<std::uint32_t>(element_count));
-  vkexec::examples::sync_wait_graph(graph);
+  auto graph =
+    stdexec::schedule(ctx->get_scheduler()) | vkexec::record([&pipe, set, push](VkCommandBuffer cmd) -> void {
+      pipe.bind(cmd, set);
+      vkCmdPushConstants(cmd, pipe.layout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+      vkCmdDispatch(cmd, (static_cast<std::uint32_t>(element_count) + local_size_x - 1) / local_size_x, 1, 1);
+    });
+  vkexec::examples::sync_wait_graph(std::move(graph) | vkexec::record(vkexec::examples::compute_visible_to_host));
+  if (auto result = output.resource().invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
 
   float const expected = initial * scale;
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)

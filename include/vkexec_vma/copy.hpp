@@ -2,7 +2,6 @@
 #define VKEXEC_VMA_COPY_HPP
 
 #include <vkexec/context.hpp>
-#include <vkexec/copy.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>
 
