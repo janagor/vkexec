@@ -10,9 +10,9 @@
 #include <vkexec/pass.hpp>
 #include <vulkan/vulkan_core.h>
 
+#include "example_error.hpp"
 #include "glfw_window.hpp"
 #include "load_gltf_mesh.hpp"
-#include "sync_wait_helpers.hpp"
 #include "vkexec/queue_context.hpp"
 
 namespace {
@@ -38,7 +38,7 @@ static auto run() -> int
     .title_ = "vkexec mesh",
     .validation_layers_ = true,
     .depth_ = true });
-  auto mesh_data = vkexec::examples::sync_wait_value(vkexec::examples::load_gltf_mesh(gltf_path));
+  auto mesh_data = vkexec::examples::require_value(vkexec::examples::load_gltf_mesh(gltf_path));
 
   auto vertices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.physical_device(),
     win.ctx().device(),
@@ -82,7 +82,7 @@ static auto run() -> int
           vkCmdDrawIndexed(cmd, count, 1, 0, 0, 0);
           vkCmdEndRenderPass(cmd);
         });
-    vkexec::examples::sync_wait_graph(std::move(work));
+    if (!stdexec::sync_wait(std::move(work))) { ::vkexec::examples::fail_check("Vulkan execution stopped"); }
     win.present(*image);
   }
   win.wait_idle();

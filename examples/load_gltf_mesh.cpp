@@ -19,9 +19,9 @@ namespace vkexec::examples::detail {
 
 static auto accessor_at(tg3_model const &model, std::int32_t accessor_index) -> vkexec::result<tg3_accessor const *>
 {
-  if (accessor_index < 0) { return fail(errc::out_of_range, "gltf accessor index out of range"); }
+  if (accessor_index < 0) { return fail(std::errc::result_out_of_range, "gltf accessor index out of range"); }
   if (std::cmp_greater_equal(accessor_index, model.accessors_count)) {
-    return fail(errc::out_of_range, "gltf accessor index out of range");
+    return fail(std::errc::result_out_of_range, "gltf accessor index out of range");
   }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   return &model.accessors[static_cast<std::size_t>(accessor_index)];
@@ -30,9 +30,9 @@ static auto accessor_at(tg3_model const &model, std::int32_t accessor_index) -> 
 static auto buffer_view_at(tg3_model const &model, std::int32_t buffer_view_index)
   -> vkexec::result<tg3_buffer_view const *>
 {
-  if (buffer_view_index < 0) { return fail(errc::out_of_range, "gltf buffer view index out of range"); }
+  if (buffer_view_index < 0) { return fail(std::errc::result_out_of_range, "gltf buffer view index out of range"); }
   if (std::cmp_greater_equal(buffer_view_index, model.buffer_views_count)) {
-    return fail(errc::out_of_range, "gltf buffer view index out of range");
+    return fail(std::errc::result_out_of_range, "gltf buffer view index out of range");
   }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   return &model.buffer_views[static_cast<std::size_t>(buffer_view_index)];
@@ -40,9 +40,9 @@ static auto buffer_view_at(tg3_model const &model, std::int32_t buffer_view_inde
 
 static auto buffer_at(tg3_model const &model, std::int32_t buffer_index) -> vkexec::result<tg3_buffer const *>
 {
-  if (buffer_index < 0) { return fail(errc::out_of_range, "gltf buffer index out of range"); }
+  if (buffer_index < 0) { return fail(std::errc::result_out_of_range, "gltf buffer index out of range"); }
   if (std::cmp_greater_equal(buffer_index, model.buffers_count)) {
-    return fail(errc::out_of_range, "gltf buffer index out of range");
+    return fail(std::errc::result_out_of_range, "gltf buffer index out of range");
   }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   return &model.buffers[static_cast<std::size_t>(buffer_index)];
@@ -52,19 +52,19 @@ static auto accessor_bytes(tg3_model const &model, std::int32_t accessor_index)
   -> vkexec::result<std::span<std::uint8_t const>>
 {
   if (accessor_index < 0 || std::cmp_greater_equal(accessor_index, model.accessors_count)) {
-    return fail(errc::out_of_range, "gltf accessor index out of range");
+    return fail(std::errc::result_out_of_range, "gltf accessor index out of range");
   }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   tg3_accessor const &accessor = model.accessors[static_cast<std::size_t>(accessor_index)];
-  if (accessor.buffer_view < 0) { return fail(errc::parse_error, "gltf accessor missing buffer view"); }
+  if (accessor.buffer_view < 0) { return fail(std::errc::illegal_byte_sequence, "gltf accessor missing buffer view"); }
   if (std::cmp_greater_equal(accessor.buffer_view, model.buffer_views_count)) {
-    return fail(errc::out_of_range, "gltf buffer view index out of range");
+    return fail(std::errc::result_out_of_range, "gltf buffer view index out of range");
   }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   tg3_buffer_view const &view = model.buffer_views[static_cast<std::size_t>(accessor.buffer_view)];
-  if (view.buffer < 0) { return fail(errc::parse_error, "gltf buffer view missing buffer"); }
+  if (view.buffer < 0) { return fail(std::errc::illegal_byte_sequence, "gltf buffer view missing buffer"); }
   if (std::cmp_greater_equal(view.buffer, model.buffers_count)) {
-    return fail(errc::out_of_range, "gltf buffer index out of range");
+    return fail(std::errc::result_out_of_range, "gltf buffer index out of range");
   }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   tg3_buffer const &buffer = model.buffers[static_cast<std::size_t>(view.buffer)];
@@ -73,12 +73,12 @@ static auto accessor_bytes(tg3_model const &model, std::int32_t accessor_index)
   int const component_size = tg3_component_size(accessor.component_type);
   int const component_count = tg3_num_components(accessor.type);
   if (component_size < 0 || component_count < 0) {
-    return fail(errc::parse_error, "gltf accessor has invalid component layout");
+    return fail(std::errc::illegal_byte_sequence, "gltf accessor has invalid component layout");
   }
   std::size_t const byte_length = static_cast<std::size_t>(accessor.count) * static_cast<std::size_t>(component_size)
                                   * static_cast<std::size_t>(component_count);
   if (offset + byte_length > buffer.data.count) {
-    return fail(errc::parse_error, "gltf accessor exceeds buffer bounds");
+    return fail(std::errc::illegal_byte_sequence, "gltf accessor exceeds buffer bounds");
   }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   return std::span<std::uint8_t const>{ buffer.data.data + offset, byte_length };
@@ -92,20 +92,22 @@ static auto read_vec3_positions(tg3_model const &model, std::int32_t accessor_in
   tg3_accessor const &accessor = *accessor_result.value();
 
   if (accessor.type != gltf_type_vec3 || accessor.component_type != gltf_component_float) {
-    return fail(errc::parse_error, "gltf POSITION accessor must be VEC3/float");
+    return fail(std::errc::illegal_byte_sequence, "gltf POSITION accessor must be VEC3/float");
   }
-  if (accessor.buffer_view < 0) { return fail(errc::parse_error, "gltf POSITION accessor missing buffer view"); }
+  if (accessor.buffer_view < 0) {
+    return fail(std::errc::illegal_byte_sequence, "gltf POSITION accessor missing buffer view");
+  }
   auto view_result = buffer_view_at(model, accessor.buffer_view);
   if (!view_result) { return fail(view_result); }
   tg3_buffer_view const &view = *view_result.value();
 
-  if (view.buffer < 0) { return fail(errc::parse_error, "gltf POSITION buffer view missing buffer"); }
+  if (view.buffer < 0) { return fail(std::errc::illegal_byte_sequence, "gltf POSITION buffer view missing buffer"); }
   auto buffer_result = buffer_at(model, view.buffer);
   if (!buffer_result) { return fail(buffer_result); }
   tg3_buffer const &buffer = *buffer_result.value();
 
   int const stride = tg3_accessor_byte_stride(&accessor, &view);
-  if (stride <= 0) { return fail(errc::parse_error, "gltf POSITION accessor has invalid byte stride"); }
+  if (stride <= 0) { return fail(std::errc::illegal_byte_sequence, "gltf POSITION accessor has invalid byte stride"); }
 
   std::span<std::uint8_t const> const bytes(buffer.data.data, buffer.data.count);
   std::size_t const base_offset =
@@ -115,7 +117,7 @@ static auto read_vec3_positions(tg3_model const &model, std::int32_t accessor_in
     std::array<float, mesh_vertex_components> values{};
     std::size_t const byte_offset = base_offset + (index * static_cast<std::size_t>(stride));
     if (byte_offset + sizeof(values) > bytes.size()) {
-      return fail(errc::parse_error, "gltf POSITION accessor exceeds buffer bounds");
+      return fail(std::errc::illegal_byte_sequence, "gltf POSITION accessor exceeds buffer bounds");
     }
     std::memcpy(values.data(), bytes.subspan(byte_offset, sizeof(values)).data(), sizeof(values));
     positions.at(index) = vec3{ .x_ = values.at(0), .y_ = values.at(1), .z_ = values.at(2) };
@@ -131,20 +133,22 @@ static auto read_vec3_normals(tg3_model const &model, std::int32_t accessor_inde
   tg3_accessor const &accessor = *accessor_result.value();
 
   if (accessor.type != gltf_type_vec3 || accessor.component_type != gltf_component_float) {
-    return fail(errc::parse_error, "gltf NORMAL accessor must be VEC3/float");
+    return fail(std::errc::illegal_byte_sequence, "gltf NORMAL accessor must be VEC3/float");
   }
-  if (accessor.buffer_view < 0) { return fail(errc::parse_error, "gltf NORMAL accessor missing buffer view"); }
+  if (accessor.buffer_view < 0) {
+    return fail(std::errc::illegal_byte_sequence, "gltf NORMAL accessor missing buffer view");
+  }
   auto view_result = buffer_view_at(model, accessor.buffer_view);
   if (!view_result) { return fail(view_result); }
   tg3_buffer_view const &view = *view_result.value();
 
-  if (view.buffer < 0) { return fail(errc::parse_error, "gltf NORMAL buffer view missing buffer"); }
+  if (view.buffer < 0) { return fail(std::errc::illegal_byte_sequence, "gltf NORMAL buffer view missing buffer"); }
   auto buffer_result = buffer_at(model, view.buffer);
   if (!buffer_result) { return fail(buffer_result); }
   tg3_buffer const &buffer = *buffer_result.value();
 
   int const stride = tg3_accessor_byte_stride(&accessor, &view);
-  if (stride <= 0) { return fail(errc::parse_error, "gltf NORMAL accessor has invalid byte stride"); }
+  if (stride <= 0) { return fail(std::errc::illegal_byte_sequence, "gltf NORMAL accessor has invalid byte stride"); }
 
   std::span<std::uint8_t const> const bytes(buffer.data.data, buffer.data.count);
   std::size_t const base_offset =
@@ -155,7 +159,7 @@ static auto read_vec3_normals(tg3_model const &model, std::int32_t accessor_inde
     std::array<float, mesh_vertex_components> values{};
     std::size_t const byte_offset = base_offset + (index * static_cast<std::size_t>(stride));
     if (byte_offset + sizeof(values) > bytes.size()) {
-      return fail(errc::parse_error, "gltf NORMAL accessor exceeds buffer bounds");
+      return fail(std::errc::illegal_byte_sequence, "gltf NORMAL accessor exceeds buffer bounds");
     }
     std::memcpy(values.data(), bytes.subspan(byte_offset, sizeof(values)).data(), sizeof(values));
     normals.at(index) = vec3{ .x_ = values.at(0), .y_ = values.at(1), .z_ = values.at(2) };
@@ -171,7 +175,8 @@ static auto read_vec2_texcoords(tg3_model const &model, std::int32_t accessor_in
   tg3_accessor const &accessor = *accessor_result.value();
   if (accessor.type != gltf_type_vec2 || accessor.component_type != gltf_component_float
       || static_cast<std::size_t>(accessor.count) != expected_count) {
-    return fail(errc::parse_error, "gltf TEXCOORD_0 accessor must be VEC2/float with one value per vertex");
+    return fail(
+      std::errc::illegal_byte_sequence, "gltf TEXCOORD_0 accessor must be VEC2/float with one value per vertex");
   }
   auto view_result = buffer_view_at(model, accessor.buffer_view);
   if (!view_result) { return fail(view_result); }
@@ -180,7 +185,7 @@ static auto read_vec2_texcoords(tg3_model const &model, std::int32_t accessor_in
   if (!buffer_result) { return fail(buffer_result); }
   tg3_buffer const &buffer = *buffer_result.value();
   int const stride = tg3_accessor_byte_stride(&accessor, &view);
-  if (stride <= 0) { return fail(errc::parse_error, "gltf TEXCOORD_0 accessor has invalid stride"); }
+  if (stride <= 0) { return fail(std::errc::illegal_byte_sequence, "gltf TEXCOORD_0 accessor has invalid stride"); }
   std::span<std::uint8_t const> const bytes(buffer.data.data, buffer.data.count);
   std::size_t const base_offset =
     static_cast<std::size_t>(view.byte_offset) + static_cast<std::size_t>(accessor.byte_offset);
@@ -188,7 +193,7 @@ static auto read_vec2_texcoords(tg3_model const &model, std::int32_t accessor_in
   for (std::size_t index = 0; index < expected_count; ++index) {
     std::size_t const offset = base_offset + (index * static_cast<std::size_t>(stride));
     if (offset + sizeof(texcoords.front()) > bytes.size()) {
-      return fail(errc::parse_error, "gltf TEXCOORD_0 accessor exceeds buffer bounds");
+      return fail(std::errc::illegal_byte_sequence, "gltf TEXCOORD_0 accessor exceeds buffer bounds");
     }
     std::memcpy(
       texcoords.at(index).data(), bytes.subspan(offset, sizeof(texcoords.front())).data(), sizeof(texcoords.front()));
@@ -207,7 +212,7 @@ static auto read_indices(tg3_model const &model, std::int32_t accessor_index)
       || (accessor.component_type != gltf_component_unsigned_int
           && accessor.component_type != gltf_component_unsigned_short
           && accessor.component_type != gltf_component_unsigned_byte)) {
-    return fail(errc::parse_error, "gltf indices accessor must be unsigned scalar");
+    return fail(std::errc::illegal_byte_sequence, "gltf indices accessor must be unsigned scalar");
   }
   auto bytes_result = accessor_bytes(model, accessor_index);
   if (!bytes_result) { return fail(bytes_result); }
@@ -252,8 +257,8 @@ static auto append_primitive(tg3_model const &model,
   if (mode != gltf_mode_triangles) { return {}; }
 
   std::int32_t const position_accessor = find_primitive_attribute(primitive, "POSITION");
-  if (position_accessor < 0) { return fail(errc::parse_error, "gltf primitive missing POSITION"); }
-  if (primitive.indices < 0) { return fail(errc::parse_error, "gltf primitive missing indices"); }
+  if (position_accessor < 0) { return fail(std::errc::illegal_byte_sequence, "gltf primitive missing POSITION"); }
+  if (primitive.indices < 0) { return fail(std::errc::illegal_byte_sequence, "gltf primitive missing indices"); }
 
   auto local_positions_result = read_vec3_positions(model, position_accessor);
   if (!local_positions_result) { return fail(local_positions_result); }
@@ -411,7 +416,7 @@ static auto format_tg3_errors(tg3_error_stack const *errors) -> std::string
 
 namespace vkexec::examples {
 
-auto detail::load_gltf_mesh_factory::operator()() const -> vkexec::result<gltf_mesh_data>
+auto load_gltf_mesh(std::string const &path, bool fit_to_clip_space) -> result<gltf_mesh_data>
 {
   tinygltf3::Model model;
   tinygltf3::ErrorStack errors;
@@ -419,24 +424,26 @@ auto detail::load_gltf_mesh_factory::operator()() const -> vkexec::result<gltf_m
   tg3_parse_options_init(&options);
 
   tg3_error_code const parse_error =
-    tg3_parse_file(model.get(), errors.get(), path_.c_str(), static_cast<std::uint32_t>(path_.size()), &options);
+    tg3_parse_file(model.get(), errors.get(), path.c_str(), static_cast<std::uint32_t>(path.size()), &options);
   if (parse_error != TG3_OK || errors.has_error()) {
-    return fail(errc::io_error, "tinygltf failed to load " + path_ + ": " + format_tg3_errors(errors.get()));
+    return fail(
+      std::errc::io_error, "tinygltf failed to load " + path + ": " + detail::format_tg3_errors(errors.get()));
   }
 
   tg3_model const &gltf = *model.get();
   gltf_mesh_data mesh_data{};
-  mat4 const identity = identity_matrix();
-  if (gltf.scenes_count == 0) { return fail(errc::parse_error, "gltf file has no scenes"); }
+  auto const identity = detail::identity_matrix();
+  if (gltf.scenes_count == 0) { return fail(std::errc::illegal_byte_sequence, "gltf file has no scenes"); }
   int const scene_index = gltf.default_scene >= 0 ? gltf.default_scene : 0;
   if (std::cmp_greater_equal(scene_index, gltf.scenes_count)) {
-    return fail(errc::parse_error, "gltf default scene index out of range");
+    return fail(std::errc::illegal_byte_sequence, "gltf default scene index out of range");
   }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   tg3_scene const &scene = gltf.scenes[static_cast<std::size_t>(scene_index)];
   for (std::uint32_t node_index = 0; node_index < scene.nodes_count; ++node_index) {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    if (auto status = traverse_nodes(gltf, scene.nodes[node_index], identity, mesh_data, fit_to_clip_space_); !status) {
+    if (auto status = detail::traverse_nodes(gltf, scene.nodes[node_index], identity, mesh_data, fit_to_clip_space);
+      !status) {
       return fail(status);
     }
   }
@@ -453,7 +460,7 @@ auto detail::load_gltf_mesh_factory::operator()() const -> vkexec::result<gltf_m
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     std::int32_t const image_index = gltf.textures[static_cast<std::size_t>(texture_index)].source;
     if (image_index < 0 || std::cmp_greater_equal(image_index, gltf.images_count)) {
-      return fail(errc::parse_error, "gltf material texture has no image");
+      return fail(std::errc::illegal_byte_sequence, "gltf material texture has no image");
     }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     tg3_str const uri = gltf.images[static_cast<std::size_t>(image_index)].uri;
@@ -461,9 +468,9 @@ auto detail::load_gltf_mesh_factory::operator()() const -> vkexec::result<gltf_m
   }
 
   if (mesh_data.vertices_.empty() || mesh_data.indices_.empty()) {
-    return fail(errc::empty_result, "gltf file contained no triangle geometry");
+    return fail(std::errc::no_message, "gltf file contained no triangle geometry");
   }
-  if (fit_to_clip_space_) { fit_mesh_to_clip_space(mesh_data.vertices_); }
+  if (fit_to_clip_space) { detail::fit_mesh_to_clip_space(mesh_data.vertices_); }
   return mesh_data;
 }
 

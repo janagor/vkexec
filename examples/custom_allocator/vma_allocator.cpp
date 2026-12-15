@@ -52,7 +52,7 @@ auto vma_allocator::make(VkInstance instance, VkPhysicalDevice physical, VkDevic
 auto vma_allocator::allocate_readback(VkDeviceSize size) const -> result<buffer_type>
 {
   if (size == 0 || size > std::numeric_limits<std::size_t>::max()) {
-    return fail(errc::invalid_argument, "readback buffer size is invalid");
+    return fail(std::errc::invalid_argument, "readback buffer size is invalid");
   }
   VkBufferCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;

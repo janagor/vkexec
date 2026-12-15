@@ -1,9 +1,9 @@
+#include "example_error.hpp"
 #include "frame.hpp"
 #include "glfw_window.hpp"
 #include "graphics_pipeline.hpp"
 #include "load_gltf_mesh.hpp"
 #include "scene.hpp"
-#include "sync_wait_helpers.hpp"
 #include <utility>
 #include <vulkan/vulkan_core.h>
 

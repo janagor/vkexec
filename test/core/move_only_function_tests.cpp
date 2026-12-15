@@ -81,7 +81,7 @@ struct throwing_stop
 
 struct nothrow_done
 {
-  auto operator()(std::optional<vkexec::error> &&failure, bool /*stopped*/) noexcept -> void
+  auto operator()(std::optional<vkexec::detail::fence_error> &&failure, bool /*stopped*/) noexcept -> void
   {
     auto consumed = std::move(failure);
     (void)consumed;
@@ -90,7 +90,7 @@ struct nothrow_done
 
 struct throwing_done
 {
-  auto operator()(std::optional<vkexec::error> &&failure, bool /*stopped*/) -> void
+  auto operator()(std::optional<vkexec::detail::fence_error> &&failure, bool /*stopped*/) -> void
   {
     auto consumed = std::move(failure);
     (void)consumed;
@@ -106,7 +106,7 @@ struct throwing_destructor_done
   auto operator=(throwing_destructor_done &&) -> throwing_destructor_done & = default;
   // NOLINTNEXTLINE(hicpp-use-equals-default,modernize-use-equals-default)
   ~throwing_destructor_done() noexcept(false) {}
-  auto operator()(std::optional<vkexec::error> &&failure, bool /*stopped*/) noexcept -> void
+  auto operator()(std::optional<vkexec::detail::fence_error> &&failure, bool /*stopped*/) noexcept -> void
   {
     auto consumed = std::move(failure);
     (void)consumed;
@@ -114,15 +114,12 @@ struct throwing_destructor_done
 };
 
 template<class Task>
-concept host_enqueuable = requires(vkexec::queue_context &ctx, Task task) {
-  ::vkexec::detail::context_access::enqueue_host(ctx, std::move(task));
-};
+concept host_enqueuable =
+  requires(vkexec::queue_context &ctx, Task task) { vkexec::detail::post_host(&ctx, std::move(task)); };
 
-template<class Token, class Done>
-concept fence_enqueuable = requires(vkexec::queue_context &ctx, Token token, Done done) {
-  ::vkexec::detail::context_access::enqueue_fence_wait(
-    ctx, VK_NULL_HANDLE, VK_NULL_HANDLE, std::move(token), std::move(done));
-  ::vkexec::detail::context_access::prepare_borrowed_fence_wait(ctx, vkexec::detail::stop_fn{}, std::move(done));
+template<class Done>
+concept fence_submittable = requires(vkexec::queue_context &ctx, Done done) {
+  ::vkexec::detail::submit_fenced(ctx, VK_NULL_HANDLE, vkexec::detail::stop_fn{}, std::move(done));
 };
 
 using task_fn = vkexec::detail::host_task_fn;
@@ -144,17 +141,17 @@ static_assert(noexcept(std::declval<stop_fn &>()()));
 static_assert(std::constructible_from<done_fn, nothrow_done>);
 static_assert(!std::constructible_from<done_fn, throwing_done>);
 static_assert(!std::constructible_from<done_fn, throwing_destructor_done>);
-static_assert(noexcept(std::declval<done_fn &>()(std::declval<std::optional<vkexec::error> &&>(), false)));
+static_assert(
+  noexcept(std::declval<done_fn &>()(std::declval<std::optional<vkexec::detail::fence_error> &&>(), false)));
 static_assert(host_enqueuable<nothrow_task>);
 static_assert(!host_enqueuable<throwing_task>);
 static_assert(!host_enqueuable<throwing_destructor_task>);
 static_assert(!stdexec::stoppable_token<throwing_stop_token>);
 static_assert(throwing_stop_token{} == throwing_stop_token{});
-static_assert(!fence_enqueuable<throwing_stop_token, nothrow_done>);
 static_assert(stdexec::stoppable_token<stdexec::inplace_stop_token>);
-static_assert(fence_enqueuable<stdexec::inplace_stop_token, nothrow_done>);
-static_assert(!fence_enqueuable<stdexec::inplace_stop_token, throwing_done>);
-static_assert(!fence_enqueuable<stdexec::inplace_stop_token, throwing_destructor_done>);
+static_assert(fence_submittable<nothrow_done>);
+static_assert(!fence_submittable<throwing_done>);
+static_assert(!fence_submittable<throwing_destructor_done>);
 
 TEST_CASE("noexcept move-only callback moves and invokes", "[vkexec][callback]")
 {

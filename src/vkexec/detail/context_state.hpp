@@ -15,7 +15,7 @@ namespace vkexec::detail {
 struct context_state
 {
   context_state(VkDevice device, VkQueue queue, std::uint32_t family)
-    : device_(device), queue_(queue), family_(family), completion_waiter_(device, queue, queue_mutex_)
+    : device_(device), queue_(queue), family_(family), completion_waiter_(device)
   {}
 
   ~context_state();

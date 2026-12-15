@@ -22,7 +22,7 @@ namespace {
   {
     auto message = failed.error().message();
     if (failed.vk_result() != VK_SUCCESS) { return fail(failed.vk_result(), std::move(message)); }
-    return fail(errc::unsupported, std::move(message));
+    return fail(std::errc::operation_not_supported, std::move(message));
   }
 
   auto configure_extra_queue(vkb::DeviceBuilder &builder,
@@ -108,7 +108,9 @@ auto native_device::make(device_options const &options) -> result<native_device>
   auto const family = std::ranges::find_if(families, [required](VkQueueFamilyProperties const &properties) -> bool {
     return properties.queueCount != 0 && (properties.queueFlags & required) != 0;
   });
-  if (family == families.end()) { return fail(errc::unsupported, "requested Vulkan queue family unavailable"); }
+  if (family == families.end()) {
+    return fail(std::errc::operation_not_supported, "requested Vulkan queue family unavailable");
+  }
   auto const family_index = static_cast<std::uint32_t>(family - families.begin());
 
   vkb::DeviceBuilder device_builder{ physical };

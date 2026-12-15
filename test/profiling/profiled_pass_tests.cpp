@@ -9,9 +9,7 @@
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
 #include <vkexec/queue_submit.hpp>
-#include <vkexec/record_into.hpp>
 #include <vkexec/result.hpp>
-#include <vkexec/submit_scope.hpp>
 #include <vkexec_profiling/profile_event.hpp>
 #include <vkexec_profiling/profiled.hpp>
 #include <vkexec_profiling/profiler.hpp>
@@ -79,8 +77,8 @@ TEST_CASE("unprofiled steps do not opt into profiling publication", "[vkexec][pr
   bool called = false;
   auto graph = stdexec::schedule(ctx->get_scheduler())
                | vkexec::test::recording_step(unrelated_publish_step{ .called_ = &called });
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(outcome));
+  auto outcome = stdexec::sync_wait(std::move(graph));
+  REQUIRE(outcome.has_value());
   REQUIRE_FALSE(called);
 }
 
@@ -97,8 +95,8 @@ TEST_CASE("profiled primitive passes publish after static graph completion", "[v
   auto pass = []() -> auto { return vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}); };
   auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::profiling::profiled(*profiler, "first", pass())
                | vkexec::profiling::profiled(*profiler, "second", pass());
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(outcome));
+  auto outcome = stdexec::sync_wait(std::move(graph));
+  REQUIRE(outcome.has_value());
   auto events = profiler->take_completed();
   constexpr std::size_t region_count = 2;
   REQUIRE(events.size() == region_count);
@@ -122,10 +120,9 @@ TEST_CASE("profiled graph rejects a profiler from another device", "[vkexec][pro
     stdexec::schedule(graph_context->get_scheduler())
     | vkexec::profiling::profiled(
       *profiler, "foreign-device", vkexec::record([&recorded](VkCommandBuffer /*cmd*/) -> void { ++recorded; }));
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(outcome.failed());
-  REQUIRE(outcome.error_.has_value());
-  REQUIRE(outcome.error_.value().code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
+  auto failure = vkexec::test::capture_sender_error(std::move(graph));
+  REQUIRE(failure);
+  REQUIRE(failure->code_ == std::make_error_code(std::errc::invalid_argument));
   REQUIRE(recorded == 0);
   REQUIRE(profiler->take_completed().empty());
 }
@@ -143,10 +140,10 @@ TEST_CASE("copying a profiled graph gives each execution its own queries", "[vke
                | vkexec::profiling::profiled(*profiler, "copy", vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}));
   static_assert(std::copy_constructible<decltype(graph)>);
   auto second = graph;
-  auto first_result = vkexec::test::sync_wait_sender(std::move(graph));
-  auto second_result = vkexec::test::sync_wait_sender(std::move(second));
-  REQUIRE(vkexec::test::sync_wait_completed(first_result));
-  REQUIRE(vkexec::test::sync_wait_completed(second_result));
+  auto first_result = stdexec::sync_wait(std::move(graph));
+  auto second_result = stdexec::sync_wait(std::move(second));
+  REQUIRE(first_result.has_value());
+  REQUIRE(second_result.has_value());
   auto events = profiler->take_completed();
   constexpr std::size_t execution_count = 2;
   REQUIRE(events.size() == execution_count);
@@ -201,13 +198,12 @@ TEST_CASE("query capacity errors release unsubmitted graph allocations", "[vkexe
   auto pass = []() -> auto { return vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}); };
   auto failed_graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::profiling::profiled(*profiler, "first", pass())
                       | vkexec::profiling::profiled(*profiler, "second", pass());
-  auto failed = vkexec::test::sync_wait_sender(std::move(failed_graph));
-  REQUIRE(failed.failed());
+  REQUIRE(vkexec::test::capture_sender_error(std::move(failed_graph)));
   REQUIRE(profiler->take_completed().empty());
 
   auto retry = stdexec::schedule(ctx->get_scheduler()) | vkexec::profiling::profiled(*profiler, "retry", pass());
-  auto completed = vkexec::test::sync_wait_sender(std::move(retry));
-  REQUIRE(vkexec::test::sync_wait_completed(completed));
+  auto completed = stdexec::sync_wait(std::move(retry));
+  REQUIRE(completed.has_value());
   REQUIRE(profiler->take_completed().size() == 1);
 }
 
@@ -221,19 +217,18 @@ TEST_CASE("recording failure releases a profiled query pair", "[vkexec][profilin
     SKIP("compute queue has no timestamp support");
   }
   auto failing = vkexec::test::make_callback_pass_step([](vkexec::queue_context &, VkCommandBuffer) -> vkexec::status {
-    return vkexec::fail(vkexec::errc::invalid_argument, "injected recording failure");
+    return vkexec::fail(std::errc::invalid_argument, "injected recording failure");
   });
   auto graph = stdexec::schedule(ctx->get_scheduler())
                | vkexec::profiling::profiled(*profiler, "failed", vkexec::test::recording_step(failing));
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(outcome.failed());
+  REQUIRE(vkexec::test::capture_sender_error(std::move(graph)));
   REQUIRE(profiler->take_completed().empty());
 
   auto retry =
     stdexec::schedule(ctx->get_scheduler())
     | vkexec::profiling::profiled(*profiler, "retry", vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}));
-  auto completed = vkexec::test::sync_wait_sender(std::move(retry));
-  REQUIRE(vkexec::test::sync_wait_completed(completed));
+  auto completed = stdexec::sync_wait(std::move(retry));
+  REQUIRE(completed.has_value());
   REQUIRE(profiler->take_completed().size() == 1);
 }
 
@@ -251,8 +246,8 @@ TEST_CASE("original after-GPU callback runs before publishing", "[vkexec][profil
       [&callback_ran]() -> void { callback_ran = true; });
   auto graph = stdexec::schedule(ctx->get_scheduler())
                | vkexec::profiling::profiled(*profiler, "callback", vkexec::test::recording_step(step));
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(outcome));
+  auto outcome = stdexec::sync_wait(std::move(graph));
+  REQUIRE(outcome.has_value());
   REQUIRE(callback_ran);
   REQUIRE(profiler->take_completed().size() == 1);
 }
@@ -273,41 +268,7 @@ TEST_CASE("later after-GPU callback failure suppresses completed samples", "[vke
   auto graph = stdexec::schedule(ctx->get_scheduler())
                | vkexec::profiling::profiled(*profiler, "first", vkexec::test::recording_step(first))
                | vkexec::profiling::profiled(*profiler, "second", vkexec::test::recording_step(second));
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(outcome.failed());
+  REQUIRE_THROWS_AS(stdexec::sync_wait(std::move(graph)), std::runtime_error);
   REQUIRE(profiler->take_completed().empty());
 }
 #endif
-
-
-TEST_CASE("external graph profiling publishes only after explicit completion", "[vkexec][profiling][record_into][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device());
-  REQUIRE(profiler);
-  if (!profiler->supported(vkexec::detail::context_access::queue_info(*ctx))) {
-    SKIP("compute queue has no timestamp support");
-  }
-  auto opened = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(opened);
-  auto scope = vkexec::expected_take(opened);
-  auto pass = []() -> auto {
-    return vkexec::record([](VkCommandBuffer command_buffer) -> void { (void)command_buffer; });
-  };
-  auto graph = stdexec::schedule(ctx->get_scheduler())
-               | vkexec::profiling::profiled(*profiler, "external first", pass())
-               | vkexec::profiling::profiled(*profiler, "external second", pass());
-  auto recorded =
-    vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { vkexec::detail::context_access::queue_info(*ctx) });
-  REQUIRE(recorded);
-  CHECK(profiler->take_completed().empty());
-  REQUIRE(scope.end_recording());
-  REQUIRE(vkexec::detail::context_access::submit_and_wait(*ctx, scope.cmd_));
-  CHECK(profiler->take_completed().empty());
-  REQUIRE(recorded->mark_submitted());
-  REQUIRE(recorded->complete());
-  auto events = profiler->take_completed();
-  REQUIRE(events.size() == 2);
-  CHECK(events.at(0).submission_id_ == events.at(1).submission_id_);
-  CHECK(events.at(0).region_index_ != events.at(1).region_index_);
-}

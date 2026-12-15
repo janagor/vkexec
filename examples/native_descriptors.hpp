@@ -1,7 +1,7 @@
 #ifndef VKEXEC_EXAMPLES_NATIVE_DESCRIPTORS_HPP
 #define VKEXEC_EXAMPLES_NATIVE_DESCRIPTORS_HPP
 
-#include "sync_wait_helpers.hpp"
+#include "example_error.hpp"
 
 #include <vkexec/error_helpers.hpp>
 #include <vulkan/vulkan_core.h>

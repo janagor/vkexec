@@ -1,8 +1,8 @@
+#include "example_error.hpp"
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
 #include "native_device.hpp"
 #include "native_memory.hpp"
-#include "sync_wait_helpers.hpp"
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
 
@@ -77,7 +77,9 @@ static auto run() -> int
   });
   auto graph = stdexec::schedule(ctx.get_scheduler()) | dispatch(pass_params{ .value_ = add, .op_ = op_add })
                | dependency | dispatch(pass_params{ .value_ = scale, .op_ = op_mul });
-  vkexec::examples::sync_wait_graph(std::move(graph) | vkexec::record(vkexec::examples::compute_visible_to_host));
+  if (!stdexec::sync_wait(std::move(graph) | vkexec::record(vkexec::examples::compute_visible_to_host))) {
+    ::vkexec::examples::fail_check("Vulkan execution stopped");
+  }
   if (auto result = values.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
 
   float const expected = (initial + add) * scale;

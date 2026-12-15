@@ -12,13 +12,8 @@
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
 #include <vkexec/queue_submit.hpp>
-#include <vkexec/record_into.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
-#include <vkexec/sender.hpp>
-#include <vkexec/submit_scope.hpp>
-#include <vkexec/sync_wait.hpp>
-#include <vkexec/sync_wait_outcome.hpp>
 
 namespace vkexec {}// namespace vkexec
 

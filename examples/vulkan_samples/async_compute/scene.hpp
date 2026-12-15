@@ -7,10 +7,10 @@
 #include "common/offscreen_target.hpp"
 #include "common/shader_loader.hpp"
 #include "common/smoke_frames.hpp"
+#include "example_error.hpp"
 #include "glfw_window.hpp"
 #include "graphics_pipeline.hpp"
 #include "load_gltf_mesh.hpp"
-#include "sync_wait_helpers.hpp"
 
 #include "native_compute.hpp"
 #include "native_memory.hpp"

@@ -35,8 +35,8 @@ TEST_CASE("profiled compute dispatch reports a valid GPU sample", "[vkexec][prof
     vkCmdDispatch(cmd, 1, 1, 1);
   });
   auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::profiling::profiled(*profiler, "dispatch", dispatch);
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(outcome));
+  auto outcome = stdexec::sync_wait(std::move(graph));
+  REQUIRE(outcome.has_value());
   auto events = profiler->take_completed();
   constexpr std::size_t sample_count = 1;
   REQUIRE(events.size() == sample_count);

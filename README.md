@@ -32,7 +32,7 @@ Keep borrowed handles valid through GPU completion. The [compiled compute exampl
 - Developers supply barriers, image layout transitions, and cross-submission synchronization explicitly.
 - `start()` queues native recording and submission on the context host agent. Value completion follows GPU retirement.
 - A standalone `schedule` sender submits a fenced marker to its queue and completes after it retires.
-- `sync_wait()` is an explicit blocking boundary.
+- `stdexec::sync_wait()` is an explicit blocking boundary.
 
 ## What vkexec provides
 
@@ -90,6 +90,3 @@ Compiled programs live in [`examples/`](examples/). The [examples guide](docs/ex
 ## License
 
 [Apache License 2.0](LICENSE).
-
-Caller-owned command buffers can record typed sequences with
-[`vkexec::record_into()`](docs/record_into.md), retaining temporary resources until explicit completion.

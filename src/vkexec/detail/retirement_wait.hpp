@@ -29,20 +29,6 @@ inline constexpr std::uint32_t retirement_wait_attempts = 3;
   std::terminate();
 }
 
-[[nodiscard]] inline auto wait_for_queue_retirement(VkQueue queue, PFN_vkQueueWaitIdle wait = vkQueueWaitIdle) noexcept
-  -> VkResult
-{
-  VkResult first_failure = VK_SUCCESS;
-  for (std::uint32_t attempt = 0; attempt < retirement_wait_attempts; ++attempt) {
-    VkResult const result = wait(queue);
-    if (result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST) {
-      return first_failure == VK_SUCCESS ? result : first_failure;
-    }
-    if (first_failure == VK_SUCCESS) { first_failure = result; }
-  }
-  std::terminate();
-}
-
 }// namespace vkexec::detail
 
 #endif// VKEXEC_DETAIL_RETIREMENT_WAIT_HPP

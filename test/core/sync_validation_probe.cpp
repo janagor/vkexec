@@ -1,3 +1,4 @@
+#include "command_buffer.hpp"
 #include "native_device.hpp"
 #include "recording_buffer.hpp"
 #include <atomic>
@@ -8,8 +9,6 @@
 #include <utility>
 #include <vkexec/queue_context.hpp>
 #include <vkexec/result.hpp>
-#include <vkexec/submit_scope.hpp>
-#include <vkexec/sync_wait.hpp>
 #include <vulkan/vk_platform.h>
 #include <vulkan/vulkan_core.h>
 
@@ -83,12 +82,10 @@ auto main() -> int
   auto allocated = vkexec::test::recording_buffer::make(made->physical_device(), ctx.device());
   if (!allocated) { return EXIT_FAILURE; }
   auto buffer = std::move(*allocated);
-  auto opened = vkexec::detail::submit_scope::open(ctx);
-  if (!opened) { return EXIT_FAILURE; }
-  auto scope = vkexec::expected_take(opened);
-  vkCmdFillBuffer(scope.cmd_, buffer->buffer_, 0, buffer->byte_size, first_fill_value);
-  vkCmdFillBuffer(scope.cmd_, buffer->buffer_, 0, buffer->byte_size, second_fill_value);
-  if (vkResetCommandBuffer(scope.cmd_, 0) != VK_SUCCESS) { return EXIT_FAILURE; }
+  vkexec::test::command_buffer commands{ ctx.device() };
+  if (commands.begin(ctx.queue_family()) != VK_SUCCESS) { return EXIT_FAILURE; }
+  vkCmdFillBuffer(commands.cmd_, buffer->buffer_, 0, buffer->byte_size, first_fill_value);
+  vkCmdFillBuffer(commands.cmd_, buffer->buffer_, 0, buffer->byte_size, second_fill_value);
   if (!detected.load()) {
     (void)std::fputs("Synchronization validation was NOT observed\n", stderr);
     return EXIT_FAILURE;

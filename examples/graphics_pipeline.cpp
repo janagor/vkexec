@@ -1,8 +1,8 @@
 #include "graphics_pipeline.hpp"
 #include "native_descriptors.hpp"
 
+#include "example_error.hpp"
 #include "load_gltf_mesh.hpp"
-#include "sync_wait_helpers.hpp"
 
 #include <vkexec/error_helpers.hpp>
 #include <vulkan/vulkan_core.h>

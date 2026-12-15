@@ -1,16 +1,20 @@
 #include <vkexec/detail/submission_id.hpp>
 
-#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
-#include <stdexcept>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
 #include <vkexec/config.hpp>
-#if !VKEXEC_HAS_EXCEPTIONS
+#if VKEXEC_HAS_EXCEPTIONS
+#include <stdexcept>
+#ifdef VKEXEC_TEST_VULKAN_DISPATCH
+#include <new>
+#endif
+#else
 #include <exception>
 #endif
 #include <vkexec/detail/submission.hpp>
@@ -109,107 +113,51 @@ auto queue_context::release_command_pool(VkCommandPool pool) noexcept -> void
 
 auto queue_context::host_agent_thread_id() const noexcept -> std::thread::id { return impl_->host_agent_.thread_id(); }
 
-auto queue_context::enqueue_fence_wait(VkSemaphore semaphore, VkFence fence, detail::stop_fn stop, detail::done_fn done)
-  -> status
-{ return impl_->completion_waiter_.enqueue(semaphore, fence, std::move(stop), std::move(done)); }
-
-auto queue_context::prepare_borrowed_fence_wait(detail::stop_fn stop, detail::done_fn done)
-  -> result<std::unique_ptr<detail::prepared_fence_wait>>
-{ return impl_->completion_waiter_.prepare(std::move(stop), std::move(done), false); }
-
-auto queue_context::enqueue_host(detail::host_task_fn task) -> status
-{ return impl_->host_agent_.enqueue(std::move(task)); }
-
 auto detail::post_host(queue_context *ctx, host_task_fn task) -> status
 {
-  if (ctx == nullptr) { return fail(errc::invalid_argument, "scheduler has no queue context"); }
+  if (ctx == nullptr) { return fail(std::errc::invalid_argument, "scheduler has no queue context"); }
   return ctx->impl_->host_agent_.post(std::move(task));
 }
 
-auto detail::submit_queue_marker(queue_context &ctx, stop_fn stop, done_fn done) -> status
+auto detail::submit_fenced(queue_context &ctx, VkCommandBuffer cmd, stop_fn stop, done_fn done) -> status
 {
-  auto prepared = ctx.impl_->completion_waiter_.prepare(std::move(stop), std::move(done), true);
-  if (!prepared) { return fail(prepared); }
+  auto &waiter = ctx.impl_->completion_waiter_;
+#if VKEXEC_HAS_EXCEPTIONS && defined(VKEXEC_TEST_VULKAN_DISPATCH)
+  if (auto dispatch = current_test_vulkan_dispatch();
+    dispatch && dispatch->device_ == ctx.device() && dispatch->fail_enqueue_ != nullptr && dispatch->fail_enqueue_()) {
+    throw std::bad_alloc{};
+  }
+#endif
+  completion_waiter::pending_submission prepared;
+  prepared.push_back(completion_waiter::job{ .stop_requested_ = std::move(stop), .on_done_ = std::move(done) });
   VkFence fence{ VK_NULL_HANDLE };
+  VkResult submitted{};
   {
     auto const guard = ctx.lock_queue();
     VkFenceCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     if (auto created = vkCreateFence(ctx.device(), &info, nullptr, &fence); created != VK_SUCCESS) {
-      return fail(created, "vkCreateFence failed for schedule");
+      return fail(created, "vkCreateFence failed");
     }
-    if (auto submitted = dispatch_queue_submit(ctx.queue(), 0, nullptr, fence); submitted != VK_SUCCESS) {
-      vkDestroyFence(ctx.device(), fence, nullptr);
-      return fail(submitted, "vkQueueSubmit failed for schedule");
-    }
-  }
-  (*prepared)->arm(fence);
-  return {};
-}
 
-auto queue_context::submit_and_wait(VkCommandBuffer cmd) const -> status
-{
-  VkFenceCreateInfo fence_info{};
-  fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-  VkFence fence{ VK_NULL_HANDLE };
-  if (VkResult const create_result = vkCreateFence(device(), &fence_info, nullptr, &fence);
-    create_result != VK_SUCCESS) {
-    return fail(create_result, "vkCreateFence failed");
+    VkSubmitInfo submission{};
+    submission.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submission.commandBufferCount = 1;
+    submission.pCommandBuffers = &cmd;
+    bool const marker = cmd == VK_NULL_HANDLE;
+    submitted = dispatch_queue_submit(ctx.queue(), marker ? 0U : 1U, marker ? nullptr : &submission, fence);
   }
-
-  std::array<VkCommandBuffer, 1> const commands{ cmd };
-  auto submitted = submit(queue_submit{ .command_buffers_ = commands, .fence_ = fence });
-  if (!submitted) {
-    vkDestroyFence(device(), fence, nullptr);
-    return submitted;
+  if (submitted == VK_ERROR_DEVICE_LOST) {
+    // Vulkan treats loss as an accepted submission for resource lifetime.
+    // Wait on the host agent outside the queue lock before reclaiming anything.
+    (void)wait_for_retirement(ctx.device(), 1, &fence, dispatch_wait_for_fences);
   }
-  if (VkResult const wait_result = detail::dispatch_wait_for_fences(device(), 1, &fence, VK_TRUE, UINT64_MAX);
-    wait_result != VK_SUCCESS) {
-    // A failed wait does not prove that a submitted command buffer has retired.
-    // The test dispatch can fail this call while real GPU work remains pending.
-    // Keep the fence and command buffer alive unless the real wait confirms retirement.
-    (void)detail::wait_for_retirement(device(), 1, &fence);
-    vkDestroyFence(device(), fence, nullptr);
-    return fail(wait_result, "vkWaitForFences failed");
+  if (submitted != VK_SUCCESS) {
+    vkDestroyFence(ctx.device(), fence, nullptr);
+    return fail(error{ .code_ = make_vk_error_code(submitted), .detail_ = {} });
   }
-  vkDestroyFence(device(), fence, nullptr);
-  return {};
-}
-
-auto queue_context::submit_async(VkCommandBuffer cmd, VkSemaphore *out_semaphore, VkFence *out_fence) const -> status
-{
-  if (out_semaphore == nullptr) { return fail(errc::invalid_argument, "submit_async requires out_semaphore"); }
-
-  VkSemaphoreCreateInfo semaphore_info{};
-  semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-  VkSemaphore sem{ VK_NULL_HANDLE };
-  if (VkResult const sem_result = vkCreateSemaphore(device(), &semaphore_info, nullptr, &sem);
-    sem_result != VK_SUCCESS) {
-    return fail(sem_result, "vkCreateSemaphore failed");
-  }
-
-  VkFence fence{ VK_NULL_HANDLE };
-  if (out_fence != nullptr) {
-    VkFenceCreateInfo fence_info{};
-    fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    if (VkResult const fence_result = vkCreateFence(device(), &fence_info, nullptr, &fence);
-      fence_result != VK_SUCCESS) {
-      vkDestroySemaphore(device(), sem, nullptr);
-      return fail(fence_result, "vkCreateFence failed");
-    }
-    *out_fence = fence;
-  }
-
-  std::array<VkCommandBuffer, 1> const commands{ cmd };
-  std::array<semaphore_submit, 1> const signals{ semaphore_submit{ .semaphore_ = sem } };
-  auto submitted = submit(queue_submit{ .command_buffers_ = commands, .signals_ = signals, .fence_ = fence });
-  if (!submitted) {
-    vkDestroySemaphore(device(), sem, nullptr);
-    if (fence != VK_NULL_HANDLE) { vkDestroyFence(device(), fence, nullptr); }
-    if (out_fence != nullptr) { *out_fence = VK_NULL_HANDLE; }
-    return submitted;
-  }
-  *out_semaphore = sem;
+  // Arming cannot fail or allocate after a successful submit.
+  waiter.arm(prepared, fence);
   return {};
 }
 

@@ -6,9 +6,9 @@
 #include "../common/ktx_texture.hpp"
 #include "../common/sampler.hpp"
 #include "common/smoke_frames.hpp"
+#include "example_error.hpp"
 #include "glfw_window.hpp"
 #include "load_gltf_mesh.hpp"
-#include "sync_wait_helpers.hpp"
 
 #include "native_memory.hpp"
 #include <vkexec/pass.hpp>
@@ -143,7 +143,7 @@ namespace {
     check_queue_expectations(argc, argv, requested_mode, ctx, compute_ctx);
     print_queue_mode(ctx, requested_mode, compute_ctx);
 
-    auto scene = vkexec::examples::sync_wait_value(
+    auto scene = vkexec::examples::require_value(
       vkexec::examples::load_gltf_mesh(std::string{ VKEXEC_SAMPLE_ASSET_DIR } + "/bonza/Bonza.gltf", false));
     scene_bounds const bounds = find_bounds(scene.vertices_);
     light_data const light = make_light(bounds);
@@ -176,7 +176,7 @@ namespace {
     auto uploads = stdexec::schedule(ctx.get_scheduler()) | vkexec::record([&textures](VkCommandBuffer cmd) -> void {
       for (auto const &texture : textures) { vkexec::examples::record_ktx_texture_upload(cmd, texture); }
     });
-    vkexec::examples::sync_wait_graph(std::move(uploads));
+    if (!stdexec::sync_wait(std::move(uploads))) { ::vkexec::examples::fail_check("Vulkan execution stopped"); }
     std::filesystem::path const shader_dir{ VKEXEC_SAMPLE_SHADER_DIR };
     auto compute = make_compute_pipelines(ctx, shader_dir);
     std::vector<frame_resources> frames;

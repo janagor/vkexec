@@ -58,7 +58,7 @@ auto offscreen_target::create(VkPhysicalDevice physical, VkDevice device, offscr
 {
   if (config.extent_.width == 0 || config.extent_.height == 0
       || (config.color_formats_.empty() && config.depth_format_ == VK_FORMAT_UNDEFINED)) {
-    return fail(errc::invalid_argument, "offscreen target needs an extent and attachment format");
+    return fail(std::errc::invalid_argument, "offscreen target needs an extent and attachment format");
   }
   auto target = std::make_unique<state>();
   target->device_ = device;

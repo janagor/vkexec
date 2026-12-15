@@ -5,11 +5,11 @@
 
 ## `vkexec::domain`
 
-`domain::transform_sender()` calls `lower_vkexec_sender` when vkexec has a lowering for the operation. Otherwise it delegates to `stdexec::default_domain`, so ordinary stdexec algorithms remain composable.
+`domain::transform_sender()` recognizes the private recording expression. It inherits the standard transformations from `stdexec::default_domain`.
 
 ## Semantic sender expressions
 
-An algorithm such as `record(callback)` returns a stdexec sender adaptor closure. Piping it onto a child sender creates an expression shaped as `sender_expr<Tag, Data, Child>`. Recording expressions forward environment queries to the child sender. Construction does no Vulkan work.
+`record(callback)` returns a stdexec sender adaptor closure. Piping it onto a sender stores the recording callback and its predecessor. The expression forwards environment queries to the predecessor. Vulkan work starts after the sender is connected and started.
 
 ## Domain lowering
 
@@ -21,4 +21,6 @@ record(callback)
   -> recording submission sender
 ```
 
-The domain collects contiguous recording callbacks and queue selection. A `schedule_sender` predecessor materializes directly into one recording submission. A host continuation uses `let_value` to preserve its completion dependency.
+The domain gathers adjacent recordings into an ordered tuple. A sequence starting at `schedule` becomes one submission. After a host continuation with known queue affinity, `let_value` starts the next recording batch after the predecessor completes.
+
+The pinned stdexec revision provides the domain and sender-tag customization points. The `detail/stdexec_compat.hpp` header isolates its child-type trait, used to prove that a chain of `then` continuations preserves a known recording queue.

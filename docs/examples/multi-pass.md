@@ -5,7 +5,7 @@ The compiled [`passes.cpp`](https://github.com/janagor/vkexec/blob/main/examples
 ```{literalinclude} ../../examples/passes.cpp
 :language: cpp
 :start-at: auto dispatch =
-:end-at: compute_visible_to_host));
+:end-before: if (auto result = values.invalidate()
 ```
 
 The middle callback records a Vulkan memory barrier to make the first dispatch’s writes visible to the second. Both dispatches and the barrier share one submission. See [Pass sequences](../concepts/pass-sequences.md) and [Barriers](../guides/barriers.md).

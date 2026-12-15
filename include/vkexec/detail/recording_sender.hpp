@@ -11,7 +11,7 @@ namespace vkexec::detail {
 template<static_pass_step... Steps> struct pass_sequence_sender
 {
   using sender_concept = stdexec::sender_t;
-  using completion_signatures = record_completion_signatures;
+  using completion_signatures = execution_completion_signatures;
 
   queue_context *state_{ nullptr };
   std::tuple<Steps...> steps_;
@@ -32,7 +32,7 @@ template<static_pass_step... Steps> struct pass_sequence_sender
       .state_ = state_,
       .steps_ = steps_,
       .receiver_ = std::move(receiver),
-      .submit_op_ = std::nullopt,
+      .scope_ = {},
     };
   }
 
@@ -45,7 +45,7 @@ template<static_pass_step... Steps> struct pass_sequence_sender
       .state_ = state_,
       .steps_ = std::move(steps_),
       .receiver_ = std::move(receiver),
-      .submit_op_ = std::nullopt,
+      .scope_ = {},
     };
   }
 };
@@ -61,8 +61,24 @@ template<class... Steps> struct is_pass_sequence_sender<pass_sequence_sender<Ste
 template<class T>
 inline constexpr bool is_pass_sequence_sender_v = is_pass_sequence_sender<std::remove_cvref_t<T>>::value;
 
-template<class Tag>
-concept recording_tag = std::same_as<Tag, native_record_t>;
+template<static_pass_step Step, class Child> struct recording_expression
+{
+  using sender_concept = stdexec::sender_t;
+  VKEXEC_NO_UNIQUE_ADDRESS Step step_;
+  VKEXEC_NO_UNIQUE_ADDRESS Child child_;
+
+  [[nodiscard]] auto get_env() const noexcept -> decltype(auto) { return stdexec::get_env(child_); }
+};
+
+template<class Sender> inline constexpr bool is_recording_expression = false;
+
+template<class Step, class Child>
+inline constexpr bool is_recording_expression<recording_expression<Step, Child>> = true;
+
+template<class Pred>
+concept vkexec_predecessor = stdexec::sender<Pred> && requires(Pred const &pred) {
+  { stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(pred)) } -> std::same_as<scheduler>;
+};
 
 template<class Sender>
 inline constexpr bool sender_binds_recording_queue =
@@ -75,11 +91,8 @@ template<class Sender> [[nodiscard]] consteval auto record_queue_is_known() -> b
     return true;
   } else if constexpr (exec::sender_for<sender_type, stdexec::then_t>) {
     return record_queue_is_known<stdexec_compat::child_of_t<sender_type>>();
-  } else if constexpr (is_sender_expr_v<sender_type>) {
-    using traits = sender_expr_traits<sender_type>;
-    using tag_type = traits::tag_type;
-    using child_type = traits::child_type;
-    if constexpr (recording_tag<tag_type>) { return record_queue_is_known<child_type>(); }
+  } else if constexpr (is_recording_expression<sender_type>) {
+    return record_queue_is_known<decltype(std::declval<sender_type>().child_)>();
   }
   return false;
 }
@@ -104,7 +117,10 @@ private:
     static_assert(record_queue_is_known<Sender>(),
       "vkexec::record cannot determine the predecessor's Vulkan queue. Use stdexec::let_value to start a new chain "
       "with stdexec::schedule on the desired Vulkan scheduler.");
-    return make_sender_expr(native_record_t{}, std::forward<Callable>(callable), std::forward<Sender>(sender));
+    return recording_expression<Step, std::decay_t<Sender>>{
+      .step_ = std::forward<Callable>(callable),
+      .child_ = std::forward<Sender>(sender),
+    };
   }
 };
 

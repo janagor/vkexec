@@ -15,7 +15,7 @@ auto graph = stdexec::schedule(ctx.get_scheduler())
   | vkexec::profiling::profiled(*profiler, "first", vkexec::record(record_first))
   | vkexec::record(dependency)
   | vkexec::profiling::profiled(*profiler, "second", vkexec::record(record_second));
-auto completed = vkexec::sync_wait(std::move(graph));
+auto completed = stdexec::sync_wait(std::move(graph));
 auto events = profiler->take_completed();
 ```
 

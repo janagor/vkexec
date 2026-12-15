@@ -2,19 +2,14 @@
 #define VKEXEC_COMPLETION_WAITER_HPP
 
 #include <vkexec/detail/worker_callbacks.hpp>
-#include <vkexec/error.hpp>
-#include <vkexec/result.hpp>
 
 #include <vulkan/vulkan.h>
 
 #include <condition_variable>
-#include <cstdint>
 #include <list>
-#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
-#include <utility>
 
 namespace vkexec::detail {
 
@@ -26,7 +21,7 @@ public:
   using done_fn = vkexec::detail::done_fn;
   using stop_fn = vkexec::detail::stop_fn;
 
-  completion_waiter(VkDevice device, VkQueue fallback_queue, std::mutex &queue_mutex);
+  explicit completion_waiter(VkDevice device);
   ~completion_waiter();
 
   completion_waiter(completion_waiter const &) = delete;
@@ -34,48 +29,30 @@ public:
   completion_waiter(completion_waiter &&) = delete;
   auto operator=(completion_waiter &&) -> completion_waiter & = delete;
 
-  // Always waits for the GPU and destroys `semaphore`/`fence` before invoking `on_done`.
-  auto enqueue(VkSemaphore semaphore, VkFence fence, stop_fn stop_requested, done_fn on_done) -> status;
+  // Construct all throwing bookkeeping before queue submission, then splice
+  // the submitted fence into the worker's pending list without allocating.
+  struct job
+  {
+    VkFence fence_{ VK_NULL_HANDLE };
+    stop_fn stop_requested_;
+    done_fn on_done_;
+  };
 
-  // Waits for a caller-owned fence; never destroys it (window per-frame fences).
-  auto enqueue_borrowed(VkFence fence, stop_fn stop_requested, done_fn on_done) -> status;
+  using pending_submission = std::list<job>;
 
-  [[nodiscard]] auto prepare(stop_fn stop, done_fn done, bool destroy_fence)
-    -> result<std::unique_ptr<prepared_fence_wait>>;
+  auto arm(pending_submission &prepared, VkFence fence) noexcept -> void;
 
   // Drains outstanding waits and joins the agent thread. Safe to call more than once.
   auto shutdown() -> void;
 
-  [[nodiscard]] auto on_agent_thread() const noexcept -> bool { return std::this_thread::get_id() == thread_.get_id(); }
-
 private:
-  struct job
-  {
-    VkSemaphore semaphore_{ VK_NULL_HANDLE };
-    VkFence fence_{ VK_NULL_HANDLE };
-    stop_fn stop_requested_;
-    done_fn on_done_;
-    bool stop_seen_{ false };
-    // When false, wait for the fence but leave destruction to the caller.
-    bool destroy_sync_{ true };
-    std::optional<error> failure_;
-  };
-
-  struct prepared_job;
-
   auto run() -> void;
-  auto finish_job(job item, std::optional<error> failure) noexcept -> void;
-  auto finish_all(std::list<job> &jobs, std::optional<error> const &failure) -> void;
-  [[nodiscard]] auto wait_any_fence(std::list<job> const &jobs) -> std::optional<error>;
-  auto complete_without_fences(std::list<job> &jobs) -> void;
+  auto finish_job(job item, std::optional<fence_error> failure) noexcept -> void;
+  auto finish_all(std::list<job> &jobs, std::optional<fence_error> const &failure) noexcept -> void;
+  [[nodiscard]] auto wait_any_fence(std::list<job> const &jobs) -> std::optional<fence_error>;
   auto reap_ready_jobs(std::list<job> &jobs) -> void;
 
-  static auto poll_stop_flags(std::list<job> &jobs) noexcept -> void;
-
-  VkDevice device_{ VK_NULL_HANDLE };
-  // Used when a job has no fence (legacy path / reclaim without a fence).
-  VkQueue fallback_queue_{ VK_NULL_HANDLE };
-  std::mutex &queue_mutex_;
+  VkDevice device_;
   std::mutex mutex_;
   std::condition_variable cv_;
   std::list<job> pending_;

@@ -65,7 +65,13 @@ foreach(include_directory IN LISTS vkexec_headers)
           vkexec/pipeline.hpp
           vkexec/push.hpp
           vkexec/resource_table.hpp
-          vkexec/schema_pass.hpp)
+          vkexec/schema_pass.hpp
+          vkexec/record_into.hpp
+          vkexec/recorded_sequence.hpp
+          vkexec/sender.hpp
+          vkexec/submit_scope.hpp
+          vkexec/sync_wait.hpp
+          vkexec/sync_wait_outcome.hpp)
     if(EXISTS "${include_directory}/${removed}")
       message(FATAL_ERROR "Removed header installed: ${removed}")
     endif()
@@ -80,7 +86,8 @@ endif()
 file(GLOB package_metadata "${vkexec_DIR}/*.cmake")
 foreach(metadata IN LISTS package_metadata)
   file(READ "${metadata}" metadata_contents)
-  if(metadata_contents MATCHES "VulkanMemoryAllocator|vkexec_vma|vkexec::vma|vk-bootstrap|vkexec_features|vkexec::features")
+  if(metadata_contents MATCHES
+     "VulkanMemoryAllocator|vkexec_vma|vkexec::vma|vk-bootstrap|vkexec_features|vkexec::features")
     message(FATAL_ERROR "Removed dependency in package metadata: ${metadata}")
   endif()
 endforeach()

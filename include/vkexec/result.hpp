@@ -135,9 +135,9 @@ using status = result<void>;
 // NOLINTNEXTLINE(performance-unnecessary-value-param)
 [[nodiscard]] inline auto fail(error_type err) -> unexpected<error_type> { return unexpected(std::move(err)); }
 
-//! Builds `unexpected` from an `errc` and optional detail string.
+//! Builds `unexpected` from a standard error code and optional detail string.
 // NOLINTNEXTLINE(performance-unnecessary-value-param)
-[[nodiscard]] inline auto fail(errc code, std::string detail = {}) -> unexpected<error_type>
+[[nodiscard]] inline auto fail(std::errc code, std::string detail = {}) -> unexpected<error_type>
 { return fail(make_error(code, std::move(detail))); }
 
 //! Propagates the error from a failed `result`.

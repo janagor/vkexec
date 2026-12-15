@@ -29,7 +29,7 @@ namespace {
       }
       ++index;
     }
-    return fail(errc::unsupported, "no compatible Vulkan memory type");
+    return fail(std::errc::operation_not_supported, "no compatible Vulkan memory type");
   }
 
   auto allocate_memory(VkPhysicalDevice physical,
@@ -86,7 +86,7 @@ auto allocated_buffer::make(VkPhysicalDevice physical,
   VkMemoryPropertyFlags memory_flags) -> result<allocated_buffer>
 {
   if (bytes == 0 || bytes > std::numeric_limits<std::size_t>::max()) {
-    return fail(errc::invalid_argument, "buffer size is invalid");
+    return fail(std::errc::invalid_argument, "buffer size is invalid");
   }
   allocated_buffer buffer;
   buffer.device_ = device;
@@ -154,7 +154,7 @@ auto make_storage_buffer(VkPhysicalDevice physical, VkDevice device, std::size_t
   -> result<allocated_buffer>
 {
   if (count > std::numeric_limits<std::size_t>::max() / sizeof(float)) {
-    return fail(errc::invalid_argument, "storage buffer size overflow");
+    return fail(std::errc::invalid_argument, "storage buffer size overflow");
   }
   auto buffer = allocated_buffer::make(
     physical, device, count * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);

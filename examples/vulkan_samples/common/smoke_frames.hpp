@@ -1,7 +1,7 @@
 #ifndef VKEXEC_VULKAN_SAMPLES_SMOKE_FRAMES_HPP
 #define VKEXEC_VULKAN_SAMPLES_SMOKE_FRAMES_HPP
 
-#include "sync_wait_helpers.hpp"
+#include "example_error.hpp"
 
 #include <charconv>
 #include <cstdint>

@@ -1,7 +1,7 @@
 #ifndef VKEXEC_VULKAN_SAMPLES_SHADER_LOADER_HPP
 #define VKEXEC_VULKAN_SAMPLES_SHADER_LOADER_HPP
 
-#include "sync_wait_helpers.hpp"
+#include "example_error.hpp"
 
 #include <cstdint>
 #include <filesystem>

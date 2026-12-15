@@ -4,11 +4,11 @@
 #include "common/offscreen_target.hpp"
 #include "common/shader_loader.hpp"
 #include "common/smoke_frames.hpp"
+#include "example_error.hpp"
 #include "glfw_window.hpp"
 #include "graphics_pipeline.hpp"
 #include "load_gltf_mesh.hpp"
 #include "native_descriptors.hpp"
-#include "sync_wait_helpers.hpp"
 #include <stdexec/execution.hpp>
 #include <vkexec/pass.hpp>
 
@@ -307,7 +307,7 @@ auto present_frames(vkexec::examples::glfw_window &win,
         upload_textures,
         mode);
     });
-    vkexec::examples::sync_wait_graph(std::move(work));
+    if (!stdexec::sync_wait(std::move(work))) { ::vkexec::examples::fail_check("Vulkan execution stopped"); }
     upload_textures = false;
     win.present(present_frame);
     smoke.complete_synchronous();
@@ -346,7 +346,7 @@ auto run(int argc, char const *const *argv) -> int
       vkexec::examples::fail_check("Sponza requires sampled ASTC 8x8 sRGB textures on this device");
     }
   }
-  auto scene_data = vkexec::examples::sync_wait_value(
+  auto scene_data = vkexec::examples::require_value(
     vkexec::examples::load_gltf_mesh(std::string{ VKEXEC_SAMPLE_ASSET_DIR } + "/sponza/Sponza01.gltf", false));
 
   auto vertices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.physical_device(),

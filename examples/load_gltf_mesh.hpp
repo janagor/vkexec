@@ -2,8 +2,7 @@
 #define VKEXEC_EXAMPLES_LOAD_GLTF_MESH_HPP
 
 #include <array>
-#include <vkexec/error.hpp>
-#include <vkexec/sender.hpp>
+#include <vkexec/result.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -37,24 +36,8 @@ struct gltf_mesh_data
   std::vector<std::string> base_color_textures_;
 };
 
-namespace detail {
-
-  struct load_gltf_mesh_factory
-  {
-    std::string path_;
-    bool fit_to_clip_space_{ true };
-
-    [[nodiscard]] auto operator()() const -> vkexec::result<gltf_mesh_data>;
-  };
-
-}// namespace detail
-
-/// Load triangle meshes from a GLTF/GLB scene into vkexec mesh arrays.
-[[nodiscard]] inline auto load_gltf_mesh(std::string const &path, bool fit_to_clip_space = true)
-{
-  return ::vkexec::detail::defer_result(
-    detail::load_gltf_mesh_factory{ .path_ = path, .fit_to_clip_space_ = fit_to_clip_space });
-}
+/// Load triangle meshes from a GLTF/GLB scene into example mesh arrays.
+[[nodiscard]] auto load_gltf_mesh(std::string const &path, bool fit_to_clip_space = true) -> result<gltf_mesh_data>;
 
 }// namespace vkexec::examples
 

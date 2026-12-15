@@ -1,8 +1,8 @@
+#include "example_error.hpp"
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
 #include "native_device.hpp"
 #include "native_memory.hpp"
-#include "sync_wait_helpers.hpp"
 
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
@@ -83,7 +83,9 @@ auto run() -> int
   auto graph = stdexec::schedule(ctx.get_scheduler())
                | vkexec::profiling::profiled(*profiler, "first-add", dispatch(parameters{ first_add })) | dependency
                | vkexec::profiling::profiled(*profiler, "second-add", dispatch(parameters{ second_add }));
-  vkexec::examples::sync_wait_graph(std::move(graph) | vkexec::record(vkexec::examples::compute_visible_to_host));
+  if (!stdexec::sync_wait(std::move(graph) | vkexec::record(vkexec::examples::compute_visible_to_host))) {
+    ::vkexec::examples::fail_check("Vulkan execution stopped");
+  }
   if (auto result = values.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
   constexpr std::array<std::uint32_t, 3> check_indices{ 0, element_count / 2, element_count - 1 };
   constexpr auto expected_value = initial_value + first_add + second_add;

@@ -75,7 +75,7 @@ public:
     constexpr std::uint32_t queries_per_region = 2;
     constexpr std::uint32_t end_offset = 1;
     if (ctx.device() != state_->device()) {
-      return fail(errc::invalid_argument, "profiler belongs to a different Vulkan device");
+      return fail(std::errc::invalid_argument, "profiler belongs to a different Vulkan device");
     }
     auto reserved = state_->reserve(info.queue_);
     if (!reserved) { return fail(reserved); }

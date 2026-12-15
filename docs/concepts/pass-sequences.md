@@ -16,4 +16,4 @@ Construction and connection may allocate host storage. On start, the context hos
 
 Use `stdexec::when_all` to join independent GPU senders and `stdexec::let_value` to start new dependent work after a preceding sender retires. For submissions connected by Vulkan synchronization, use `queue_context::submit(queue_submit)` with explicit binary semaphore waits and signals.
 
-For caller-owned command buffers see [external recording](../record_into.md).
+For a caller-owned command buffer, invoke the native recording callable directly while the buffer is recording. The application owns submission and retirement in that path.

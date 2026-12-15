@@ -1,6 +1,6 @@
+#include "example_error.hpp"
 #include "native_device.hpp"
 #include "native_memory.hpp"
-#include "sync_wait_helpers.hpp"
 
 #include <vkexec/config.hpp>
 #include <vkexec/error.hpp>
@@ -15,7 +15,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
-#include <utility>
 
 namespace {
 constexpr std::uint32_t local_size_x = 64;
@@ -193,10 +192,12 @@ static auto run() -> int
           0,
           nullptr);
       });
-  vkexec::examples::sync_wait_graph(std::move(work));
+  auto const completed = stdexec::sync_wait(work);
+  if (!completed) { vkexec::examples::fail_check("Vulkan execution stopped"); }
   if (auto result = positions.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
   if (auto result = velocities.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
 
+  // NOLINTBEGIN(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
   float const expected_v = initial_velocity * damping;
   float const expected_p = expected_v * timestep;
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
@@ -214,6 +215,7 @@ static auto run() -> int
             << " v[0]=" << velocities.float_values()[0] << '\n';
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 
+  // NOLINTEND(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
   return 0;
 }
 

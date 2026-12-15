@@ -34,7 +34,7 @@ struct semaphore_submit
  *
  * Stage masks use legacy Vulkan flags. Empty or HOST wait stages
  * and non-ALL_COMMANDS signal stages fail with
- * `errc::unsupported`.
+ * `std::errc::operation_not_supported`.
  *
  * @see queue_context::submit, semaphore_submit
  */

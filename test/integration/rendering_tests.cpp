@@ -231,8 +231,8 @@ TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[v
           copies.data());
       })
     | vkexec::test::record_host_visibility(output, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-  auto const waited = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(waited));
+  auto const waited = stdexec::sync_wait(std::move(graph));
+  REQUIRE(waited.has_value());
   REQUIRE(readback.invalidate());
   auto const bytes = readback.mapped();
   for (std::size_t index{}; index < bytes.size(); ++index) {

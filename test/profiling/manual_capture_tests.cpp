@@ -2,8 +2,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "command_buffer.hpp"
 #include <vkexec/error.hpp>
-#include <vkexec/submit_scope.hpp>
 #include <vkexec_profiling/detail/fence_status.hpp>
 #include <vkexec_profiling/manual_capture.hpp>
 #include <vkexec_profiling/profile_event.hpp>
@@ -46,15 +46,15 @@ TEST_CASE("manual capture reports a completed timestamp pair", "[vkexec][profili
   auto const queue = vkexec::detail::context_access::queue_info(*ctx);
   if (!profiler->supported(queue)) { SKIP("compute queue has no timestamp support"); }
 
-  auto scope = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(scope);
-  auto capture = vkexec::profiling::manual_capture::create(*profiler, *ctx, scope->cmd_, queue);
+  vkexec::test::command_buffer scope{ ctx->device() };
+  REQUIRE(scope.begin(ctx->queue_family()) == VK_SUCCESS);
+  auto capture = vkexec::profiling::manual_capture::create(*profiler, *ctx, scope.cmd_, queue);
   REQUIRE(capture);
   {
     auto region = capture->scoped_region("empty-region");
     REQUIRE(region);
   }
-  REQUIRE(scope->end_recording());
+  REQUIRE(vkEndCommandBuffer(scope.cmd_) == VK_SUCCESS);
   VkFenceCreateInfo fence_info{};
   fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
   VkFence fence = VK_NULL_HANDLE;
@@ -62,7 +62,7 @@ TEST_CASE("manual capture reports a completed timestamp pair", "[vkexec][profili
   VkSubmitInfo submit_info{};
   submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
   submit_info.commandBufferCount = 1;
-  submit_info.pCommandBuffers = &scope->cmd_;
+  submit_info.pCommandBuffers = &scope.cmd_;
   {
     auto guard = ctx->lock_queue();
     REQUIRE(vkQueueSubmit(queue.queue_, 1, &submit_info, fence) == VK_SUCCESS);
@@ -90,12 +90,12 @@ TEST_CASE("two manual captures can be submitted before either resolves", "[vkexe
   REQUIRE(profiler);
   auto const queue = vkexec::detail::context_access::queue_info(*ctx);
   if (!profiler->supported(queue)) { SKIP("compute queue has no timestamp support"); }
-  auto first_scope = vkexec::detail::submit_scope::open(*ctx);
-  auto second_scope = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(first_scope);
-  REQUIRE(second_scope);
-  auto first = vkexec::profiling::manual_capture::create(*profiler, *ctx, first_scope->cmd_, queue);
-  auto second = vkexec::profiling::manual_capture::create(*profiler, *ctx, second_scope->cmd_, queue);
+  vkexec::test::command_buffer first_scope{ ctx->device() };
+  vkexec::test::command_buffer second_scope{ ctx->device() };
+  REQUIRE(first_scope.begin(ctx->queue_family()) == VK_SUCCESS);
+  REQUIRE(second_scope.begin(ctx->queue_family()) == VK_SUCCESS);
+  auto first = vkexec::profiling::manual_capture::create(*profiler, *ctx, first_scope.cmd_, queue);
+  auto second = vkexec::profiling::manual_capture::create(*profiler, *ctx, second_scope.cmd_, queue);
   REQUIRE(first);
   REQUIRE(second);
   {
@@ -108,8 +108,8 @@ TEST_CASE("two manual captures can be submitted before either resolves", "[vkexe
     auto region = second->scoped_region("second");
     REQUIRE(region);
   }
-  REQUIRE(first_scope->end_recording());
-  REQUIRE(second_scope->end_recording());
+  REQUIRE(vkEndCommandBuffer(first_scope.cmd_) == VK_SUCCESS);
+  REQUIRE(vkEndCommandBuffer(second_scope.cmd_) == VK_SUCCESS);
   VkFenceCreateInfo fence_info{};
   fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
   VkFence first_fence = VK_NULL_HANDLE;
@@ -121,9 +121,9 @@ TEST_CASE("two manual captures can be submitted before either resolves", "[vkexe
   submit_info.commandBufferCount = 1;
   {
     auto guard = ctx->lock_queue();
-    submit_info.pCommandBuffers = &first_scope->cmd_;
+    submit_info.pCommandBuffers = &first_scope.cmd_;
     REQUIRE(vkQueueSubmit(queue.queue_, 1, &submit_info, first_fence) == VK_SUCCESS);
-    submit_info.pCommandBuffers = &second_scope->cmd_;
+    submit_info.pCommandBuffers = &second_scope.cmd_;
     REQUIRE(vkQueueSubmit(queue.queue_, 1, &submit_info, second_fence) == VK_SUCCESS);
   }
   REQUIRE(first->mark_submitted(first_fence));
@@ -144,18 +144,18 @@ TEST_CASE("two manual captures can be submitted before either resolves", "[vkexe
   REQUIRE(events.at(0).submission_id_ != events.at(1).submission_id_);
   REQUIRE(events.at(0).submission_id_ > events.at(1).submission_id_);
   REQUIRE(events.at(1).submission_id_ == events.at(2).submission_id_);
-  auto third_scope = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(third_scope);
-  auto third = vkexec::profiling::manual_capture::create(*profiler, *ctx, third_scope->cmd_, queue);
+  vkexec::test::command_buffer third_scope{ ctx->device() };
+  REQUIRE(third_scope.begin(ctx->queue_family()) == VK_SUCCESS);
+  auto third = vkexec::profiling::manual_capture::create(*profiler, *ctx, third_scope.cmd_, queue);
   REQUIRE(third);
   {
     auto region = third->scoped_region("reused");
     REQUIRE(region);
   }
-  REQUIRE(third_scope->end_recording());
+  REQUIRE(vkEndCommandBuffer(third_scope.cmd_) == VK_SUCCESS);
   VkFence third_fence = VK_NULL_HANDLE;
   REQUIRE(vkCreateFence(ctx->device(), &fence_info, nullptr, &third_fence) == VK_SUCCESS);
-  submit_info.pCommandBuffers = &third_scope->cmd_;
+  submit_info.pCommandBuffers = &third_scope.cmd_;
   {
     auto guard = ctx->lock_queue();
     REQUIRE(vkQueueSubmit(queue.queue_, 1, &submit_info, third_fence) == VK_SUCCESS);
@@ -177,15 +177,15 @@ TEST_CASE("device loss makes a submitted capture terminal", "[vkexec][profiling]
   REQUIRE(profiler);
   auto const queue = vkexec::detail::context_access::queue_info(*ctx);
   if (!profiler->supported(queue)) { SKIP("compute queue has no timestamp support"); }
-  auto scope = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(scope);
-  auto capture = vkexec::profiling::manual_capture::create(*profiler, *ctx, scope->cmd_, queue);
+  vkexec::test::command_buffer scope{ ctx->device() };
+  REQUIRE(scope.begin(ctx->queue_family()) == VK_SUCCESS);
+  auto capture = vkexec::profiling::manual_capture::create(*profiler, *ctx, scope.cmd_, queue);
   REQUIRE(capture);
   {
     auto region = capture->scoped_region("lost");
     REQUIRE(region);
   }
-  REQUIRE(scope->end_recording());
+  REQUIRE(vkEndCommandBuffer(scope.cmd_) == VK_SUCCESS);
   VkFenceCreateInfo fence_info{};
   fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
   VkFence fence = VK_NULL_HANDLE;
@@ -193,7 +193,7 @@ TEST_CASE("device loss makes a submitted capture terminal", "[vkexec][profiling]
   VkSubmitInfo submit_info{};
   submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
   submit_info.commandBufferCount = 1;
-  submit_info.pCommandBuffers = &scope->cmd_;
+  submit_info.pCommandBuffers = &scope.cmd_;
   {
     auto guard = ctx->lock_queue();
     REQUIRE(vkQueueSubmit(queue.queue_, 1, &submit_info, fence) == VK_SUCCESS);
@@ -218,10 +218,10 @@ TEST_CASE("unsubmitted manual captures can be moved and abandoned", "[vkexec][pr
   REQUIRE(profiler);// NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange)
   auto const queue = vkexec::detail::context_access::queue_info(*ctx);
   if (!profiler->supported(queue)) { SKIP("compute queue has no timestamp support"); }
-  auto scope = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(scope);
+  vkexec::test::command_buffer scope{ ctx->device() };
+  REQUIRE(scope.begin(ctx->queue_family()) == VK_SUCCESS);
   {
-    auto capture = vkexec::profiling::manual_capture::create(*profiler, *ctx, scope->cmd_, queue);
+    auto capture = vkexec::profiling::manual_capture::create(*profiler, *ctx, scope.cmd_, queue);
     REQUIRE(capture);
     {
       auto region = capture->scoped_region("abandoned");
