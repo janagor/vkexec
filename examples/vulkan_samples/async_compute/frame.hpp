@@ -52,7 +52,7 @@ auto rebuild_frames(vkexec::examples::glfw_window &win,
   compute_pipelines const &compute,
   light_data const &light) -> void;
 
-[[nodiscard]] auto start_frame(vkexec::context &ctx,
+[[nodiscard]] auto start_frame(vkexec::queue_context &ctx,
   frame_resources const &frame,
   vkexec::examples::gltf_mesh_data const &scene,
   VkBuffer vertices,
@@ -60,7 +60,7 @@ auto rebuild_frames(vkexec::examples::glfw_window &win,
   vkexec::examples::swapchain_image present_frame,
   vkexec::examples::glfw_window &win,
   queue_mode mode,
-  vkexec::queue_ref compute_queue) -> std::unique_ptr<frame_execution>;
+  vkexec::queue_context &compute_ctx) -> std::unique_ptr<frame_execution>;
 
 }// namespace vkexec::examples::async_compute
 

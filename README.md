@@ -9,10 +9,11 @@ vkexec is a C++20 stdexec backend for composing asynchronous Vulkan compute and 
 
 ## Example
 
-Use `vkexec::record` with a caller-owned Vulkan pipeline and descriptor set.
+Pass a caller-created Vulkan device and queue to `vkexec::queue_context`, then record using your Vulkan pipeline and descriptor set.
 
 ```cpp
-auto work = stdexec::schedule(ctx->get_scheduler())
+vkexec::queue_context ctx{device, queue, queue_family_index};
+auto work = stdexec::schedule(ctx.get_scheduler())
   | vkexec::record([=](VkCommandBuffer cmd) {
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
       vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout,
@@ -45,7 +46,6 @@ Applications create pipelines and descriptors, allocate resources, and record re
 | CMake target | Purpose |
 |---|---|
 | `vkexec::vkexec` | Core Vulkan execution |
-| `vkexec::features` | Vulkan capability helpers |
 | `vkexec::profiling` | Optional GPU timestamp profiling |
 
 The [module architecture](docs/architecture/modules.md) explains their boundaries; CMake target definitions are authoritative for build options and dependencies.
@@ -69,7 +69,7 @@ A formal versioning and compatibility policy will be established with the first 
 
 ## Requirements
 
-CMake 3.29+, C++20, and a Vulkan loader are required. CI checks GCC 12, Clang 16, and MSVC 19.43 floor lanes. GPU examples need a Vulkan-capable device or software driver. The [build guide](docs/development/building.md) and [compiler support](docs/development/compiler-support.md) give details.
+CMake 3.29+, C++20, and a Vulkan loader are required. CI checks GCC 12, Clang 16, and MSVC 19.43 floor lanes. Execution requires a Vulkan 1.3 device or software driver with synchronization2 and timeline semaphores enabled. The [build guide](docs/development/building.md) and [compiler support](docs/development/compiler-support.md) give details.
 
 ## Building
 

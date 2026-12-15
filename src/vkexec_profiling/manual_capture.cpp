@@ -4,10 +4,10 @@
 #include <vkexec_profiling/detail/profiler_state.hpp>
 
 #include <vkexec/config.hpp>
-#include <vkexec/context.hpp>
 #include <vkexec/detail/submission_id.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec_profiling/profiler.hpp>
@@ -54,8 +54,10 @@ manual_capture::manual_capture(std::shared_ptr<detail::profiler_state> state,
   : state_(std::move(state)), command_buffer_(command_buffer), queue_(queue)
 {}
 
-auto manual_capture::create(profiler const &profiler, context &ctx, VkCommandBuffer command_buffer, queue_ref queue)
-  -> result<manual_capture>
+auto manual_capture::create(profiler const &profiler,
+  queue_context &ctx,
+  VkCommandBuffer command_buffer,
+  queue_ref queue) -> result<manual_capture>
 {
   if (command_buffer == VK_NULL_HANDLE || queue.queue_ == VK_NULL_HANDLE || !profiler.state_
       || profiler.state_->device() != ctx.device()) {

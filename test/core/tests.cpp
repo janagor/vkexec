@@ -1,22 +1,10 @@
-// NOLINTBEGIN(readability-function-cognitive-complexity)
-
-#include <catch2/catch_test_macros.hpp>
-
-#include <vkexec/context.hpp>
-
-#include <concepts>
+#include <vkexec/queue_context.hpp>
+#include <vkexec/scheduler.hpp>
 
 #include <stdexec/execution.hpp>
 
-static_assert(stdexec::sender<decltype(vkexec::factory::make_context())>);
-static_assert(std::movable<vkexec::queue_guard>);
-static_assert(!std::copy_constructible<vkexec::queue_guard>);
+#include <type_traits>
 
-TEST_CASE("vkexec headers compile", "[vkexec]")
-{
-  vkexec::context_options const opts{};
-  (void)opts;
-  REQUIRE(true);
-}
-
-// NOLINTEND(readability-function-cognitive-complexity)
+static_assert(!std::is_copy_constructible_v<vkexec::queue_context>);
+static_assert(!std::is_move_constructible_v<vkexec::queue_context>);
+static_assert(stdexec::scheduler<vkexec::scheduler>);

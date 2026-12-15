@@ -13,7 +13,7 @@
 #include <vkexec/pass.hpp>
 
 #include "native_memory.hpp"
-#include <vkexec/context.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -62,7 +62,8 @@ auto make_frame_resources(vkexec::examples::glfw_window &win,
   VkSampler sampler,
   bool albedo_only) -> frame_resources
 {
-  auto target_result = vkexec::examples::offscreen_target::create(win.ctx(),
+  auto target_result = vkexec::examples::offscreen_target::create(win.physical_device(),
+    win.ctx().device(),
     vkexec::examples::offscreen_target_config{
       .extent_ = win.extent(),
       .color_formats_ = { color_format, color_format },
@@ -294,19 +295,18 @@ auto present_frames(vkexec::examples::glfw_window &win,
     std::memcpy(camera_buffer.mapped().data(), &camera_uniform, sizeof(camera_uniform));
     if (auto flushed = camera_buffer.flush(); !flushed) { vkexec::examples::abort_with_error(flushed.error()); }
     auto &ctx = win.ctx();
-    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
-                | vkexec::record([&](VkCommandBuffer cmd) -> void {
-                    record_frame(cmd,
-                      present_frame,
-                      win,
-                      frames.at(frame_index),
-                      scene_data,
-                      vertex_buffer,
-                      index_buffer,
-                      textures,
-                      upload_textures,
-                      mode);
-                  });
+    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::record([&](VkCommandBuffer cmd) -> void {
+      record_frame(cmd,
+        present_frame,
+        win,
+        frames.at(frame_index),
+        scene_data,
+        vertex_buffer,
+        index_buffer,
+        textures,
+        upload_textures,
+        mode);
+    });
     vkexec::examples::sync_wait_graph(std::move(work));
     upload_textures = false;
     win.present(present_frame);
@@ -339,7 +339,7 @@ auto run(int argc, char const *const *argv) -> int
   if (!smoke.uncompressed()) {
     VkFormatProperties texture_format_properties{};
     vkGetPhysicalDeviceFormatProperties(
-      ctx.physical_device(), VK_FORMAT_ASTC_8x8_SRGB_BLOCK, &texture_format_properties);
+      win.physical_device(), VK_FORMAT_ASTC_8x8_SRGB_BLOCK, &texture_format_properties);
     constexpr VkFormatFeatureFlags texture_format_features =
       VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
     if ((texture_format_properties.optimalTilingFeatures & texture_format_features) != texture_format_features) {
@@ -349,11 +349,13 @@ auto run(int argc, char const *const *argv) -> int
   auto scene_data = vkexec::examples::sync_wait_value(
     vkexec::examples::load_gltf_mesh(std::string{ VKEXEC_SAMPLE_ASSET_DIR } + "/sponza/Sponza01.gltf", false));
 
-  auto vertices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(ctx,
+  auto vertices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.physical_device(),
+    ctx.device(),
     std::as_bytes(std::span{ scene_data.vertices_ }).size(),
     VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
-  auto indices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(ctx,
+  auto indices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.physical_device(),
+    ctx.device(),
     std::as_bytes(std::span{ scene_data.indices_ }).size(),
     VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
@@ -367,8 +369,8 @@ auto run(int argc, char const *const *argv) -> int
   textures.reserve(scene_data.base_color_textures_.size());
   for (std::string const &texture_path : scene_data.base_color_textures_) {
     if (texture_path.empty()) { vkexec::examples::fail_check("Sponza material is missing a base-color texture"); }
-    textures.push_back(
-      vkexec::examples::load_ktx_texture(ctx, asset_dir / "sponza" / texture_path, smoke.uncompressed()));
+    textures.push_back(vkexec::examples::load_ktx_texture(
+      win.physical_device(), ctx.device(), asset_dir / "sponza" / texture_path, smoke.uncompressed()));
   }
   std::filesystem::path const shader_dir{ VKEXEC_SAMPLE_SHADER_DIR };
   std::vector<frame_resources> frames;
@@ -377,8 +379,12 @@ auto run(int argc, char const *const *argv) -> int
     frames.clear();
     frames.reserve(frames_in_flight);
     for (std::size_t index = 0; index < frames_in_flight; ++index) {
-      auto camera_buffer = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(
-        ctx, sizeof(camera_data), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
+      auto camera_buffer =
+        vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(win.physical_device(),
+          ctx.device(),
+          sizeof(camera_data),
+          VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
       frames.push_back(
         make_frame_resources(win, shader_dir, textures, std::move(camera_buffer), sampler.handle_, albedo_only));
     }

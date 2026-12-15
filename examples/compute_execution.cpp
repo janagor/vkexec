@@ -1,10 +1,11 @@
+#include "native_device.hpp"
 #include "native_memory.hpp"
 #include "sync_wait_helpers.hpp"
 
 #include <vkexec/config.hpp>
-#include <vkexec/context.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -151,13 +152,16 @@ struct simulation_pipeline
 // NOLINTNEXTLINE(bugprone-exception-escape)
 static auto run() -> int
 {
-  auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context({ .validation_layers_ = true }));
+  auto device = vkexec::examples::require_value(vkexec::examples::native_device::make({ .validation_layers_ = true }));
+  auto const queue = device.queue();
+  vkexec::queue_context ctx{ device.device(), queue.queue_, queue.family_ };
   // The mapped buffers are owned by the example and kept alive through completion.
-  auto positions = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, 0.0F));
-  auto velocities =
-    vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, initial_velocity));
+  auto positions = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(device.physical_device(), device.device(), element_count, 0.0F));
+  auto velocities = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(device.physical_device(), device.device(), element_count, initial_velocity));
 
-  simulation_pipeline resources{ ctx->device() };
+  simulation_pipeline resources{ ctx.device() };
   resources.initialize(
     { VkDescriptorBufferInfo{ .buffer = positions.handle(), .offset = 0, .range = positions.byte_size() },
       VkDescriptorBufferInfo{ .buffer = velocities.handle(), .offset = 0, .range = velocities.byte_size() } });
@@ -165,7 +169,7 @@ static auto run() -> int
   sim_params const params{ .dt_ = timestep, .damping_ = damping };
 
   auto work =
-    stdexec::schedule(ctx->get_scheduler())
+    stdexec::schedule(ctx.get_scheduler())
     | vkexec::record([pipeline = resources.pipeline_, layout = resources.layout_, set = resources.set_, params](
                        VkCommandBuffer cmd) -> void {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);

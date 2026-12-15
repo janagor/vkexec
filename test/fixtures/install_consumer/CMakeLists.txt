@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.29)
 
 project(vkexec_install_consumer LANGUAGES CXX)
 
+set(CMAKE_DISABLE_FIND_PACKAGE_vk-bootstrap ON)
 find_package(vkexec CONFIG REQUIRED)
 get_target_property(vkexec_type vkexec::vkexec TYPE)
 if(VKEXEC_EXPECT_SHARED)
@@ -28,7 +29,7 @@ if(NOT vkexec_from_test_prefix)
   message(FATAL_ERROR "vkexec was found outside the relocated test prefix: ${vkexec_DIR}")
 endif()
 
-set(vkexec_required_targets vkexec::vkexec vkexec::features)
+set(vkexec_required_targets vkexec::vkexec)
 if(TARGET vkexec::vkexec_graphics OR TARGET vkexec::ext_descriptor_heap)
   message(FATAL_ERROR "Removed graphics or descriptor-heap target in package")
 endif()
@@ -39,7 +40,13 @@ foreach(include_directory IN LISTS vkexec_headers)
     ITEMS vkexec_graphics
           vkexec_extensions
           vkexec/presentation_abort_state.hpp
-          vkexec_features/dynamic_rendering.hpp
+          vkexec_features
+          VkBootstrap.h
+          vkexec/context.hpp
+          vkexec/device_capabilities.hpp
+          vkexec/device_proc.hpp
+          vkexec/device_procs.hpp
+          vkexec/vulkan_requirements.hpp
           vkexec_vma
           vk_mem_alloc.h
           vkexec/buffer.hpp
@@ -64,14 +71,17 @@ foreach(include_directory IN LISTS vkexec_headers)
     endif()
   endforeach()
 endforeach()
+if(TARGET vkexec::features OR TARGET vk-bootstrap::vk-bootstrap)
+  message(FATAL_ERROR "Vulkan setup dependencies leaked into the installed package")
+endif()
 if(TARGET vkexec::vma OR TARGET GPUOpen::VulkanMemoryAllocator)
   message(FATAL_ERROR "VMA dependency leaked into the installed package")
 endif()
 file(GLOB package_metadata "${vkexec_DIR}/*.cmake")
 foreach(metadata IN LISTS package_metadata)
   file(READ "${metadata}" metadata_contents)
-  if(metadata_contents MATCHES "VulkanMemoryAllocator|vkexec_vma|vkexec::vma")
-    message(FATAL_ERROR "VMA dependency in package metadata: ${metadata}")
+  if(metadata_contents MATCHES "VulkanMemoryAllocator|vkexec_vma|vkexec::vma|vk-bootstrap|vkexec_features|vkexec::features")
+    message(FATAL_ERROR "Removed dependency in package metadata: ${metadata}")
   endif()
 endforeach()
 if(VKEXEC_EXPECT_PROFILING)
@@ -152,7 +162,6 @@ function(vkexec_add_install_consumer name target)
 endfunction()
 
 vkexec_add_install_consumer(core vkexec::vkexec)
-vkexec_add_install_consumer(features vkexec::features)
 if(VKEXEC_EXPECT_PROFILING)
   vkexec_add_install_consumer(profiling vkexec::profiling)
 endif()

@@ -1,7 +1,6 @@
 #ifndef VKEXEC_EXAMPLES_NATIVE_MEMORY_HPP
 #define VKEXEC_EXAMPLES_NATIVE_MEMORY_HPP
 
-#include <vkexec/context.hpp>
 #include <vkexec/result.hpp>
 
 #include <vulkan/vulkan_core.h>
@@ -24,9 +23,11 @@ public:
   auto operator=(allocated_buffer &&other) noexcept -> allocated_buffer &;
   ~allocated_buffer();
 
-  [[nodiscard]] static auto
-    make(context const &ctx, VkDeviceSize bytes, VkBufferUsageFlags usage, VkMemoryPropertyFlags memory_flags)
-      -> result<allocated_buffer>;
+  [[nodiscard]] static auto make(VkPhysicalDevice physical,
+    VkDevice device,
+    VkDeviceSize bytes,
+    VkBufferUsageFlags usage,
+    VkMemoryPropertyFlags memory_flags) -> result<allocated_buffer>;
 
   [[nodiscard]] auto handle() const noexcept -> VkBuffer { return buffer_; }
   [[nodiscard]] auto byte_size() const noexcept -> VkDeviceSize { return size_; }
@@ -51,7 +52,8 @@ private:
   void *mapped_{ nullptr };
 };
 
-[[nodiscard]] auto make_storage_buffer(context const &ctx, std::size_t count, float value) -> result<allocated_buffer>;
+[[nodiscard]] auto make_storage_buffer(VkPhysicalDevice physical, VkDevice device, std::size_t count, float value)
+  -> result<allocated_buffer>;
 
 class allocated_image
 {
@@ -63,7 +65,8 @@ public:
   auto operator=(allocated_image &&other) noexcept -> allocated_image &;
   ~allocated_image();
 
-  [[nodiscard]] static auto make(context const &ctx, VkImageCreateInfo const &info) -> result<allocated_image>;
+  [[nodiscard]] static auto make(VkPhysicalDevice physical, VkDevice device, VkImageCreateInfo const &info)
+    -> result<allocated_image>;
   [[nodiscard]] auto handle() const noexcept -> VkImage { return image_; }
 
 private:

@@ -9,7 +9,7 @@
 
 ## Semantic sender expressions
 
-An algorithm such as `record(callback)` returns a stdexec sender adaptor closure. Piping it onto a child sender creates an expression shaped as `sender_expr<Tag, Data, Child>`. Recording expressions forward environment queries to the child sender. `on_queue(queue)` publishes the selected completion scheduler during composition. Construction does no Vulkan work.
+An algorithm such as `record(callback)` returns a stdexec sender adaptor closure. Piping it onto a child sender creates an expression shaped as `sender_expr<Tag, Data, Child>`. Recording expressions forward environment queries to the child sender. Construction does no Vulkan work.
 
 ## Domain lowering
 

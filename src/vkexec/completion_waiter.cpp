@@ -3,7 +3,6 @@
 #include "detail/test_vulkan_dispatch.hpp"
 #include <vkexec/config.hpp>
 
-#include <vkexec/detail/object_synchronization.hpp>
 #include <vkexec/detail/worker_callbacks.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/result.hpp>
@@ -33,7 +32,7 @@ namespace {
   // Always wait for the GPU (or queue idle), then destroy owned semaphore/fence.
   [[nodiscard]] auto reclaim_sync(VkDevice device,
     VkQueue fallback_queue,
-    queue_synchronization_state &queue_state,
+    std::mutex &queue_mutex,
     VkSemaphore semaphore,
     VkFence fence) noexcept -> VkResult
   {
@@ -42,7 +41,7 @@ namespace {
       waited = wait_for_retirement(device, 1, &fence);
       // Without confirmed retirement, completing the sender would release its command buffer.
     } else if (fallback_queue != VK_NULL_HANDLE) {
-      auto const guard = queue_state.lock();
+      std::scoped_lock const guard(queue_mutex);
       waited = wait_for_queue_retirement(fallback_queue);
     } else if (semaphore != VK_NULL_HANDLE) {
       std::terminate();
@@ -54,11 +53,8 @@ namespace {
 
 }// namespace
 
-completion_waiter::completion_waiter(VkDevice device,
-  VkQueue fallback_queue,
-  std::shared_ptr<queue_synchronization_state> queue_state)
-  : device_(device), fallback_queue_(fallback_queue), queue_state_(std::move(queue_state)),
-    thread_([this]() noexcept -> void {
+completion_waiter::completion_waiter(VkDevice device, VkQueue fallback_queue, std::mutex &queue_mutex)
+  : device_(device), fallback_queue_(fallback_queue), queue_mutex_(queue_mutex), thread_([this]() noexcept -> void {
 #if VKEXEC_HAS_EXCEPTIONS
       try {
         run();
@@ -103,7 +99,7 @@ auto completion_waiter::enqueue(VkSemaphore semaphore, VkFence fence, stop_fn st
   // No waiter mutex is held while reclaiming or completing synchronously.
   error failure = make_error(errc::invalid_argument, "completion_waiter enqueue after shutdown");
   status result = fail(failure);
-  (void)reclaim_sync(device_, fallback_queue_, *queue_state_, semaphore, fence);
+  (void)reclaim_sync(device_, fallback_queue_, queue_mutex_, semaphore, fence);
   if (on_done) { on_done(std::move(failure), false); }
   return result;
 }
@@ -192,7 +188,7 @@ auto completion_waiter::finish_job(job item, std::optional<error> failure) noexc
   if (item.failure_) { failure = std::move(item.failure_); }
   // Reclaim (or wait) before the callback so senders can free command buffers safely.
   if (item.destroy_sync_) {
-    VkResult const waited = reclaim_sync(device_, fallback_queue_, *queue_state_, item.semaphore_, item.fence_);
+    VkResult const waited = reclaim_sync(device_, fallback_queue_, queue_mutex_, item.semaphore_, item.fence_);
     if (waited != VK_SUCCESS && !failure) { failure = error{ .code_ = make_vk_error_code(waited), .detail_ = {} }; }
   } else if (item.fence_ != VK_NULL_HANDLE) {
     VkResult const waited = wait_for_retirement(device_, 1, &item.fence_);
@@ -243,7 +239,7 @@ auto completion_waiter::wait_any_fence(std::list<job> const &jobs) -> std::optio
 auto completion_waiter::complete_without_fences(std::list<job> &jobs) -> void
 {
   VkResult const result = [&]() -> VkResult {
-    auto const guard = queue_state_->lock();
+    std::scoped_lock const guard(queue_mutex_);
     return dispatch_queue_wait_idle(fallback_queue_);
   }();
   if (result != VK_SUCCESS) {

@@ -10,9 +10,6 @@
 
 namespace vkexec::detail {
 
-//! An unset affinity uses the context compute queue.
-using queue_affinity = std::optional<queue_ref>;
-
 //! Queue and identity of the submission currently recording a pass.
 //! `submission_id` identifies a submission attempt, including attempts that
 //! fail before queue submission. IDs are process-local and are not persistent.
@@ -35,16 +32,6 @@ struct pass_recording_info
   [[nodiscard]] auto allocate_region_index() const noexcept -> std::uint32_t { return next_region_index_++; }
 };
 
-struct on_queue_t
-{
-  template<vkexec_predecessor Child>
-  [[nodiscard]] static auto get_env(queue_ref queue, Child const &child) noexcept -> scheduler_env
-  {
-    auto const sched = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(child));
-    return { .state_ = scheduler_access::state(sched), .queue_ = queue };
-  }
-};
-
 struct native_record_t
 {
 };
@@ -53,7 +40,7 @@ template<class Record> struct native_record_step
 {
   VKEXEC_NO_UNIQUE_ADDRESS Record record_fn_;
 
-  auto record(context & /*ctx*/, VkCommandBuffer cmd) -> status
+  auto record(queue_context & /*ctx*/, VkCommandBuffer cmd) -> status
   {
     std::invoke(record_fn_, cmd);
     return {};
@@ -62,18 +49,19 @@ template<class Record> struct native_record_step
 
 template<class Step>
   concept static_pass_step = std::move_constructible<Step>
-                             && (requires(Step &step, context &ctx, VkCommandBuffer cmd) {
+                             && (requires(Step &step, queue_context &ctx, VkCommandBuffer cmd) {
                                   { step.record(ctx, cmd) } -> std::same_as<status>;
                                 }
                                || requires(Step &step,
-                                 context &ctx,
+                                 queue_context &ctx,
                                  VkCommandBuffer cmd,
                                  pass_recording_info const &info) {
                                     { step.record(ctx, cmd, info) } -> std::same_as<status>;
                                   });
 
 template<static_pass_step Step>
-[[nodiscard]] auto record_step(Step &step, context &ctx, VkCommandBuffer cmd, pass_recording_info const &info) -> status
+[[nodiscard]] auto record_step(Step &step, queue_context &ctx, VkCommandBuffer cmd, pass_recording_info const &info)
+  -> status
 {
   if constexpr (requires {
                   { step.record(ctx, cmd, info) } -> std::same_as<status>;
@@ -112,9 +100,10 @@ template<class Step> auto commit_after_gpu(Step &step) -> void
 }
 
 template<class... Steps>
-[[nodiscard]] auto
-  record_static_steps(context &ctx, VkCommandBuffer cmd, std::tuple<Steps...> &steps, pass_recording_info const &info)
-    -> status
+[[nodiscard]] auto record_static_steps(queue_context &ctx,
+  VkCommandBuffer cmd,
+  std::tuple<Steps...> &steps,
+  pass_recording_info const &info) -> status
 {
   status result{};
   auto record_one = [&ctx, cmd, &info, &result](auto &step) -> bool {
@@ -133,8 +122,9 @@ template<class... Steps>
 template<class... Steps>
 [[nodiscard]] auto record_pass_steps(submit_scope &scope, std::tuple<Steps...> &steps) -> status
 {
-  auto facade = context_access::facade(scope.state_);
-  if (auto recorded = record_static_steps(facade, scope.cmd_, steps, recording_info(scope.queue_)); !recorded) {
+  auto &ctx = *scope.state_;
+  if (auto recorded = record_static_steps(ctx, scope.cmd_, steps, recording_info(context_access::queue_info(ctx)));
+    !recorded) {
     return fail(recorded);
   }
   return scope.end_recording();

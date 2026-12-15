@@ -7,12 +7,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <vkexec/config.hpp>
-#include <vkexec/context.hpp>
-#include <vkexec/detail/object_synchronization.hpp>
 #include <vkexec/detail/sender_expr.hpp>
 #include <vkexec/domain.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
@@ -119,7 +118,7 @@ struct move_only_pass_step
   move_only_pass_step(move_only_pass_step const &) = delete;
   auto operator=(move_only_pass_step const &) -> move_only_pass_step & = delete;
 
-  static auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/) -> vkexec::status { return {}; }
+  static auto record(vkexec::queue_context & /*ctx*/, VkCommandBuffer /*cmd*/) -> vkexec::status { return {}; }
 };
 
 struct counting_pass_step
@@ -127,7 +126,7 @@ struct counting_pass_step
   int *record_count_{ nullptr };
   bool should_fail_{ false };
 
-  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
+  auto record(vkexec::queue_context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
   {
     ++(*record_count_);
     if (should_fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
@@ -140,8 +139,9 @@ struct informed_pass_step
   vkexec::detail::pass_recording_info *observed_{};
   bool should_fail_{};
 
-  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_recording_info const &info) const
-    -> vkexec::status
+  auto record(vkexec::queue_context & /*ctx*/,
+    VkCommandBuffer /*cmd*/,
+    vkexec::detail::pass_recording_info const &info) const -> vkexec::status
   {
     (void)info.ensure_submission_id();
     *observed_ = info;
@@ -155,7 +155,7 @@ struct completion_commit_step
   int *commits_{};
   bool should_fail_{};
 
-  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
+  auto record(vkexec::queue_context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
   {
     if (should_fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }
     return {};
@@ -170,13 +170,13 @@ struct dual_record_pass_step
 {
   int *selected_{};
 
-  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
+  auto record(vkexec::queue_context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
   {
     *selected_ = legacy_signature;
     return {};
   }
 
-  auto record(vkexec::context & /*ctx*/,
+  auto record(vkexec::queue_context & /*ctx*/,
     VkCommandBuffer /*cmd*/,
     vkexec::detail::pass_recording_info const & /*info*/) const -> vkexec::status
   {
@@ -191,7 +191,8 @@ struct dual_record_pass_step
 template<class AfterGpu> [[nodiscard]] auto make_empty_pass_step(AfterGpu after_gpu)
 {
   return vkexec::test::make_callback_pass_step(
-    [](vkexec::context & /*host*/, VkCommandBuffer /*cmd*/) -> vkexec::status { return {}; }, std::move(after_gpu));
+    [](vkexec::queue_context & /*host*/, VkCommandBuffer /*cmd*/) -> vkexec::status { return {}; },
+    std::move(after_gpu));
 }
 
 struct release_flag

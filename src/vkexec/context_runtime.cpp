@@ -1,81 +1,61 @@
 #include <vkexec/detail/submission_id.hpp>
 
-#include <VkBootstrap.h>
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <exception>
-#include <future>
 #include <memory>
 #include <mutex>
-#include <optional>
-#include <ranges>
-#include <string>
+#include <stdexcept>
 #include <thread>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 #include <vkexec/config.hpp>
-#include <vkexec/context.hpp>
-#include <vkexec/detail/object_synchronization.hpp>
+#if !VKEXEC_HAS_EXCEPTIONS
+#include <exception>
+#endif
 #include <vkexec/detail/submission.hpp>
 #include <vkexec/detail/worker_callbacks.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
+#include <vkexec/scheduler.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include "detail/completion_waiter.hpp"
+#include "detail/context_state.hpp"
 #include "detail/host_agent.hpp"
 #include "detail/retirement_wait.hpp"
 #include "detail/test_vulkan_dispatch.hpp"
-#include "detail/vk_bootstrap_context_state.hpp"
 
 namespace vkexec {
 
-context::~context() = default;
+queue_context::queue_context(VkDevice device, VkQueue queue, std::uint32_t queue_family_index)
+{
+  if (device == VK_NULL_HANDLE || queue == VK_NULL_HANDLE || queue_family_index == VK_QUEUE_FAMILY_IGNORED) {
+#if VKEXEC_HAS_EXCEPTIONS
+    throw std::invalid_argument("queue_context requires a device, queue and queue family index");
+#else
+    std::terminate();
+#endif
+  }
+  impl_ = std::make_unique<detail::context_state>(device, queue, queue_family_index);
+}
+
+queue_context::~queue_context() = default;
+
+auto queue_context::get_scheduler() noexcept -> scheduler { return detail::scheduler_access::make(this); }
+auto queue_context::device() const noexcept -> VkDevice { return impl_->device_; }
+auto queue_context::queue() const noexcept -> VkQueue { return impl_->queue_; }
+auto queue_context::queue_family() const noexcept -> std::uint32_t { return impl_->family_; }
 
 detail::context_state::~context_state()
 {
-  // make_context_state's custom deleter sends final release on either worker
-  // to the runtime reaper. This destructor therefore runs off those workers,
-  // keeping their objects alive through completion and avoiding a self-join.
-  // Agents first so outstanding completions finish before tearing down Vulkan objects.
-  host_agent_.reset();
-  completion_waiter_.reset();
-
-  if (device_.device != VK_NULL_HANDLE) {
-    if (owns_device_) {
-      bool retired = false;
-      for (std::uint32_t attempt = 0; attempt < detail::retirement_wait_attempts; ++attempt) {
-        VkResult const waited = vkDeviceWaitIdle(device_.device);
-        if (waited == VK_SUCCESS || waited == VK_ERROR_DEVICE_LOST) {
-          retired = true;
-          break;
-        }
-      }
-      if (!retired) { std::terminate(); }
-    }
-    for (auto const &[cmd, family_pool] : command_buffer_pools_) {
-      (void)cmd;
-      vkDestroyCommandPool(device_.device, family_pool.second, nullptr);
-    }
-    for (auto const &[family, pool] : available_command_pools_) {
-      (void)family;
-      vkDestroyCommandPool(device_.device, pool, nullptr);
-    }
-    if (owns_device_) {
-      vkb::destroy_device(device_);
-      has_device_ = false;
-    }
-  }
-
-  if (owns_instance_ && has_instance_) {
-    vkb::destroy_instance(instance_);
-    has_instance_ = false;
-  }
+  // Finish worker callbacks before releasing any Vulkan objects they use.
+  completion_waiter_.shutdown();
+  host_agent_.shutdown();
+  for (VkCommandPool pool : available_command_pools_) { vkDestroyCommandPool(device_, pool, nullptr); }
 }
 
 auto detail::allocate_submission_id() noexcept -> std::uint64_t
@@ -84,33 +64,31 @@ auto detail::allocate_submission_id() noexcept -> std::uint64_t
   return next_id.fetch_add(1, std::memory_order_relaxed);
 }
 
-auto context::lock_queue(VkQueue queue) const -> queue_guard
-{ return queue_guard{ impl_->queue_synchronization_.state(queue) }; }
+auto queue_context::lock_queue() const -> std::unique_lock<std::mutex>
+{ return std::unique_lock{ impl_->queue_mutex_ }; }
 
-auto context::acquire_command_pool(std::uint32_t family) -> result<VkCommandPool>
+auto queue_context::acquire_command_pool() -> result<VkCommandPool>
 {
   {
-    std::scoped_lock const lock(impl_->command_pool_cache_mutex_);
-    auto found = std::ranges::find_if(
-      impl_->available_command_pools_, [family](auto const &entry) -> bool { return entry.first == family; });
-    if (found != impl_->available_command_pools_.end()) {
-      VkCommandPool pool = found->second;
-      impl_->available_command_pools_.erase(found);
+    std::scoped_lock const lock(impl_->command_pools_mutex_);
+    if (!impl_->available_command_pools_.empty()) {
+      VkCommandPool pool = impl_->available_command_pools_.back();
+      impl_->available_command_pools_.pop_back();
       return pool;
     }
   }
   VkCommandPoolCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-  info.queueFamilyIndex = family;
+  info.queueFamilyIndex = queue_family();
   info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
   VkCommandPool pool{ VK_NULL_HANDLE };
-  if (VkResult const result = vkCreateCommandPool(device(), &info, nullptr, &pool); result != VK_SUCCESS) {
+  if (VkResult const result = detail::dispatch_create_command_pool(device(), &info, &pool); result != VK_SUCCESS) {
     return fail(result, "vkCreateCommandPool failed");
   }
   return pool;
 }
 
-auto context::release_command_pool(std::uint32_t family, VkCommandPool pool) noexcept -> void
+auto queue_context::release_command_pool(VkCommandPool pool) noexcept -> void
 {
   if (pool == VK_NULL_HANDLE) { return; }
   if (vkResetCommandPool(device(), pool, 0) != VK_SUCCESS) {
@@ -120,8 +98,8 @@ auto context::release_command_pool(std::uint32_t family, VkCommandPool pool) noe
 #if VKEXEC_HAS_EXCEPTIONS
   try {
 #endif
-    std::scoped_lock const lock(impl_->command_pool_cache_mutex_);
-    impl_->available_command_pools_.emplace_back(family, pool);
+    std::scoped_lock const lock(impl_->command_pools_mutex_);
+    impl_->available_command_pools_.push_back(pool);
 #if VKEXEC_HAS_EXCEPTIONS
   } catch (...) {
     vkDestroyCommandPool(device(), pool, nullptr);
@@ -129,102 +107,39 @@ auto context::release_command_pool(std::uint32_t family, VkCommandPool pool) noe
 #endif
 }
 
-auto context::host_agent_thread_id() -> std::thread::id
-{
-  if (!impl_->host_agent_) { impl_->host_agent_ = std::make_unique<detail::host_agent>(); }
-  return impl_->host_agent_->thread_id();
-}
+auto queue_context::host_agent_thread_id() const noexcept -> std::thread::id { return impl_->host_agent_.thread_id(); }
 
-auto context::do_enqueue_fence_wait(VkSemaphore semaphore,
-  VkFence fence,
-  detail::stop_fn stop_requested,
-  detail::done_fn on_done) -> status
-{
-  if (!impl_->completion_waiter_ && impl_->device_.device != VK_NULL_HANDLE) {
-    impl_->completion_waiter_ = std::make_unique<detail::completion_waiter>(
-      impl_->device_.device, impl_->compute_queue_, impl_->queue_synchronization_.state(impl_->compute_queue_));
-  }
-  if (!impl_->completion_waiter_) {
-    error failure = make_error(errc::invalid_argument, "completion waiter requires a VkDevice");
-    status result = fail(failure);
-    // From here on, ownership of the sync objects is consumed and no error/status
-    // construction is allowed to occur before completion is delivered.
-    if (fence != VK_NULL_HANDLE) {
-      (void)detail::wait_for_retirement(device(), 1, &fence);
-    } else if (compute_queue() != VK_NULL_HANDLE) {
-      auto const lock = lock_queue(compute_queue());
-      (void)detail::wait_for_queue_retirement(compute_queue());
-    } else if (semaphore != VK_NULL_HANDLE) {
-      std::terminate();
-    }
-    if (semaphore != VK_NULL_HANDLE) { vkDestroySemaphore(device(), semaphore, nullptr); }
-    if (fence != VK_NULL_HANDLE) { vkDestroyFence(device(), fence, nullptr); }
-    if (on_done) { on_done(std::move(failure), false); }
-    return result;
-  }
-  return impl_->completion_waiter_->enqueue(semaphore, fence, std::move(stop_requested), std::move(on_done));
-}
-
-auto context::do_enqueue_borrowed_fence_wait(VkFence fence, detail::stop_fn stop_requested, detail::done_fn on_done)
+auto queue_context::enqueue_fence_wait(VkSemaphore semaphore, VkFence fence, detail::stop_fn stop, detail::done_fn done)
   -> status
-{
-  if (!impl_->completion_waiter_ && impl_->device_.device != VK_NULL_HANDLE) {
-    impl_->completion_waiter_ = std::make_unique<detail::completion_waiter>(
-      impl_->device_.device, impl_->compute_queue_, impl_->queue_synchronization_.state(impl_->compute_queue_));
-  }
-  if (!impl_->completion_waiter_) {
-    error failure = make_error(errc::invalid_argument, "completion waiter requires a VkDevice");
-    status result = fail(failure);
-    if (on_done) { on_done(std::move(failure), false); }
-    return result;
-  }
-  return impl_->completion_waiter_->enqueue_borrowed(fence, std::move(stop_requested), std::move(on_done));
-}
+{ return impl_->completion_waiter_.enqueue(semaphore, fence, std::move(stop), std::move(done)); }
 
-auto context::prepare_borrowed_fence_wait(detail::stop_fn stop, detail::done_fn done)
+auto queue_context::prepare_borrowed_fence_wait(detail::stop_fn stop, detail::done_fn done)
   -> result<std::unique_ptr<detail::prepared_fence_wait>>
+{ return impl_->completion_waiter_.prepare(std::move(stop), std::move(done), false); }
+
+auto queue_context::enqueue_host(detail::host_task_fn task) -> status
+{ return impl_->host_agent_.enqueue(std::move(task)); }
+
+auto detail::post_host(queue_context *ctx, host_task_fn task) -> status
 {
-  if (!impl_->completion_waiter_ && impl_->device_.device != VK_NULL_HANDLE) {
-    impl_->completion_waiter_ = std::make_unique<detail::completion_waiter>(
-      impl_->device_.device, impl_->compute_queue_, impl_->queue_synchronization_.state(impl_->compute_queue_));
-  }
-  if (!impl_->completion_waiter_) { return fail(errc::invalid_argument, "completion waiter requires a VkDevice"); }
-  return impl_->completion_waiter_->prepare(std::move(stop), std::move(done), false);
+  if (ctx == nullptr) { return fail(errc::invalid_argument, "scheduler has no queue context"); }
+  return ctx->impl_->host_agent_.post(std::move(task));
 }
 
-auto context::do_enqueue_host(detail::host_task_fn task) -> status
+auto detail::submit_queue_marker(queue_context &ctx, stop_fn stop, done_fn done) -> status
 {
-  if (!impl_->host_agent_) { impl_->host_agent_ = std::make_unique<detail::host_agent>(); }
-  return impl_->host_agent_->enqueue(std::move(task));
-}
-
-// The task can complete and release its runtime owners before post() returns.
-// NOLINTNEXTLINE(performance-unnecessary-value-param)
-auto detail::post_host(context_handle state, host_task_fn task) -> status
-{
-  if (!state || !state->host_agent_) { return fail(errc::invalid_argument, "scheduler has no context host agent"); }
-  return state->host_agent_->post(std::move(task));
-}
-
-auto detail::submit_queue_marker(context_handle const &state, queue_ref queue, stop_fn stop, done_fn done) -> status
-{
-  auto facade = context_access::facade(state);
-  if (!state->completion_waiter_ || queue.queue_ == VK_NULL_HANDLE) {
-    return fail(errc::invalid_argument, "schedule requires a device and queue");
-  }
-  // Reserve completion storage and acquire the shared queue lock before creating the fence.
-  auto prepared = state->completion_waiter_->prepare(std::move(stop), std::move(done), true);
+  auto prepared = ctx.impl_->completion_waiter_.prepare(std::move(stop), std::move(done), true);
   if (!prepared) { return fail(prepared); }
   VkFence fence{ VK_NULL_HANDLE };
   {
-    auto const guard = facade.lock_queue(queue.queue_);
+    auto const guard = ctx.lock_queue();
     VkFenceCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    if (auto created = vkCreateFence(facade.device(), &info, nullptr, &fence); created != VK_SUCCESS) {
+    if (auto created = vkCreateFence(ctx.device(), &info, nullptr, &fence); created != VK_SUCCESS) {
       return fail(created, "vkCreateFence failed for schedule");
     }
-    if (auto submitted = dispatch_queue_submit(queue.queue_, 0, nullptr, fence); submitted != VK_SUCCESS) {
-      vkDestroyFence(facade.device(), fence, nullptr);
+    if (auto submitted = dispatch_queue_submit(ctx.queue(), 0, nullptr, fence); submitted != VK_SUCCESS) {
+      vkDestroyFence(ctx.device(), fence, nullptr);
       return fail(submitted, "vkQueueSubmit failed for schedule");
     }
   }
@@ -232,105 +147,43 @@ auto detail::submit_queue_marker(context_handle const &state, queue_ref queue, s
   return {};
 }
 
-auto detail::retirement_future(context_handle const &state) -> std::shared_future<void>
-{ return state != nullptr ? state->retirement_ : std::shared_future<void>{}; }
-
-auto context::allocate_command_buffer() -> result<VkCommandBuffer>
-{ return allocate_command_buffer(compute_queue_ref()); }
-
-auto context::allocate_command_buffer(queue_ref queue) -> result<VkCommandBuffer>
-{
-  if (queue.queue_ == VK_NULL_HANDLE || queue.family_ == VK_QUEUE_FAMILY_IGNORED) {
-    return fail(errc::invalid_argument, "allocate_command_buffer requires a valid queue");
-  }
-  VKEXEC_TRY_ASSIGN(pool, acquire_command_pool(queue.family_));
-  VkCommandBufferAllocateInfo alloc_info{};
-  alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-  alloc_info.commandPool = pool;
-  alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-  alloc_info.commandBufferCount = 1;
-  VkCommandBuffer cmd{ VK_NULL_HANDLE };
-  if (VkResult const result = vkAllocateCommandBuffers(impl_->device_.device, &alloc_info, &cmd);
-    result != VK_SUCCESS) {
-    release_command_pool(queue.family_, pool);
-    return fail(result, "vkAllocateCommandBuffers failed");
-  }
-#if VKEXEC_HAS_EXCEPTIONS
-  try {
-#endif
-    std::scoped_lock const lock(impl_->command_buffer_mutex_);
-    impl_->command_buffer_pools_.emplace(cmd, std::pair{ queue.family_, pool });
-#if VKEXEC_HAS_EXCEPTIONS
-  } catch (...) {
-    vkFreeCommandBuffers(device(), pool, 1, &cmd);
-    release_command_pool(queue.family_, pool);
-    return fail(unexpected_exception_error());
-  }
-#endif
-  return cmd;
-}
-
-auto context::free_command_buffer(VkCommandBuffer cmd) -> void
-{
-  if (cmd == VK_NULL_HANDLE) { return; }
-  VkCommandPool pool{ VK_NULL_HANDLE };
-  std::uint32_t family{ VK_QUEUE_FAMILY_IGNORED };
-  {
-    std::scoped_lock const lock(impl_->command_buffer_mutex_);
-    auto found = impl_->command_buffer_pools_.find(cmd);
-    if (found == impl_->command_buffer_pools_.end()) { return; }
-    family = found->second.first;
-    pool = found->second.second;
-    impl_->command_buffer_pools_.erase(found);
-  }
-  vkFreeCommandBuffers(device(), pool, 1, &cmd);
-  release_command_pool(family, pool);
-}
-
-auto context::submit_and_wait(VkCommandBuffer cmd) -> status { return submit_and_wait(cmd, compute_queue_ref()); }
-
-auto context::submit_and_wait(VkCommandBuffer cmd, queue_ref queue) -> status
+auto queue_context::submit_and_wait(VkCommandBuffer cmd) const -> status
 {
   VkFenceCreateInfo fence_info{};
   fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
   VkFence fence{ VK_NULL_HANDLE };
-  if (VkResult const create_result = vkCreateFence(impl_->device_.device, &fence_info, nullptr, &fence);
+  if (VkResult const create_result = vkCreateFence(device(), &fence_info, nullptr, &fence);
     create_result != VK_SUCCESS) {
     return fail(create_result, "vkCreateFence failed");
   }
 
   std::array<VkCommandBuffer, 1> const commands{ cmd };
-  auto submitted = submit(queue_submit{ .command_buffers_ = commands, .fence_ = fence, .queue_ = queue.queue_ });
+  auto submitted = submit(queue_submit{ .command_buffers_ = commands, .fence_ = fence });
   if (!submitted) {
-    vkDestroyFence(impl_->device_.device, fence, nullptr);
+    vkDestroyFence(device(), fence, nullptr);
     return submitted;
   }
-  if (VkResult const wait_result =
-        detail::dispatch_wait_for_fences(impl_->device_.device, 1, &fence, VK_TRUE, UINT64_MAX);
+  if (VkResult const wait_result = detail::dispatch_wait_for_fences(device(), 1, &fence, VK_TRUE, UINT64_MAX);
     wait_result != VK_SUCCESS) {
     // A failed wait does not prove that a submitted command buffer has retired.
     // The test dispatch can fail this call while real GPU work remains pending.
     // Keep the fence and command buffer alive unless the real wait confirms retirement.
-    (void)detail::wait_for_retirement(impl_->device_.device, 1, &fence);
-    vkDestroyFence(impl_->device_.device, fence, nullptr);
+    (void)detail::wait_for_retirement(device(), 1, &fence);
+    vkDestroyFence(device(), fence, nullptr);
     return fail(wait_result, "vkWaitForFences failed");
   }
-  vkDestroyFence(impl_->device_.device, fence, nullptr);
+  vkDestroyFence(device(), fence, nullptr);
   return {};
 }
 
-auto context::submit_async(VkCommandBuffer cmd, VkSemaphore *out_semaphore, VkFence *out_fence) -> status
-{ return submit_async(cmd, out_semaphore, out_fence, compute_queue_ref()); }
-
-auto context::submit_async(VkCommandBuffer cmd, VkSemaphore *out_semaphore, VkFence *out_fence, queue_ref queue)
-  -> status
+auto queue_context::submit_async(VkCommandBuffer cmd, VkSemaphore *out_semaphore, VkFence *out_fence) const -> status
 {
   if (out_semaphore == nullptr) { return fail(errc::invalid_argument, "submit_async requires out_semaphore"); }
 
   VkSemaphoreCreateInfo semaphore_info{};
   semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
   VkSemaphore sem{ VK_NULL_HANDLE };
-  if (VkResult const sem_result = vkCreateSemaphore(impl_->device_.device, &semaphore_info, nullptr, &sem);
+  if (VkResult const sem_result = vkCreateSemaphore(device(), &semaphore_info, nullptr, &sem);
     sem_result != VK_SUCCESS) {
     return fail(sem_result, "vkCreateSemaphore failed");
   }
@@ -339,9 +192,9 @@ auto context::submit_async(VkCommandBuffer cmd, VkSemaphore *out_semaphore, VkFe
   if (out_fence != nullptr) {
     VkFenceCreateInfo fence_info{};
     fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    if (VkResult const fence_result = vkCreateFence(impl_->device_.device, &fence_info, nullptr, &fence);
+    if (VkResult const fence_result = vkCreateFence(device(), &fence_info, nullptr, &fence);
       fence_result != VK_SUCCESS) {
-      vkDestroySemaphore(impl_->device_.device, sem, nullptr);
+      vkDestroySemaphore(device(), sem, nullptr);
       return fail(fence_result, "vkCreateFence failed");
     }
     *out_fence = fence;
@@ -349,11 +202,10 @@ auto context::submit_async(VkCommandBuffer cmd, VkSemaphore *out_semaphore, VkFe
 
   std::array<VkCommandBuffer, 1> const commands{ cmd };
   std::array<semaphore_submit, 1> const signals{ semaphore_submit{ .semaphore_ = sem } };
-  auto submitted =
-    submit(queue_submit{ .command_buffers_ = commands, .signals_ = signals, .fence_ = fence, .queue_ = queue.queue_ });
+  auto submitted = submit(queue_submit{ .command_buffers_ = commands, .signals_ = signals, .fence_ = fence });
   if (!submitted) {
-    vkDestroySemaphore(impl_->device_.device, sem, nullptr);
-    if (fence != VK_NULL_HANDLE) { vkDestroyFence(impl_->device_.device, fence, nullptr); }
+    vkDestroySemaphore(device(), sem, nullptr);
+    if (fence != VK_NULL_HANDLE) { vkDestroyFence(device(), fence, nullptr); }
     if (out_fence != nullptr) { *out_fence = VK_NULL_HANDLE; }
     return submitted;
   }
@@ -361,10 +213,7 @@ auto context::submit_async(VkCommandBuffer cmd, VkSemaphore *out_semaphore, VkFe
   return {};
 }
 
-auto context::submit(queue_submit const &info) const -> status
-{
-  auto *queue = info.queue_ != VK_NULL_HANDLE ? info.queue_ : impl_->compute_queue_;
-  return detail::submit(info, queue, *impl_->queue_synchronization_.state(queue));
-}
+auto queue_context::submit(queue_submit const &info) const -> status
+{ return detail::submit(info, queue(), impl_->queue_mutex_); }
 
 }// namespace vkexec

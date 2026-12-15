@@ -1,6 +1,6 @@
 # stdexec composition
 
-vkexec uses stdexec senders, sender adaptors, receivers, and completion channels. `stdexec::schedule(ctx->get_scheduler())` provides a sender whose environment advertises both the vkexec domain and the scheduler for value completion. Pipe `vkexec::record(callback)` onto this sender to record native Vulkan commands.
+vkexec uses stdexec senders, sender adaptors, receivers, and completion channels. `stdexec::schedule(ctx.get_scheduler())` provides a sender whose environment advertises both the vkexec domain and the scheduler for value completion. Pipe `vkexec::record(callback)` onto this sender to record native Vulkan commands.
 
 The domain interprets vkexec semantic operations. Unrelated stdexec algorithms are delegated to the default domain, so ordinary sender composition remains available. A pass adaptor requires a predecessor whose value completion is guaranteed on the vkexec scheduler; a domain-only environment does not claim that scheduling guarantee.
 

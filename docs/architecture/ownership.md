@@ -11,4 +11,4 @@ The [custom allocator example](../guides/custom-allocator.md) demonstrates how a
 
 ## Lifetime rules
 
-The operation state remains valid until the operation completes. Schedulers, senders, operation states, and submit scopes retain the execution runtime after the public context is destroyed. Vulkan objects referenced by submitted commands must remain valid until GPU completion. State referenced by `after_gpu()` must remain valid until that callback has run. Adopted instance and device lifetime remains the embedder's responsibility until all users of the retained runtime are gone.
+The operation state remains valid until the operation completes. Schedulers, senders, operation states, and submit scopes borrow the queue context and must be released before it. Vulkan objects referenced by submitted commands must remain valid until GPU completion. State referenced by `after_gpu()` must remain valid until that callback has run. The Vulkan device and queue must outlive the queue context.

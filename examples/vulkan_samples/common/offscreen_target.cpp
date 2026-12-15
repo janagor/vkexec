@@ -32,7 +32,7 @@ struct offscreen_target::state
   auto operator=(state const &) -> state & = delete;
   state(state &&) = delete;
   auto operator=(state &&) -> state & = delete;
-  context *ctx_{ nullptr };
+  VkDevice device_{ VK_NULL_HANDLE };
   VkExtent2D extent_{};
   std::vector<allocated_image> colors_;
   std::vector<image_view> color_views_;
@@ -43,8 +43,8 @@ struct offscreen_target::state
 
   ~state()
   {
-    if (framebuffer_ != VK_NULL_HANDLE) { vkDestroyFramebuffer(ctx_->device(), framebuffer_, nullptr); }
-    if (pass_ != VK_NULL_HANDLE) { vkDestroyRenderPass(ctx_->device(), pass_, nullptr); }
+    if (framebuffer_ != VK_NULL_HANDLE) { vkDestroyFramebuffer(device_, framebuffer_, nullptr); }
+    if (pass_ != VK_NULL_HANDLE) { vkDestroyRenderPass(device_, pass_, nullptr); }
   }
 };
 
@@ -53,14 +53,15 @@ offscreen_target::offscreen_target(offscreen_target &&) noexcept = default;
 auto offscreen_target::operator=(offscreen_target &&) noexcept -> offscreen_target & = default;
 offscreen_target::~offscreen_target() = default;
 
-auto offscreen_target::create(context &ctx, offscreen_target_config const &config) -> result<offscreen_target>
+auto offscreen_target::create(VkPhysicalDevice physical, VkDevice device, offscreen_target_config const &config)
+  -> result<offscreen_target>
 {
   if (config.extent_.width == 0 || config.extent_.height == 0
       || (config.color_formats_.empty() && config.depth_format_ == VK_FORMAT_UNDEFINED)) {
     return fail(errc::invalid_argument, "offscreen target needs an extent and attachment format");
   }
   auto target = std::make_unique<state>();
-  target->ctx_ = &ctx;
+  target->device_ = device;
   target->extent_ = config.extent_;
   std::vector<VkAttachmentDescription> attachments;
   std::vector<VkAttachmentReference> color_refs;
@@ -70,11 +71,12 @@ auto offscreen_target::create(context &ctx, offscreen_target_config const &confi
   framebuffer_views.reserve(config.color_formats_.size() + 1);
 
   for (VkFormat const format : config.color_formats_) {
-    auto allocated = allocated_image::make(
-      ctx, image_2d_info(config.extent_, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
+    auto allocated = allocated_image::make(physical,
+      device,
+      image_2d_info(config.extent_, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
     if (!allocated) { return fail(allocated.error()); }
     target->colors_.push_back(std::move(*allocated));
-    auto view = image_view::make(ctx.device(), target->colors_.back().handle(), format, whole_mip());
+    auto view = image_view::make(device, target->colors_.back().handle(), format, whole_mip());
     if (!view) { return fail(view.error()); }
     target->color_views_.push_back(std::move(*view));
     framebuffer_views.push_back(target->color_views_.back().handle());
@@ -99,11 +101,12 @@ auto offscreen_target::create(context &ctx, offscreen_target_config const &confi
   if (config.depth_format_ != VK_FORMAT_UNDEFINED) {
     VkImageUsageFlags usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     if (config.sample_depth_) { usage |= VK_IMAGE_USAGE_SAMPLED_BIT; }
-    auto allocated = allocated_image::make(ctx, image_2d_info(config.extent_, config.depth_format_, usage));
+    auto allocated =
+      allocated_image::make(physical, device, image_2d_info(config.extent_, config.depth_format_, usage));
     if (!allocated) { return fail(allocated.error()); }
     target->depth_.emplace(std::move(*allocated));
-    auto view = image_view::make(
-      ctx.device(), target->depth_->handle(), config.depth_format_, whole_mip(VK_IMAGE_ASPECT_DEPTH_BIT));
+    auto view =
+      image_view::make(device, target->depth_->handle(), config.depth_format_, whole_mip(VK_IMAGE_ASPECT_DEPTH_BIT));
     if (!view) { return fail(view.error()); }
     target->depth_view_.emplace(std::move(*view));
     framebuffer_views.push_back(target->depth_view_->handle());
@@ -135,8 +138,7 @@ auto offscreen_target::create(context &ctx, offscreen_target_config const &confi
   pass_info.pAttachments = attachments.data();
   pass_info.subpassCount = 1;
   pass_info.pSubpasses = &subpass;
-  if (VkResult const created = vkCreateRenderPass(ctx.device(), &pass_info, nullptr, &target->pass_);
-    created != VK_SUCCESS) {
+  if (VkResult const created = vkCreateRenderPass(device, &pass_info, nullptr, &target->pass_); created != VK_SUCCESS) {
     return fail(created, "vkCreateRenderPass failed for offscreen target");
   }
   VkFramebufferCreateInfo framebuffer_info{};
@@ -147,7 +149,7 @@ auto offscreen_target::create(context &ctx, offscreen_target_config const &confi
   framebuffer_info.width = config.extent_.width;
   framebuffer_info.height = config.extent_.height;
   framebuffer_info.layers = 1;
-  if (VkResult const created = vkCreateFramebuffer(ctx.device(), &framebuffer_info, nullptr, &target->framebuffer_);
+  if (VkResult const created = vkCreateFramebuffer(device, &framebuffer_info, nullptr, &target->framebuffer_);
     created != VK_SUCCESS) {
     return fail(created, "vkCreateFramebuffer failed for offscreen target");
   }

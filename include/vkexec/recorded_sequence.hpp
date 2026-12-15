@@ -14,8 +14,7 @@ class recorded_sequence
 {
   struct storage
   {
-    detail::context_handle state_;
-    explicit storage(detail::context_handle state) : state_(std::move(state)) {}
+    storage() = default;
     storage(storage const &) = delete;
     auto operator=(storage const &) -> storage & = delete;
     storage(storage &&) = delete;
@@ -26,7 +25,7 @@ class recorded_sequence
   template<class Steps> struct model final : storage
   {
     Steps steps_;
-    model(detail::context_handle state, Steps value) : storage(std::move(state)), steps_(std::move(value)) {}
+    explicit model(Steps value) : steps_(std::move(value)) {}
     auto finish() -> status override
     {
       VKEXEC_TRY(detail::run_after_gpu(steps_));
@@ -101,14 +100,14 @@ public:
 
 private:
   template<class Graph>
-  friend auto record_into(context &ctx, VkCommandBuffer cmd, Graph &&expression, record_into_options options)
+  friend auto record_into(queue_context &ctx, VkCommandBuffer cmd, Graph &&expression, record_into_options options)
     -> result<recorded_sequence>;
 
   template<class Steps>
-  [[nodiscard]] static auto record(context &ctx, VkCommandBuffer cmd, queue_ref queue, Steps steps)
+  [[nodiscard]] static auto record(queue_context &ctx, VkCommandBuffer cmd, queue_ref queue, Steps steps)
     -> result<recorded_sequence>
   {
-    auto owned = std::make_unique<model<Steps>>(detail::context_access::state(ctx), std::move(steps));
+    auto owned = std::make_unique<model<Steps>>(std::move(steps));
     status recorded;
 #if VKEXEC_HAS_EXCEPTIONS
     try {

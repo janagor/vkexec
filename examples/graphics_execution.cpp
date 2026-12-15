@@ -32,7 +32,7 @@ auto run() -> int
     auto const pipeline_handle = pipeline.handle();
     auto const frame = *image;
     // The local pipeline owner stays alive through both recording callbacks and GPU completion.
-    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+    auto work = stdexec::schedule(ctx.get_scheduler())
                 | vkexec::record([frame, render_pass](VkCommandBuffer cmd) -> void {
                     begin_color_pass(cmd, render_pass, frame.framebuffer_, frame.extent_, background);
                   })

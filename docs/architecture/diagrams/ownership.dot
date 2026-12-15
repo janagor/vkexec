@@ -1,9 +1,7 @@
 digraph ownership {
   rankdir=LR;
-  context -> "shared runtime";
-  scheduler -> "shared runtime";
-  "pass graph" -> "shared runtime";
-  "submit scope" -> "shared runtime";
-  "application resources" -> "borrowed handles" -> "pass graph" -> "GPU completion";
-  "embedder Vulkan objects" -> "shared runtime" [label="must outlive adopted runtime"];
+  "queue context" -> "device and queue" [label="borrows"];
+  "queue context" -> "execution workers and pools" [label="owns"];
+  "scheduler and operations" -> "queue context" [label="borrow"];
+  "recorded commands" -> "application resources" [label="borrow through GPU completion"];
 }

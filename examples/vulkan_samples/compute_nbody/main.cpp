@@ -55,12 +55,18 @@ auto run(int argc, char const *const *argv) -> int
     .compute_on_graphics_ = true,
   });
   auto &ctx = win.ctx();
-  auto pos_x = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
-  auto pos_y = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
-  auto vel_x = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
-  auto vel_y = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
-  auto acc_x = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
-  auto acc_y = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto pos_x = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
+  auto pos_y = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
+  auto vel_x = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
+  auto vel_y = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
+  auto acc_x = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
+  auto acc_y = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
 
   // NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
   std::mt19937 rng{ rng_seed };
@@ -121,8 +127,7 @@ auto run(int argc, char const *const *argv) -> int
     auto const image = win.acquire();
     if (!image) { continue; }
     auto work =
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
-      | vkexec::record(vkexec::examples::recycle_particle_buffers)
+      stdexec::schedule(ctx.get_scheduler()) | vkexec::record(vkexec::examples::recycle_particle_buffers)
       | vkexec::record([&calculate, calculate_set](VkCommandBuffer cmd) -> void {
           calculate.bind(cmd, calculate_set);
           vkCmdDispatch(cmd, (particle_count + local_size_x - 1) / local_size_x, 1, 1);

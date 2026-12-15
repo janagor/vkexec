@@ -9,5 +9,5 @@
 - Execution uses borrowed Vulkan handles. VMA is confined to the opt-in allocator example.
 - Application code owns Vulkan pipelines and descriptors and binds them in recording callbacks.
 - Cancellation uses `set_stopped`. Vulkan failures use `set_error(vkexec::error)`, and a throwing recording callback delivers `set_error(std::exception_ptr)` in exception-enabled builds.
-- Execution objects retain the shared runtime; resources requiring explicit `context` cleanup are destroyed while the public facade is available.
+- Execution objects borrow the queue context and are released before it. The queue context joins its workers and releases runtime resources before the caller destroys the Vulkan device.
 - Private stdexec APIs, vk-bootstrap types, and extension-specific entry points remain behind their boundaries.

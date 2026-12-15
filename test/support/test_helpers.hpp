@@ -3,8 +3,10 @@
 #ifndef VKEXEC_TEST_HELPERS_HPP
 #define VKEXEC_TEST_HELPERS_HPP
 
+#include "native_device.hpp"
+
 #include <vkexec/config.hpp>
-#include <vkexec/context.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/sync_wait.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -61,7 +63,7 @@ template<class... Values>
 template<class Sender> [[nodiscard]] auto sync_wait_sender(Sender &&sender)
 { return try_sync_wait(std::forward<Sender>(sender)); }
 
-[[nodiscard]] inline auto require_context(context_options const &opts = {}) -> std::unique_ptr<context>
+[[nodiscard]] inline auto require_device(examples::device_options const &opts = {}) -> examples::native_device
 {
   auto configured = opts;
   bool const require_validation =
@@ -71,18 +73,37 @@ template<class Sender> [[nodiscard]] auto sync_wait_sender(Sender &&sender)
     false;
 #endif
   if (require_validation) { configured.validation_layers_ = true; }
-  auto outcome = vkexec::try_sync_wait_value(factory::make_context(configured));
+  auto outcome = examples::native_device::make(configured);
   if (outcome) { return std::move(*outcome); }
 
   if (require_validation) {
 #if VKEXEC_HAS_EXCEPTIONS
-    throw std::runtime_error(std::string("Validation context unavailable: ") + outcome.error().message());
+    throw std::runtime_error(std::string("Validation device unavailable: ") + outcome.error().message());
 #else
-    FAIL(std::string("Validation context unavailable: ") + outcome.error().message());
+    FAIL(std::string("Validation device unavailable: ") + outcome.error().message());
 #endif
   }
   skip_if_no_vulkan(outcome.error());
 }
+
+class test_context
+{
+public:
+  explicit test_context(examples::native_device device)
+    : device_(std::move(device)), ctx_(device_.device(), device_.queue().queue_, device_.queue().family_)
+  {}
+
+  [[nodiscard]] auto operator->() noexcept -> queue_context * { return &ctx_; }
+  [[nodiscard]] auto operator*() noexcept -> queue_context & { return ctx_; }
+  [[nodiscard]] auto physical_device() const noexcept -> VkPhysicalDevice { return device_.physical_device(); }
+
+private:
+  examples::native_device device_;
+  queue_context ctx_;
+};
+
+[[nodiscard]] inline auto require_context(examples::device_options const &opts = {}) -> test_context
+{ return test_context{ require_device(opts) }; }
 
 }// namespace vkexec::test
 

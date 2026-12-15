@@ -134,23 +134,22 @@ function(vkexec_setup_dependencies)
       "GLFW_BUILD_X11 ON")
   endif()
 
-  if(NOT TARGET vk-bootstrap::vk-bootstrap)
+  if(vkexec_NEEDS_NATIVE_DEVICE_SETUP AND NOT TARGET vk-bootstrap::vk-bootstrap)
     find_package(vk-bootstrap CONFIG QUIET)
+    if(NOT TARGET vk-bootstrap::vk-bootstrap)
+      cpmaddpackage(
+        NAME
+        vk-bootstrap
+        GITHUB_REPOSITORY
+        "charles-lunarg/vk-bootstrap"
+        GIT_TAG
+        "v1.4.352"
+        SYSTEM
+        YES
+        OPTIONS
+        "VK_BOOTSTRAP_INSTALL OFF")
+    endif()
   endif()
-  if(NOT TARGET vk-bootstrap::vk-bootstrap)
-    cpmaddpackage(
-      NAME
-      vk-bootstrap
-      GITHUB_REPOSITORY
-      "charles-lunarg/vk-bootstrap"
-      GIT_TAG
-      "v1.4.352"
-      SYSTEM
-      YES
-      OPTIONS
-      "VK_BOOTSTRAP_INSTALL ${_vkexec_install_dependencies}")
-  endif()
-
 
   if(vkexec_BUILD_EXAMPLES
      AND NOT TARGET tinygltf::tinygltf)

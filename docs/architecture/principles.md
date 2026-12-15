@@ -22,6 +22,6 @@ Recording callbacks use Vulkan handles and commands directly. Applications confi
 
 ## Ownership is explicit
 
-Execution uses borrowed Vulkan handles. Owning wrappers and allocation protocols are separate layers. A context may own or adopt its instance and device.
+Execution uses borrowed Vulkan handles. Owning wrappers and allocation protocols are separate layers. The application owns the Vulkan instance and device.
 
 The core provides command recording and submission on one queue at a time. Applications supply the Vulkan synchronization required by their commands.

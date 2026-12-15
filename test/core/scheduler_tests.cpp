@@ -4,10 +4,9 @@
 #include "scheduler_test_support.hpp"
 #include "test_helpers.hpp"
 #include "vkexec/config.hpp"
-#include "vkexec/context.hpp"
-#include "vkexec/detail/object_synchronization.hpp"
 #include "vkexec/error.hpp"
 #include "vkexec/pass.hpp"
+#include "vkexec/queue_context.hpp"
 #include "vkexec/result.hpp"
 #include "vkexec/scheduler.hpp"
 #include "vkexec/submit_scope.hpp"
@@ -27,7 +26,7 @@
 
 TEST_CASE("schedule_sender advertises completion scheduler", "[vkexec][scheduler]")
 {
-  vkexec::scheduler const sched{ nullptr };
+  auto const sched = vkexec::detail::scheduler_access::make(nullptr);
   auto const sender = sched.schedule();
 
   auto const completion = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(sender));
@@ -39,22 +38,23 @@ TEST_CASE("null schedule observes pre-requested stop", "[vkexec][scheduler]")
 {
   stdexec::inplace_stop_source source;
   source.request_stop();
-  auto sender = stdexec::write_env(
-    stdexec::schedule(vkexec::scheduler{ nullptr }), stdexec::prop{ stdexec::get_stop_token, source.get_token() });
+  auto sender = stdexec::write_env(stdexec::schedule(vkexec::detail::scheduler_access::make(nullptr)),
+    stdexec::prop{ stdexec::get_stop_token, source.get_token() });
   auto const waited = vkexec::test::sync_wait_sender(std::move(sender));
   REQUIRE(vkexec::test::sync_wait_stopped(waited));
 }
 
 TEST_CASE("null schedule reports invalid argument", "[vkexec][scheduler]")
 {
-  auto outcome = vkexec::test::sync_wait_sender(stdexec::schedule(vkexec::scheduler{ nullptr }));
+  auto outcome = vkexec::test::sync_wait_sender(stdexec::schedule(vkexec::detail::scheduler_access::make(nullptr)));
   REQUIRE(outcome.failed());
   REQUIRE(outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
 }
 
 TEST_CASE("null static pass sequence reports invalid argument", "[vkexec][scheduler][pass]")
 {
-  auto graph = stdexec::schedule(vkexec::scheduler{ nullptr }) | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
+  auto graph = stdexec::schedule(vkexec::detail::scheduler_access::make(nullptr))
+               | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
   auto outcome = vkexec::test::sync_wait_sender(graph);
   REQUIRE(outcome.failed());
   REQUIRE(outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
@@ -66,105 +66,6 @@ TEST_CASE("null submit scope reports invalid argument", "[vkexec][scheduler][pas
   auto outcome = vkexec::test::sync_wait_sender(vkexec::detail::enter_submit_scope(nullptr));
   REQUIRE(outcome.failed());
   REQUIRE(outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
-}
-
-TEST_CASE("scheduler retains runtime after context destruction", "[vkexec][scheduler][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto sched = ctx->get_scheduler();
-  std::weak_ptr<vkexec::detail::context_state> const runtime = vkexec::detail::context_access::state(*ctx);
-  REQUIRE(sched == ctx->get_scheduler());
-  ctx.reset();
-  REQUIRE(!runtime.expired());
-  auto outcome = vkexec::test::sync_wait_sender(stdexec::schedule(sched));
-  REQUIRE(vkexec::test::sync_wait_completed(outcome));
-  sched = vkexec::scheduler{ nullptr };
-  REQUIRE(runtime.expired());
-}
-
-TEST_CASE("schedule sender and connected operation retain runtime", "[vkexec][scheduler][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto sender = stdexec::schedule(ctx->get_scheduler());
-  std::weak_ptr<vkexec::detail::context_state> const runtime = vkexec::detail::context_access::state(*ctx);
-  std::promise<void> completed;
-  auto ready = completed.get_future();
-  ctx.reset();
-  REQUIRE(!runtime.expired());
-  auto operation = stdexec::connect(std::move(sender), completion_probe_receiver{ .completed_ = &completed });
-  REQUIRE(!runtime.expired());
-  stdexec::start(operation);
-  REQUIRE(ready.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
-}
-
-TEST_CASE("final runtime release on host agent joins safely", "[vkexec][scheduler][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto retired = vkexec::detail::retirement_future(vkexec::detail::context_access::state(*ctx));
-  std::promise<void> completed;
-  auto ready = completed.get_future();
-  auto retained = vkexec::detail::context_access::state(*ctx);
-  auto enqueued =
-    ::vkexec::detail::context_access::enqueue_host(*ctx, [state = std::move(retained), &completed]() noexcept -> void {
-      (void)state;
-      signal_promise(completed);
-    });
-  REQUIRE(enqueued.has_value());
-  ctx.reset();
-  REQUIRE(ready.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
-  REQUIRE(retired.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
-}
-
-TEST_CASE("final runtime release on completion agent joins safely", "[vkexec][scheduler][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto retired = vkexec::detail::retirement_future(vkexec::detail::context_access::state(*ctx));
-  VkFenceCreateInfo fence_info{};
-  fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-  fence_info.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-  VkFence fence{ VK_NULL_HANDLE };
-  REQUIRE(vkCreateFence(ctx->device(), &fence_info, nullptr, &fence) == VK_SUCCESS);
-
-  stdexec::inplace_stop_source const source;
-  std::promise<void> completed;
-  auto ready = completed.get_future();
-  auto retained = vkexec::detail::context_access::state(*ctx);
-  auto enqueued = ::vkexec::detail::context_access::enqueue_fence_wait(*ctx,
-    VK_NULL_HANDLE,
-    fence,
-    source.get_token(),
-    [state = std::move(retained), &completed](
-      std::optional<vkexec::error> const & /*failure*/, bool /*stopped*/) noexcept -> void {
-      (void)state;
-      signal_promise(completed);
-    });
-  REQUIRE(enqueued.has_value());
-  ctx.reset();
-  REQUIRE(ready.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
-  REQUIRE(retired.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
-}
-
-TEST_CASE("static pass sequence runs after context destruction", "[vkexec][scheduler][pass][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto graph = stdexec::schedule(ctx->get_scheduler())
-               | vkexec::test::recording_step(make_empty_pass_step([]() noexcept -> void {}));
-  ctx.reset();
-  auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
-  REQUIRE(vkexec::test::sync_wait_completed(outcome));
-}
-
-
-TEST_CASE("submit scope releases resources after context destruction", "[vkexec][scheduler][pass][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto opened = vkexec::detail::submit_scope::open(*ctx);
-  REQUIRE(opened.has_value());
-  auto scope = vkexec::expected_take(opened);
-  REQUIRE(scope.end_recording().has_value());
-  ctx.reset();
-  auto outcome = vkexec::test::sync_wait_sender(vkexec::detail::submit_and_wait(std::move(scope)));
-  REQUIRE(vkexec::test::sync_wait_completed(outcome));
 }
 
 TEST_CASE("schedule observes pre-requested stop", "[vkexec][scheduler][gpu]")
@@ -278,16 +179,12 @@ TEST_CASE("direct command buffers record concurrently with exclusive pools", "[v
   auto ctx = vkexec::test::require_context();
   std::atomic<int> completed{ 0 };
   auto record = [&]() -> void {
-    auto allocated = ctx->allocate_command_buffer();
-    if (!allocated) { return; }
-    VkCommandBuffer cmd = vkexec::expected_take(allocated);
-    VkCommandBufferBeginInfo begin{};
-    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    if (vkBeginCommandBuffer(cmd, &begin) == VK_SUCCESS && vkEndCommandBuffer(cmd) == VK_SUCCESS
-        && ctx->submit_and_wait(cmd).has_value()) {
+    auto opened = vkexec::detail::submit_scope::open(*ctx);
+    if (!opened) { return; }
+    auto scope = vkexec::expected_take(opened);
+    if (scope.end_recording() && vkexec::detail::context_access::submit_and_wait(*ctx, scope.cmd_)) {
       completed.fetch_add(1);
     }
-    ctx->free_command_buffer(cmd);
   };
   std::thread first(record);
   std::thread second(record);
@@ -296,26 +193,12 @@ TEST_CASE("direct command buffers record concurrently with exclusive pools", "[v
   REQUIRE(completed.load() == 2);
 }
 
-TEST_CASE("queue guard move assignment releases the old state after its context is gone", "[vkexec][scheduler][gpu]")
-{
-  auto first_context = vkexec::test::require_context();
-  auto second_context = vkexec::test::require_context();
-  // Null keys are only used to exercise guard ownership; no Vulkan queue call
-  // is made while either context is destroyed.
-  auto old_guard = first_context->lock_queue(VK_NULL_HANDLE);
-  auto replacement = second_context->lock_queue(VK_NULL_HANDLE);
-  first_context.reset();
-  second_context.reset();
-  old_guard = std::move(replacement);
-  SUCCEED();
-}
-
 TEST_CASE("schedule completes on the context host agent", "[vkexec][scheduler][gpu]")
 {
   auto ctx = vkexec::test::require_context();
 
   auto const caller = std::this_thread::get_id();
-  auto const agent = ctx->host_agent_thread_id();
+  auto const agent = vkexec::detail::context_access::host_agent_thread_id(*ctx);
   REQUIRE(agent != caller);
 
   std::thread::id completed_on{};
@@ -331,7 +214,7 @@ TEST_CASE("schedule completes on the context host agent", "[vkexec][scheduler][g
 TEST_CASE("noexcept host task and nested enqueue run on the host agent", "[vkexec][scheduler][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto const agent = ctx->host_agent_thread_id();
+  auto const agent = vkexec::detail::context_access::host_agent_thread_id(*ctx);
   std::promise<void> completed;
   auto ready = completed.get_future();
   std::thread::id outer_thread{};
@@ -361,7 +244,7 @@ TEST_CASE("starts_on runs the child on the context host agent", "[vkexec][schedu
   auto ctx = vkexec::test::require_context();
 
   auto const caller = std::this_thread::get_id();
-  auto const agent = ctx->host_agent_thread_id();
+  auto const agent = vkexec::detail::context_access::host_agent_thread_id(*ctx);
 
   std::thread::id ran_on{};
   auto waited = vkexec::test::sync_wait_sender(stdexec::starts_on(

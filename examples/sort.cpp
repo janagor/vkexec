@@ -1,9 +1,10 @@
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
+#include "native_device.hpp"
 #include "native_memory.hpp"
 #include "sync_wait_helpers.hpp"
-#include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/result.hpp>
 #include <vulkan/vulkan_core.h>
 
@@ -38,8 +39,11 @@ struct sort_params
 // NOLINTNEXTLINE(bugprone-exception-escape)
 static auto run() -> int
 {
-  auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context({ .validation_layers_ = true }));
-  auto data = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, 0.0F));
+  auto device = vkexec::examples::require_value(vkexec::examples::native_device::make({ .validation_layers_ = true }));
+  auto const queue = device.queue();
+  vkexec::queue_context ctx{ device.device(), queue.queue_, queue.family_ };
+  auto data = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(device.physical_device(), device.device(), element_count, 0.0F));
 
   // NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
   std::mt19937 rng{ rng_seed };
@@ -58,11 +62,11 @@ static auto run() -> int
   using vkexec::examples::storage_buffer;
   std::array const bindings{ storage_buffer(data.handle(), data.byte_size()) };
   vkexec::examples::native_compute const pipe{
-    ctx->device(), sort_spirv, vkexec::examples::descriptor_types(bindings), sizeof(sort_params)
+    ctx.device(), sort_spirv, vkexec::examples::descriptor_types(bindings), sizeof(sort_params)
   };
   auto *const set = pipe.allocate(bindings);
 
-  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::record([&pipe, set](VkCommandBuffer cmd) -> void {
+  auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::record([&pipe, set](VkCommandBuffer cmd) -> void {
     pipe.bind(cmd, set);
     VkMemoryBarrier dependency{};
     dependency.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;

@@ -18,21 +18,17 @@
 #include <utility>
 #include <vulkan/vulkan_core.h>
 
-TEST_CASE("queue affinity survives static graph composition", "[vkexec][pass]")
+TEST_CASE("recorded graph retains its queue scheduler across lowering", "[vkexec][pass][gpu]")
 {
-  constexpr std::uint32_t queue_family = 2U;
-  vkexec::scheduler sched{ nullptr };
-  auto const queue = vkexec::queue_ref{ .queue_ = VK_NULL_HANDLE, .family_ = queue_family };
-
+  auto ctx = vkexec::test::require_context();
+  auto const sched = ctx->get_scheduler();
   auto first = stdexec::transform_sender(
-    stdexec::schedule(sched) | vkexec::on_queue(queue) | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}),
-    stdexec::env<>{});
+    stdexec::schedule(sched) | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}), stdexec::env<>{});
   auto second = stdexec::transform_sender(
     std::move(first) | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}), stdexec::env<>{});
 
   STATIC_REQUIRE(std::tuple_size_v<decltype(second.steps_)> == 2);
-  REQUIRE(second.queue_.has_value());
-  REQUIRE(second.queue_->family_ == queue.family_);
+  REQUIRE(stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(second)) == sched);
 }
 
 TEST_CASE("ordinary pass completion commit runs only after success", "[vkexec][pass][gpu]")
@@ -66,7 +62,7 @@ TEST_CASE("pass recording prefers the context-aware overload", "[vkexec][pass][g
   auto ctx = vkexec::test::require_context();
   int selected{};
   auto step = dual_record_pass_step{ .selected_ = &selected };
-  auto const info = vkexec::detail::recording_info(ctx->compute_queue_ref());
+  auto const info = vkexec::detail::recording_info(vkexec::detail::context_access::queue_info(*ctx));
 
   REQUIRE(vkexec::detail::record_step(step, *ctx, VK_NULL_HANDLE, info));
   REQUIRE(selected == dual_record_pass_step::context_signature);
@@ -75,7 +71,7 @@ TEST_CASE("pass recording prefers the context-aware overload", "[vkexec][pass][g
 TEST_CASE("static graph shares recording identity within a batch and changes it on replay", "[vkexec][pass][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto const queue = ctx->compute_queue_ref();
+  auto const queue = vkexec::detail::context_access::queue_info(*ctx);
   vkexec::detail::pass_recording_info first{};
   vkexec::detail::pass_recording_info second{};
   auto make_graph = [&]() -> decltype(auto) {
@@ -142,7 +138,7 @@ TEST_CASE("static pass recording stops at the first failure", "[vkexec][pass][gp
   };
 
   auto recorded = vkexec::detail::record_static_steps(
-    *ctx, VK_NULL_HANDLE, steps, vkexec::detail::recording_info(ctx->compute_queue_ref()));
+    *ctx, VK_NULL_HANDLE, steps, vkexec::detail::recording_info(vkexec::detail::context_access::queue_info(*ctx)));
 
   REQUIRE_FALSE(recorded);
   REQUIRE(first_count == 1);

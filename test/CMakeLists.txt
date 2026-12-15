@@ -56,6 +56,7 @@ function(vkexec_add_test_executable name module)
     PRIVATE vkexec::vkexec_warnings
             vkexec::vkexec_options
             vkexec_exception_options
+            vkexec_example_device
             ${ARG_LIBRARIES}
             Catch2::Catch2WithMain)
   if(vkexec_TEST_VALIDATION)
@@ -129,6 +130,7 @@ vkexec_add_test_executable(
   core/sender_tests.cpp
   core/error_tests.cpp
   core/move_only_function_tests.cpp
+  core/queue_context_tests.cpp
   core/scheduler_tests.cpp
   core/scheduler_pass_tests.cpp
   core/scheduler_graph_tests.cpp
@@ -153,7 +155,7 @@ endif()
 
 add_executable(vkexec_sync_validation_probe core/sync_validation_probe.cpp)
 target_include_directories(vkexec_sync_validation_probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
-target_link_libraries(vkexec_sync_validation_probe PRIVATE vkexec::vkexec vkexec_exception_options)
+target_link_libraries(vkexec_sync_validation_probe PRIVATE vkexec::vkexec vkexec_example_device vkexec_exception_options)
 set_target_properties(vkexec_sync_validation_probe PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 if(vkexec_TEST_VALIDATION)
   add_test(
@@ -163,7 +165,7 @@ if(vkexec_TEST_VALIDATION)
 endif()
 
 add_executable(vkexec_recorded_sequence_retirement_helper core/recorded_sequence_retirement_helper.cpp)
-target_link_libraries(vkexec_recorded_sequence_retirement_helper PRIVATE vkexec::vkexec vkexec_exception_options)
+target_link_libraries(vkexec_recorded_sequence_retirement_helper PRIVATE vkexec::vkexec vkexec_example_device vkexec_exception_options)
 set_target_properties(vkexec_recorded_sequence_retirement_helper PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 add_test(
   NAME vkexec.recorded_sequence.unretired_destruction
@@ -175,15 +177,6 @@ set_tests_properties(
              "SKIP:"
              TIMEOUT
              15)
-
-vkexec_add_test_executable(
-  vkexec_features_tests
-  features
-  LIBRARIES
-  vkexec::features
-  SOURCES
-  features/feature_tests.cpp
-  features/context_capabilities_tests.cpp)
 
 if(vkexec_BUILD_PROFILING)
   vkexec_add_test_executable(
@@ -213,9 +206,7 @@ vkexec_add_test_executable(
   resource_execution
   LIBRARIES
   vkexec::vkexec
-  vkexec::features
   vkexec_private_headers
-  vk-bootstrap::vk-bootstrap
   vkexec_example_memory
   SOURCES
   integration/buffer_device_address_tests.cpp
@@ -271,24 +262,10 @@ function(vkexec_add_header_checks name library)
 endfunction()
 
 vkexec_add_header_checks(vkexec_core_header_checks vkexec::vkexec ${VKEXEC_CORE_HEADERS})
-vkexec_add_header_checks(vkexec_features_header_checks vkexec::features ${VKEXEC_FEATURE_HEADERS})
 if(vkexec_BUILD_PROFILING)
   vkexec_add_header_checks(vkexec_profiling_header_checks vkexec::profiling ${VKEXEC_PROFILING_HEADERS})
 endif()
 
-# Only this implementation test may include the private vk-bootstrap adapter.
-add_executable(vk_bootstrap_feature_tests vk_bootstrap_feature_tests.cpp)
-set_target_properties(vk_bootstrap_feature_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(
-  vk_bootstrap_feature_tests
-  PRIVATE vkexec_exception_options
-          vkexec::vkexec
-          vkexec_private_headers
-          vk-bootstrap::vk-bootstrap
-          Catch2::Catch2WithMain)
-catch_discover_tests(vk_bootstrap_feature_tests TEST_PREFIX "detail.")
-
 get_property(vkexec_test_executables GLOBAL PROPERTY VKEXEC_TEST_EXECUTABLES)
 get_property(vkexec_header_check_targets GLOBAL PROPERTY VKEXEC_HEADER_CHECK_TARGETS)
-add_custom_target(vkexec_tests DEPENDS ${vkexec_test_executables} ${vkexec_header_check_targets}
-                                       vk_bootstrap_feature_tests)
+add_custom_target(vkexec_tests DEPENDS ${vkexec_test_executables} ${vkexec_header_check_targets})

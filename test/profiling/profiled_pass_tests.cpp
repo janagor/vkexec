@@ -4,10 +4,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <vkexec/config.hpp>
-#include <vkexec/context.hpp>
 #include <vkexec/detail/pass_steps.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/record_into.hpp>
 #include <vkexec/result.hpp>
@@ -40,13 +40,13 @@ struct nonassignable_step
   nonassignable_step(nonassignable_step &&) = default;
   auto operator=(nonassignable_step &&) -> nonassignable_step & = delete;
   ~nonassignable_step() = default;
-  static auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/) -> vkexec::status { return {}; }
+  static auto record(vkexec::queue_context & /*ctx*/, VkCommandBuffer /*cmd*/) -> vkexec::status { return {}; }
 };
 
 struct unrelated_publish_step
 {
   bool *called_{ nullptr };
-  static auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/) -> vkexec::status { return {}; }
+  static auto record(vkexec::queue_context & /*ctx*/, VkCommandBuffer /*cmd*/) -> vkexec::status { return {}; }
   auto publish_after_gpu() const -> void { *called_ = true; }
 };
 
@@ -88,9 +88,11 @@ TEST_CASE("unprofiled steps do not opt into profiling publication", "[vkexec][pr
 TEST_CASE("profiled primitive passes publish after static graph completion", "[vkexec][profiling][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(*ctx);
+  auto profiler = vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device());
   REQUIRE(profiler);
-  if (!profiler->supported(ctx->compute_queue_ref())) { SKIP("compute queue has no timestamp support"); }
+  if (!profiler->supported(vkexec::detail::context_access::queue_info(*ctx))) {
+    SKIP("compute queue has no timestamp support");
+  }
 
   auto pass = []() -> auto { return vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}); };
   auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::profiling::profiled(*profiler, "first", pass())
@@ -113,7 +115,7 @@ TEST_CASE("profiled graph rejects a profiler from another device", "[vkexec][pro
   auto profiler_context = vkexec::test::require_context();
   auto graph_context = vkexec::test::require_context();
   REQUIRE(profiler_context->device() != graph_context->device());
-  auto profiler = vkexec::profiling::profiler::create(*profiler_context);
+  auto profiler = vkexec::profiling::profiler::create(profiler_context.physical_device(), profiler_context->device());
   REQUIRE(profiler);
   int recorded = 0;
   auto graph =
@@ -132,9 +134,11 @@ TEST_CASE("profiled graph rejects a profiler from another device", "[vkexec][pro
 TEST_CASE("copying a profiled graph gives each execution its own queries", "[vkexec][profiling][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(*ctx);
+  auto profiler = vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device());
   REQUIRE(profiler);
-  if (!profiler->supported(ctx->compute_queue_ref())) { SKIP("compute queue has no timestamp support"); }
+  if (!profiler->supported(vkexec::detail::context_access::queue_info(*ctx))) {
+    SKIP("compute queue has no timestamp support");
+  }
   auto graph = stdexec::schedule(ctx->get_scheduler())
                | vkexec::profiling::profiled(*profiler, "copy", vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}));
   static_assert(std::copy_constructible<decltype(graph)>);
@@ -154,10 +158,13 @@ TEST_CASE("two profiled graph operations complete independently", "[vkexec][prof
   constexpr std::uint32_t queries_per_pool = 4;
   constexpr std::uint32_t max_in_flight_regions = 2;
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(
-    *ctx, { .queries_per_pool_ = queries_per_pool, .max_in_flight_regions_ = max_in_flight_regions });
+  auto profiler = vkexec::profiling::profiler::create(ctx.physical_device(),
+    ctx->device(),
+    { .queries_per_pool_ = queries_per_pool, .max_in_flight_regions_ = max_in_flight_regions });
   REQUIRE(profiler);
-  if (!profiler->supported(ctx->compute_queue_ref())) { SKIP("compute queue has no timestamp support"); }
+  if (!profiler->supported(vkexec::detail::context_access::queue_info(*ctx))) {
+    SKIP("compute queue has no timestamp support");
+  }
   auto pass = []() -> auto { return vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}); };
   auto first = stdexec::schedule(ctx->get_scheduler()) | vkexec::profiling::profiled(*profiler, "first", pass());
   auto second = stdexec::schedule(ctx->get_scheduler()) | vkexec::profiling::profiled(*profiler, "second", pass());
@@ -185,9 +192,12 @@ TEST_CASE("two profiled graph operations complete independently", "[vkexec][prof
 TEST_CASE("query capacity errors release unsubmitted graph allocations", "[vkexec][profiling][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(*ctx, { .max_in_flight_regions_ = 1 });
+  auto profiler =
+    vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device(), { .max_in_flight_regions_ = 1 });
   REQUIRE(profiler);
-  if (!profiler->supported(ctx->compute_queue_ref())) { SKIP("compute queue has no timestamp support"); }
+  if (!profiler->supported(vkexec::detail::context_access::queue_info(*ctx))) {
+    SKIP("compute queue has no timestamp support");
+  }
   auto pass = []() -> auto { return vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}); };
   auto failed_graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::profiling::profiled(*profiler, "first", pass())
                       | vkexec::profiling::profiled(*profiler, "second", pass());
@@ -204,10 +214,13 @@ TEST_CASE("query capacity errors release unsubmitted graph allocations", "[vkexe
 TEST_CASE("recording failure releases a profiled query pair", "[vkexec][profiling][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(*ctx, { .max_in_flight_regions_ = 1 });
+  auto profiler =
+    vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device(), { .max_in_flight_regions_ = 1 });
   REQUIRE(profiler);
-  if (!profiler->supported(ctx->compute_queue_ref())) { SKIP("compute queue has no timestamp support"); }
-  auto failing = vkexec::test::make_callback_pass_step([](vkexec::context &, VkCommandBuffer) -> vkexec::status {
+  if (!profiler->supported(vkexec::detail::context_access::queue_info(*ctx))) {
+    SKIP("compute queue has no timestamp support");
+  }
+  auto failing = vkexec::test::make_callback_pass_step([](vkexec::queue_context &, VkCommandBuffer) -> vkexec::status {
     return vkexec::fail(vkexec::errc::invalid_argument, "injected recording failure");
   });
   auto graph = stdexec::schedule(ctx->get_scheduler())
@@ -227,12 +240,14 @@ TEST_CASE("recording failure releases a profiled query pair", "[vkexec][profilin
 TEST_CASE("original after-GPU callback runs before publishing", "[vkexec][profiling][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(*ctx);
+  auto profiler = vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device());
   REQUIRE(profiler);
-  if (!profiler->supported(ctx->compute_queue_ref())) { SKIP("compute queue has no timestamp support"); }
+  if (!profiler->supported(vkexec::detail::context_access::queue_info(*ctx))) {
+    SKIP("compute queue has no timestamp support");
+  }
   bool callback_ran = false;
   auto step =
-    vkexec::test::make_callback_pass_step([](vkexec::context &, VkCommandBuffer) -> vkexec::status { return {}; },
+    vkexec::test::make_callback_pass_step([](vkexec::queue_context &, VkCommandBuffer) -> vkexec::status { return {}; },
       [&callback_ran]() -> void { callback_ran = true; });
   auto graph = stdexec::schedule(ctx->get_scheduler())
                | vkexec::profiling::profiled(*profiler, "callback", vkexec::test::recording_step(step));
@@ -246,10 +261,12 @@ TEST_CASE("original after-GPU callback runs before publishing", "[vkexec][profil
 TEST_CASE("later after-GPU callback failure suppresses completed samples", "[vkexec][profiling][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(*ctx);
+  auto profiler = vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device());
   REQUIRE(profiler);
-  if (!profiler->supported(ctx->compute_queue_ref())) { SKIP("compute queue has no timestamp support"); }
-  auto record = [](vkexec::context &, VkCommandBuffer) -> vkexec::status { return {}; };
+  if (!profiler->supported(vkexec::detail::context_access::queue_info(*ctx))) {
+    SKIP("compute queue has no timestamp support");
+  }
+  auto record = [](vkexec::queue_context &, VkCommandBuffer) -> vkexec::status { return {}; };
   auto first = vkexec::test::make_callback_pass_step(record, []() -> void {});
   auto second =
     vkexec::test::make_callback_pass_step(record, []() -> void { throw std::runtime_error("after_gpu failed"); });
@@ -266,9 +283,11 @@ TEST_CASE("later after-GPU callback failure suppresses completed samples", "[vke
 TEST_CASE("external graph profiling publishes only after explicit completion", "[vkexec][profiling][record_into][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto profiler = vkexec::profiling::profiler::create(*ctx);
+  auto profiler = vkexec::profiling::profiler::create(ctx.physical_device(), ctx->device());
   REQUIRE(profiler);
-  if (!profiler->supported(ctx->compute_queue_ref())) { SKIP("compute queue has no timestamp support"); }
+  if (!profiler->supported(vkexec::detail::context_access::queue_info(*ctx))) {
+    SKIP("compute queue has no timestamp support");
+  }
   auto opened = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(opened);
   auto scope = vkexec::expected_take(opened);
@@ -278,11 +297,12 @@ TEST_CASE("external graph profiling publishes only after explicit completion", "
   auto graph = stdexec::schedule(ctx->get_scheduler())
                | vkexec::profiling::profiled(*profiler, "external first", pass())
                | vkexec::profiling::profiled(*profiler, "external second", pass());
-  auto recorded = vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { scope.queue_ });
+  auto recorded =
+    vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { vkexec::detail::context_access::queue_info(*ctx) });
   REQUIRE(recorded);
   CHECK(profiler->take_completed().empty());
   REQUIRE(scope.end_recording());
-  REQUIRE(ctx->submit_and_wait(scope.cmd_, scope.queue_));
+  REQUIRE(vkexec::detail::context_access::submit_and_wait(*ctx, scope.cmd_));
   CHECK(profiler->take_completed().empty());
   REQUIRE(recorded->mark_submitted());
   REQUIRE(recorded->complete());

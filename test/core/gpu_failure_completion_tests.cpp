@@ -35,9 +35,7 @@ TEST_CASE("legacy submission report injected Vulkan errors", "[vkexec][gpu][fail
 
   auto scope = recorded_scope(*ctx);
   std::array<VkCommandBuffer, 1> const commands{ scope.cmd_ };
-  vkexec::detail::queue_synchronization_state queue_state;
-  auto const submitted =
-    vkexec::detail::submit(vkexec::queue_submit{ .command_buffers_ = commands }, ctx->compute_queue(), queue_state);
+  auto const submitted = ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands });
   REQUIRE_FALSE(submitted.has_value());
   REQUIRE(submitted.error().code_.value() == VK_ERROR_DEVICE_LOST);
 }
@@ -237,10 +235,10 @@ auto injected_completion_allocation_failure() -> bool
 
 struct blocked_submission
 {
-  vkexec::context &ctx_;
+  vkexec::queue_context &ctx_;
   VkEvent event_{ VK_NULL_HANDLE };
   VkFence fence_{ VK_NULL_HANDLE };
-  VkCommandBuffer cmd_{ VK_NULL_HANDLE };
+  vkexec::detail::submit_scope scope_{};
   bool submitted_{};
   bool armed_{};
   bool completion_observed_{};
@@ -253,7 +251,7 @@ struct blocked_submission
     if (event_ != VK_NULL_HANDLE) { (void)vkSetEvent(ctx_.device(), event_); }
     if (submitted_) { (void)vkWaitForFences(ctx_.device(), 1, &fence_, VK_TRUE, UINT64_MAX); }
     if (armed_ && !completion_observed_ && !counts_->wait()) { std::terminate(); }
-    if (cmd_ != VK_NULL_HANDLE) { ctx_.free_command_buffer(cmd_); }
+    scope_.release();
     if (fence_ != VK_NULL_HANDLE) { vkDestroyFence(ctx_.device(), fence_, nullptr); }
     if (event_ != VK_NULL_HANDLE) { vkDestroyEvent(ctx_.device(), event_, nullptr); }
     completion_fault_observed = nullptr;
@@ -271,24 +269,7 @@ TEST_CASE("prepared wait survives a worker allocation fault after arm", "[vkexec
   VkFenceCreateInfo fence_info{};
   fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
   REQUIRE(vkCreateFence(ctx->device(), &fence_info, nullptr, &work.fence_) == VK_SUCCESS);
-  auto allocated = ctx->allocate_command_buffer();
-  REQUIRE(allocated.has_value());
-  work.cmd_ = *allocated;
-  VkCommandBufferBeginInfo begin{};
-  begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-  REQUIRE(vkBeginCommandBuffer(work.cmd_, &begin) == VK_SUCCESS);
-  vkCmdWaitEvents(work.cmd_,
-    1,
-    &work.event_,
-    VK_PIPELINE_STAGE_HOST_BIT,
-    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-    0,
-    nullptr,
-    0,
-    nullptr,
-    0,
-    nullptr);
-  REQUIRE(vkEndCommandBuffer(work.cmd_) == VK_SUCCESS);
+  work.scope_ = event_blocked_scope(*ctx, work.event_);
 
   auto counts = std::make_shared<terminal_counts>();
   work.counts_ = counts;
@@ -304,7 +285,7 @@ TEST_CASE("prepared wait survives a worker allocation fault after arm", "[vkexec
       }
     });
   REQUIRE(registration.has_value());
-  std::array<VkCommandBuffer, 1> const commands{ work.cmd_ };
+  std::array<VkCommandBuffer, 1> const commands{ work.scope_.cmd_ };
   REQUIRE(ctx->submit(vkexec::queue_submit{ .command_buffers_ = commands, .fence_ = work.fence_ }));
   work.submitted_ = true;
   completion_fault_observed = &work.observed_;

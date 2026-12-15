@@ -5,8 +5,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -44,8 +44,10 @@ TEST_CASE("native compute updates caller-owned descriptor buffers", "[vkexec][gp
   constexpr float timestep = 0.016F;
   constexpr float damping = 0.99F;
   auto ctx = vkexec::test::require_context();
-  auto positions = vkexec::test::require_value(vkexec::examples::make_storage_buffer(*ctx, count, 0.0F));
-  auto velocities = vkexec::test::require_value(vkexec::examples::make_storage_buffer(*ctx, count, initial_velocity));
+  auto positions = vkexec::test::require_value(
+    vkexec::examples::make_storage_buffer(ctx.physical_device(), ctx->device(), count, 0.0F));
+  auto velocities = vkexec::test::require_value(
+    vkexec::examples::make_storage_buffer(ctx.physical_device(), ctx->device(), count, initial_velocity));
   std::array const descriptors{ VkDescriptorBufferInfo{
                                   .buffer = positions.handle(), .offset = 0, .range = positions.byte_size() },
     VkDescriptorBufferInfo{ .buffer = velocities.handle(), .offset = 0, .range = velocities.byte_size() } };
@@ -81,7 +83,8 @@ TEST_CASE("native producer and consumer share a recording with explicit synchron
   constexpr float add = 3.0F;
   constexpr float scale = 2.0F;
   auto ctx = vkexec::test::require_context();
-  auto values = vkexec::test::require_value(vkexec::examples::make_storage_buffer(*ctx, count, initial));
+  auto values = vkexec::test::require_value(
+    vkexec::examples::make_storage_buffer(ctx.physical_device(), ctx->device(), count, initial));
   VkDescriptorBufferInfo const descriptor{ .buffer = values.handle(), .offset = 0, .range = values.byte_size() };
   std::span const descriptors{ &descriptor, 1 };
   auto producer = vkexec::test::compute_fixture::make(ctx->device(), add_spirv, descriptors, sizeof(pass_params));

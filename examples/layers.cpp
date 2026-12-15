@@ -6,7 +6,7 @@
 
 #include "glfw_window.hpp"
 #include "sync_wait_helpers.hpp"
-#include "vkexec/context.hpp"
+#include "vkexec/queue_context.hpp"
 
 namespace {
 constexpr std::uint32_t window_width = 800;
@@ -44,7 +44,7 @@ static auto run() -> int
     auto const image = win.acquire();
     if (!image) { continue; }
     auto work =
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+      stdexec::schedule(ctx.get_scheduler())
       | vkexec::record(
         [image = *image, pass = win.render_pass(), background = background.handle(), foreground = foreground.handle()](
           VkCommandBuffer cmd) -> void {

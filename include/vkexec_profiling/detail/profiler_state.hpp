@@ -1,7 +1,7 @@
 #ifndef VKEXEC_PROFILING_DETAIL_PROFILER_STATE_HPP
 #define VKEXEC_PROFILING_DETAIL_PROFILER_STATE_HPP
 
-#include <vkexec/context.hpp>
+#include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec_profiling/profile_event.hpp>
 #include <vkexec_profiling/profiler.hpp>
@@ -58,7 +58,10 @@ private:
 class profiler_state : public std::enable_shared_from_this<profiler_state>
 {
 public:
-  profiler_state(context &ctx, profiler_options options, std::vector<VkQueueFamilyProperties> families, float period);
+  profiler_state(VkDevice device,
+    profiler_options options,
+    std::vector<VkQueueFamilyProperties> families,
+    float period);
   profiler_state(profiler_state const &) = delete;
   auto operator=(profiler_state const &) -> profiler_state & = delete;
   profiler_state(profiler_state &&) = delete;
@@ -79,7 +82,6 @@ public:
 private:
   friend class query_allocation;
   auto release_slot(std::shared_ptr<query_pool_page> const &page, std::uint32_t first_query) noexcept -> void;
-  vkexec::detail::context_handle runtime_;
   VkDevice device_{ VK_NULL_HANDLE };
   profiler_options options_;
   std::vector<VkQueueFamilyProperties> families_;

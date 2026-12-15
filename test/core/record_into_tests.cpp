@@ -11,11 +11,11 @@
 #include <memory>
 #include <stdexec/execution.hpp>
 #include <utility>
-#include <vkexec/context.hpp>
 #include <vkexec/detail/pass_steps.hpp>
 #include <vkexec/detail/recording_sender.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/record_into.hpp>
 #include <vkexec/recorded_sequence.hpp>
 #include <vkexec/result.hpp>
@@ -33,7 +33,7 @@ struct observed_step
   int *committed_;
   std::uint64_t *identity_;
   bool fail_recording_{};
-  auto record(vkexec::context &ctx,
+  auto record(vkexec::queue_context &ctx,
     VkCommandBuffer command_buffer,
     vkexec::detail::pass_recording_info const &info) const -> vkexec::status
   {
@@ -56,18 +56,18 @@ TEST_CASE("external recording validates inputs and supports empty graphs", "[vke
 {
   auto ctx = vkexec::test::require_context();
   auto graph = vkexec::detail::pass_sequence_sender<>{};
-  graph.state_ = vkexec::detail::context_access::state(*ctx);
-  CHECK(!(vkexec::record_into(*ctx, VK_NULL_HANDLE, graph, { ctx->compute_queue_ref() })));
+  graph.state_ = &*ctx;
+  CHECK(!(vkexec::record_into(*ctx, VK_NULL_HANDLE, graph, { vkexec::detail::context_access::queue_info(*ctx) })));
   auto opened = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(opened);
   auto scope = vkexec::expected_take(opened);
   auto foreign = graph;
-  foreign.state_.reset();
-  CHECK(!(vkexec::record_into(*ctx, scope.cmd_, foreign, { scope.queue_ })));
-  auto wrong_queue = scope.queue_;
+  foreign.state_ = nullptr;
+  CHECK(!(vkexec::record_into(*ctx, scope.cmd_, foreign, { vkexec::detail::context_access::queue_info(*ctx) })));
+  auto wrong_queue = vkexec::detail::context_access::queue_info(*ctx);
   ++wrong_queue.family_;
   CHECK(!(vkexec::record_into(*ctx, scope.cmd_, graph, { wrong_queue })));
-  auto empty = vkexec::record_into(*ctx, scope.cmd_, graph, { scope.queue_ });
+  auto empty = vkexec::record_into(*ctx, scope.cmd_, graph, { vkexec::detail::context_access::queue_info(*ctx) });
   REQUIRE(empty);
   REQUIRE(scope.end_recording());
   REQUIRE(vkResetCommandBuffer(scope.cmd_, 0) == VK_SUCCESS);
@@ -78,10 +78,11 @@ TEST_CASE("external recording validates inputs and supports empty graphs", "[vke
 TEST_CASE("native recording supports direct and indirect dispatch plus copy", "[vkexec][record_into][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto allocated = vkexec::test::recording_buffer::make(*ctx);
+  auto allocated = vkexec::test::recording_buffer::make(ctx.physical_device(), ctx->device());
   REQUIRE(allocated);
   auto buffer = std::move(*allocated);
-  auto readback_allocation = vkexec::test::recording_buffer::make(*ctx, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+  auto readback_allocation =
+    vkexec::test::recording_buffer::make(ctx.physical_device(), ctx->device(), VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
   REQUIRE(readback_allocation);
   auto readback = std::move(*readback_allocation);
   auto pipeline = vkexec::test::make_recording_compute(ctx->device(), buffer->buffer_, buffer->byte_size);
@@ -128,12 +129,12 @@ TEST_CASE("native recording supports direct and indirect dispatch plus copy", "[
     auto opened = vkexec::detail::submit_scope::open(*ctx);
     REQUIRE(opened);
     auto scope = vkexec::expected_take(opened);
-    auto recorded = vkexec::record_into(*ctx, scope.cmd_, graph, { scope.queue_ });
+    auto recorded = vkexec::record_into(*ctx, scope.cmd_, graph, { vkexec::detail::context_access::queue_info(*ctx) });
     REQUIRE(recorded);
     vkexec::recorded_sequence destination;
     destination = vkexec::expected_take(recorded);
     REQUIRE(scope.end_recording());
-    REQUIRE(ctx->submit_and_wait(scope.cmd_, scope.queue_));
+    REQUIRE(vkexec::detail::context_access::submit_and_wait(*ctx, scope.cmd_));
     REQUIRE(destination.mark_submitted());
     REQUIRE(destination.complete());
   }
@@ -204,7 +205,7 @@ TEST_CASE("external image transitions cover mip and layer subresources", "[vkexe
   VkMemoryRequirements requirements{};
   vkGetImageMemoryRequirements(ctx->device(), image.image_, &requirements);
   VkPhysicalDeviceMemoryProperties properties{};
-  vkGetPhysicalDeviceMemoryProperties(ctx->physical_device(), &properties);
+  vkGetPhysicalDeviceMemoryProperties(ctx.physical_device(), &properties);
   VkMemoryAllocateInfo allocation{};
   allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
   allocation.allocationSize = requirements.size;
@@ -254,10 +255,11 @@ TEST_CASE("external image transitions cover mip and layer subresources", "[vkexe
                    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                    .image = image.image_,
                    .subresourceRange = part });
-  auto recorded = vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { scope.queue_ });
+  auto recorded =
+    vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { vkexec::detail::context_access::queue_info(*ctx) });
   REQUIRE(recorded);
   REQUIRE(scope.end_recording());
-  REQUIRE(ctx->submit_and_wait(scope.cmd_, scope.queue_));
+  REQUIRE(vkexec::detail::context_access::submit_and_wait(*ctx, scope.cmd_));
   REQUIRE(recorded->mark_submitted());
   REQUIRE(recorded->complete());
 }
@@ -275,7 +277,8 @@ TEST_CASE("abandonment releases steps without completion callbacks", "[vkexec][r
   auto graph = stdexec::schedule(ctx->get_scheduler())
                | vkexec::test::recording_step(observed_step{
                  .recorded_ = &recorded, .completed_ = &completed, .committed_ = &committed, .identity_ = &identity });
-  auto outcome = vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { scope.queue_ });
+  auto outcome =
+    vkexec::record_into(*ctx, scope.cmd_, std::move(graph), { vkexec::detail::context_access::queue_info(*ctx) });
   REQUIRE(outcome);
   CHECK(recorded == 1);
   REQUIRE(vkResetCommandBuffer(scope.cmd_, 0) == VK_SUCCESS);
@@ -303,7 +306,8 @@ TEST_CASE("external recording failure prevents later callbacks and completion", 
                 .identity_ = &identity,
                 .fail_recording_ = true })
               | vkexec::record([&skipped](VkCommandBuffer /*cmd*/) -> void { skipped = false; });
-  auto failed = vkexec::record_into(*ctx, scope.cmd_, std::move(work), { scope.queue_ });
+  auto failed =
+    vkexec::record_into(*ctx, scope.cmd_, std::move(work), { vkexec::detail::context_access::queue_info(*ctx) });
   REQUIRE_FALSE(failed);
   CHECK(failed.error().detail_ == "test recording failure");
   REQUIRE(vkResetCommandBuffer(scope.cmd_, 0) == VK_SUCCESS);
@@ -328,13 +332,14 @@ TEST_CASE("external sequence retains callbacks until caller confirms retirement"
       .recorded_ = &recorded, .completed_ = &completed, .committed_ = &committed, .identity_ = &identity });
   };
   auto work = stdexec::schedule(ctx->get_scheduler()) | step() | step();
-  auto retained = vkexec::record_into(*ctx, scope.cmd_, std::move(work), { scope.queue_ });
+  auto retained =
+    vkexec::record_into(*ctx, scope.cmd_, std::move(work), { vkexec::detail::context_access::queue_info(*ctx) });
   REQUIRE(retained);
   CHECK(recorded == 2);
   CHECK(completed == 0);
   CHECK(committed == 0);
   REQUIRE(scope.end_recording());
-  REQUIRE(ctx->submit_and_wait(scope.cmd_, scope.queue_));
+  REQUIRE(vkexec::detail::context_access::submit_and_wait(*ctx, scope.cmd_));
   CHECK(completed == 0);
   REQUIRE(retained->mark_submitted());
   REQUIRE(retained->complete());

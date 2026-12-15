@@ -7,11 +7,12 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
-#include <vkexec/context.hpp>
 #include <vkexec/error_helpers.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
@@ -130,7 +131,9 @@ struct glfw_window::state
   vkb::Instance instance_{};
   VkSurfaceKHR surface_{ VK_NULL_HANDLE };
   vkb::Device device_{};
-  std::unique_ptr<context> context_;
+  std::optional<queue_context> context_;
+  std::optional<queue_context> compute_context_;
+  VkQueue present_{ VK_NULL_HANDLE };
   vkb::Swapchain swapchain_{};
   VkRenderPass pass_{ VK_NULL_HANDLE };
   VkFormat color_format_{ VK_FORMAT_UNDEFINED };
@@ -157,6 +160,7 @@ struct glfw_window::state
       if (pass_ != VK_NULL_HANDLE) { vkDestroyRenderPass(device_.device, pass_, nullptr); }
       if (acquisition_ != VK_NULL_HANDLE) { vkDestroyFence(device_.device, acquisition_, nullptr); }
     }
+    compute_context_.reset();
     context_.reset();
     if (device_.device != VK_NULL_HANDLE) { vkb::destroy_device(device_); }
     if (surface_ != VK_NULL_HANDLE) { vkDestroySurfaceKHR(instance_.instance, surface_, nullptr); }
@@ -229,6 +233,9 @@ struct glfw_window::state
     instance_ = take(builder.build(), "create Vulkan instance");
     check_vk(glfwCreateWindowSurface(instance_.instance, window_, nullptr, &surface_), "glfwCreateWindowSurface");
 
+    VkPhysicalDeviceVulkan12Features features12{};
+    features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+    features12.timelineSemaphore = VK_TRUE;
     VkPhysicalDeviceVulkan13Features features{};
     features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
     features.synchronization2 = VK_TRUE;
@@ -239,6 +246,7 @@ struct glfw_window::state
                                   .require_present()
                                   .set_minimum_version(1, 3)
                                   .set_required_features(cfg.features_)
+                                  .set_required_features_12(features12)
                                   .set_required_features_13(features)
                                   .select(),
       "select presentation-capable Vulkan device");
@@ -249,23 +257,12 @@ struct glfw_window::state
         && (device_.queue_families.at(graphics_family).queueFlags & VK_QUEUE_COMPUTE_BIT) == 0) {
       fail_check("this sample requires a graphics queue with compute support");
     }
-    auto const [compute, compute_family] =
-      take(device_.get_queue_and_index(vkb::QueueType::compute), "get compute queue");
-    auto const [present, present_family] =
-      take(device_.get_queue_and_index(vkb::QueueType::present), "get presentation queue");
-    context_ = vkexec::examples::sync_wait_value(factory::adopt_context(context_adopt_info{
-      .instance_ = instance_.instance,
-      .physical_device_ = physical_device.physical_device,
-      .device_ = device_.device,
-      .capabilities_ = { .api_version_ = VK_API_VERSION_1_3,
-        .shader_demote_to_helper_invocation_ = cfg.shader_demote_ },
-      .compute_queue_ = compute,
-      .compute_queue_family_ = compute_family,
-      .graphics_queue_ = graphics,
-      .graphics_queue_family_ = graphics_family,
-      .present_queue_ = present,
-      .present_queue_family_ = present_family,
-    }));
+    if (cfg.async_present_) {
+      auto const [compute, family] = take(device_.get_queue_and_index(vkb::QueueType::compute), "get compute queue");
+      if (family != graphics_family) { compute_context_.emplace(device_.device, compute, family); }
+    }
+    present_ = take(device_.get_queue(vkb::QueueType::present), "get presentation queue");
+    context_.emplace(device_.device, graphics, graphics_family);
 
     if (cfg.depth_) { depth_format_ = select_depth_format(physical_device.physical_device); }
     use_render_pass_ = !cfg.dynamic_rendering_;
@@ -306,7 +303,7 @@ struct glfw_window::state
     }
   }
 
-  auto create_image_resources(image_resources &image, std::uint32_t index, VkImage handle) -> void
+  auto create_image_resources(image_resources &image, std::uint32_t index, VkImage handle) const -> void
   {
     auto &color = image.color_;
     color.index_ = index;
@@ -331,8 +328,9 @@ struct glfw_window::state
     if (!use_render_pass_) { return; }
     std::array<VkImageView, 2> views{ color.view_, VK_NULL_HANDLE };
     if (depth_format_ != VK_FORMAT_UNDEFINED) {
-      image.depth_.emplace(require_value(allocated_image::make(
-        *context_, image_2d_info(color.extent_, depth_format_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))));
+      image.depth_.emplace(require_value(allocated_image::make(device_.physical_device.physical_device,
+        device_.device,
+        image_2d_info(color.extent_, depth_format_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))));
       image.depth_view_.emplace(require_value(
         image_view::make(device_.device, image.depth_->handle(), depth_format_, whole_mip(VK_IMAGE_ASPECT_DEPTH_BIT))));
       views.at(1) = image.depth_view_->handle();
@@ -352,7 +350,15 @@ struct glfw_window::state
 glfw_window::glfw_window(config const &cfg) : state_(std::make_unique<state>()) { state_->initialize(cfg); }
 glfw_window::~glfw_window() = default;
 
-auto glfw_window::ctx() const noexcept -> context & { return *state_->context_; }
+auto glfw_window::ctx() const noexcept -> queue_context &
+{
+  assert(state_->context_.has_value());
+  return *state_->context_;
+}
+auto glfw_window::physical_device() const noexcept -> VkPhysicalDevice
+{ return state_->device_.physical_device.physical_device; }
+auto glfw_window::compute_context() const noexcept -> queue_context &
+{ return state_->compute_context_ ? *state_->compute_context_ : ctx(); }
 auto glfw_window::native_window() const noexcept -> GLFWwindow * { return state_->window_; }
 auto glfw_window::should_close() const noexcept -> bool { return glfwWindowShouldClose(native_window()) == GLFW_TRUE; }
 auto glfw_window::extent() const noexcept -> VkExtent2D { return state_->swapchain_.extent; }
@@ -414,8 +420,19 @@ auto glfw_window::present(swapchain_image const &image, VkSemaphore wait) -> voi
   info.swapchainCount = 1;
   info.pSwapchains = &state_->swapchain_.swapchain;
   info.pImageIndices = &image.index_;
-  auto const lock = ctx().lock_queue(ctx().present_queue());
-  VkResult const presented = vkQueuePresentKHR(ctx().present_queue(), &info);
+  VkResult const presented = [&]() -> VkResult {
+    auto &graphics = ctx();
+    if (state_->present_ == graphics.queue()) {
+      auto const lock = graphics.lock_queue();
+      return vkQueuePresentKHR(state_->present_, &info);
+    }
+    auto &compute = compute_context();
+    if (state_->present_ == compute.queue()) {
+      auto const lock = compute.lock_queue();
+      return vkQueuePresentKHR(state_->present_, &info);
+    }
+    return vkQueuePresentKHR(state_->present_, &info);
+  }();
   if (presented == VK_ERROR_OUT_OF_DATE_KHR) {
     state_->recreate_ = true;
     return;

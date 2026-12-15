@@ -1,5 +1,6 @@
 digraph modules {
   rankdir=LR;
-  vkexec -> vkexec_features;
-  vkexec -> vkexec_profiling;
+  vkexec_profiling -> vkexec;
+  vkexec -> stdexec;
+  vkexec -> Vulkan;
 }

@@ -13,13 +13,12 @@ template<static_pass_step... Steps> struct pass_sequence_sender
   using sender_concept = stdexec::sender_t;
   using completion_signatures = record_completion_signatures;
 
-  context_handle state_;
+  queue_context *state_{ nullptr };
   std::tuple<Steps...> steps_;
-  queue_affinity queue_;
 
   using step_storage_t = std::tuple<Steps...>;
 
-  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return { .state_ = state_, .queue_ = queue_ }; }
+  [[nodiscard]] auto get_env() const noexcept -> scheduler_env { return { .state_ = state_ }; }
 
   template<class Receiver> using op_state = pass_sequence_op_state<step_storage_t, Receiver>;
 
@@ -32,7 +31,6 @@ template<static_pass_step... Steps> struct pass_sequence_sender
     return op_state<Receiver>{
       .state_ = state_,
       .steps_ = steps_,
-      .queue_ = queue_,
       .receiver_ = std::move(receiver),
       .submit_op_ = std::nullopt,
     };
@@ -44,9 +42,8 @@ template<static_pass_step... Steps> struct pass_sequence_sender
     -> op_state<Receiver>
   {
     return op_state<Receiver>{
-      .state_ = std::move(state_),
+      .state_ = state_,
       .steps_ = std::move(steps_),
-      .queue_ = queue_,
       .receiver_ = std::move(receiver),
       .submit_op_ = std::nullopt,
     };
@@ -65,7 +62,7 @@ template<class T>
 inline constexpr bool is_pass_sequence_sender_v = is_pass_sequence_sender<std::remove_cvref_t<T>>::value;
 
 template<class Tag>
-concept recording_tag = std::same_as<Tag, on_queue_t> || std::same_as<Tag, native_record_t>;
+concept recording_tag = std::same_as<Tag, native_record_t>;
 
 template<class Sender>
 inline constexpr bool sender_binds_recording_queue =

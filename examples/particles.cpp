@@ -4,8 +4,8 @@
 #include "native_memory.hpp"
 #include "particle_barriers.hpp"
 #include "sync_wait_helpers.hpp"
-#include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include "glfw_window.hpp"
 #include <stdexec/execution.hpp>
@@ -59,14 +59,22 @@ static auto run() -> int
     .compute_on_graphics_ = true });
   auto &ctx = win.ctx();
 
-  auto pos_x = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
-  auto pos_y = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
-  auto vel_x = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
-  auto vel_y = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
-  auto col_r = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
-  auto col_g = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
-  auto col_b = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
-  auto col_a = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto pos_x = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
+  auto pos_y = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
+  auto vel_x = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
+  auto vel_y = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
+  auto col_r = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
+  auto col_g = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
+  auto col_b = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
+  auto col_a = vkexec::examples::require_value(
+    vkexec::examples::make_storage_buffer(win.physical_device(), ctx.device(), particle_count, 0.0F));
 
   {
     // NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
@@ -146,8 +154,7 @@ static auto run() -> int
     auto const image = win.acquire();
     if (!image) { continue; }
     auto work =
-      stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
-      | vkexec::record(vkexec::examples::recycle_particle_buffers)
+      stdexec::schedule(ctx.get_scheduler()) | vkexec::record(vkexec::examples::recycle_particle_buffers)
       | vkexec::record([&compute_pipe, compute_set, params](VkCommandBuffer cmd) -> void {
           compute_pipe.bind(cmd, compute_set);
           vkCmdPushConstants(cmd, compute_pipe.layout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);

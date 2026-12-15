@@ -1,8 +1,9 @@
+#include "native_device.hpp"
 #include "sync_wait_helpers.hpp"
 #include "vma_allocator.hpp"
 
-#include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/result.hpp>
 
 #include <stdexec/execution.hpp>
@@ -29,7 +30,7 @@ concept buffer_allocator = requires(A &allocator, VkDeviceSize size, A::buffer_t
 };
 static_assert(buffer_allocator<vma_allocator>);
 
-template<buffer_allocator A> auto fill_and_check(vkexec::context &ctx, A &allocator) -> void
+template<buffer_allocator A> auto fill_and_check(vkexec::queue_context &ctx, A &allocator) -> void
 {
   constexpr VkDeviceSize bytes = 64;
   constexpr std::uint32_t pattern = 0x5a5a5a5aU;
@@ -60,10 +61,12 @@ template<buffer_allocator A> auto fill_and_check(vkexec::context &ctx, A &alloca
 auto main() -> int
 {
   return example::run_example([]() -> int {
-    auto ctx = example::sync_wait_value(vkexec::factory::make_context({ .validation_layers_ = true }));
+    auto device = example::require_value(example::native_device::make({ .validation_layers_ = true }));
+    auto const queue = device.queue();
+    vkexec::queue_context ctx{ device.device(), queue.queue_, queue.family_ };
     auto allocator = example::require_value(
-      vma_allocator::make(ctx->instance(), ctx->physical_device(), ctx->device(), ctx->api_version()));
-    fill_and_check(*ctx, allocator);
+      vma_allocator::make(device.instance(), device.physical_device(), ctx.device(), VK_API_VERSION_1_3));
+    fill_and_check(ctx, allocator);
     std::cout << "VMA readback verified after GPU completion\n";
     return 0;
   });

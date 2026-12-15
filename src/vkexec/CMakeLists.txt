@@ -2,13 +2,11 @@ add_library(
   vkexec
   error.cpp
   error_helpers.cpp
-  context.cpp
   context_runtime.cpp
   submission.cpp
   completion_waiter.cpp
   host_agent.cpp
-  submit_scope.cpp
-  vulkan_requirements.cpp)
+  submit_scope.cpp)
 
 add_library(vkexec::vkexec ALIAS vkexec)
 if(PROJECT_IS_TOP_LEVEL
@@ -25,7 +23,7 @@ target_link_libraries(
          "$<INSTALL_INTERFACE:Vulkan::Headers>"
          "$<INSTALL_INTERFACE:$<LINK_ONLY:Vulkan::Vulkan>>"
          STDEXEC::stdexec
-  PRIVATE vk-bootstrap::vk-bootstrap "$<BUILD_LOCAL_INTERFACE:vkexec_warnings>")
+  PRIVATE "$<BUILD_LOCAL_INTERFACE:vkexec_warnings>")
 
 target_include_directories(
   vkexec ${WARNING_GUARD}

@@ -1,9 +1,7 @@
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
-#include <vkexec/context.hpp>
 #include <vkexec/execution.hpp>
-#include <vkexec/vulkan_requirements.hpp>
-#include <vkexec_features/feature.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include <stdexec/execution.hpp>
 
@@ -15,7 +13,7 @@ static_assert(cxx20_probe() == 20);
 
 auto main() -> int
 {
-  static_assert(!std::is_copy_constructible_v<vkexec::context>);
+  static_assert(!std::is_copy_constructible_v<vkexec::queue_context>);
   return 0;
 }
 

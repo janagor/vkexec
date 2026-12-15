@@ -2,6 +2,7 @@ add_executable(vkexec_graph_recording_benchmark graph_recording.cpp recording_al
 target_link_libraries(
   vkexec_graph_recording_benchmark
   PRIVATE vkexec::vkexec
+          vkexec_example_device
           vkexec::vkexec_options
           vkexec::vkexec_warnings
           benchmark::benchmark
@@ -12,6 +13,7 @@ add_executable(vkexec_compute_comparison_benchmark compute_comparison.cpp)
 target_link_libraries(
   vkexec_compute_comparison_benchmark
   PRIVATE vkexec::vkexec
+          vkexec_example_device
           vkexec::vkexec_options
           vkexec::vkexec_warnings
           benchmark::benchmark

@@ -1,7 +1,7 @@
 #include "../../glfw_window.hpp"
 #include <stdexec/execution.hpp>
-#include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include "../../sync_wait_helpers.hpp"
 
@@ -111,7 +111,7 @@ auto run() -> int
     win.poll_events();
     auto const image = win.acquire();
     if (!image) { continue; }
-    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
+    auto work = stdexec::schedule(ctx.get_scheduler())
                 | vkexec::record(
                   [image = *image, phase](VkCommandBuffer cmd) -> void { record_swapchain_clear(cmd, image, phase); });
     vkexec::examples::sync_wait_graph(std::move(work));

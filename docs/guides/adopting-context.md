@@ -1,21 +1,17 @@
-# Adopting a context
+# Using an existing Vulkan queue
 
-Use `factory::adopt_context` when your application already owns a Vulkan instance, physical device, logical device, and compute queue. The factory returns a sender completing with a `std::unique_ptr<context>`. Starting it sets up vkexec's command pool and host/completion agents around the borrowed objects.
+Create the Vulkan 1.3 device with `VkPhysicalDeviceVulkan12Features::timelineSemaphore` and `VkPhysicalDeviceVulkan13Features::synchronization2` enabled. Get an unprotected command-capable queue from that device and supply its actual family index.
 
-## Supply matching handles and capabilities
+```cpp
+#include <vkexec/execution.hpp>
 
-`context_adopt_info` requires the instance, physical device, device, compute queue, and compute queue family. Set `api_version_` to the version negotiated by the embedder. Graphics and present queues are optional when the application only runs compute work.
-
-```{literalinclude} ../../include/vkexec/context.hpp
-:language: cpp
-:start-at: struct context_adopt_info
-:end-at: };
+vkexec::queue_context ctx{device, queue, queue_family_index};
+auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::record(record_commands);
+auto completion = stdexec::sync_wait(std::move(work));
 ```
 
-The snippet shows the public fields; the compiled context tests and your Vulkan device setup determine the values. The embedder remains responsible for queue family correctness and for keeping the borrowed handles alive until every vkexec operation and the context have finished.
+The constructor rejects null handles and `VK_QUEUE_FAMILY_IGNORED` with `std::invalid_argument`. Host allocation or worker creation can also throw. A no-exception build terminates on construction failure. The constructor uses the Vulkan loader and relies on the application for device feature enablement and valid handles. Recording commands must be supported by the selected queue.
 
-## Keep allocation separate
+Create one active context per `VkQueue`. For direct Vulkan host calls on that queue, hold the guard returned by `ctx.lock_queue()` around each call. Release the guard before starting or waiting for work that needs the same queue. Other Vulkan queues use their own synchronization.
 
-Applications creating their own device can continue to allocate resources with Vulkan or a library of their choice. Recording callbacks use the Vulkan handles directly.
-
-Finish GPU work, destroy context-dependent resources and the vkexec context, then destroy the embedder's device and instance. See [Ownership](../concepts/ownership.md) for the full lifetime rule.
+Finish submitted work and release all schedulers, senders, operation states, and scopes before destroying the context. Stop concurrent operations on the context and its queue, and destroy the context from outside its worker callbacks. The destructor joins the workers and releases owned resources. It leaves the borrowed device and queue live and does not wait for unrelated queues. The application can then destroy its device and instance.

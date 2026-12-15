@@ -1,6 +1,6 @@
 # Ordered GPU recordings
 
-Adjacent compatible `vkexec::record` callbacks run in order in one command buffer and one submission. Select a queue with `on_queue(queue)` before the first recording. The context compute queue is the default.
+Adjacent compatible `vkexec::record` callbacks run in order in one command buffer and one submission. Select the queue by scheduling on its queue context.
 
 ```cpp
 auto work = stdexec::schedule(ctx.get_scheduler())
@@ -14,6 +14,6 @@ Each callable accepts a recording `VkCommandBuffer` and returns `void`. The midd
 
 Construction and connection may allocate host storage. On start, the context host agent records and submits the work. Success follows GPU fence retirement. Cancellation after submission also waits for retirement.
 
-Use `stdexec::when_all` to join independent GPU senders and `stdexec::let_value` to start new dependent work after a preceding sender retires. For submissions connected by Vulkan synchronization, use `context::submit(queue_submit)` with explicit binary semaphore waits and signals.
+Use `stdexec::when_all` to join independent GPU senders and `stdexec::let_value` to start new dependent work after a preceding sender retires. For submissions connected by Vulkan synchronization, use `queue_context::submit(queue_submit)` with explicit binary semaphore waits and signals.
 
 For caller-owned command buffers see [external recording](../record_into.md).

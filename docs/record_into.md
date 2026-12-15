@@ -9,7 +9,7 @@ auto graph = stdexec::schedule(ctx.get_scheduler())
   | vkexec::record(dependency)
   | vkexec::record(consumer);
 auto recorded = vkexec::record_into(ctx, cmd, std::move(graph),
-  { .queue_ = ctx.compute_queue_ref() });
+  { .queue_ = vkexec::queue_ref{ctx.queue(), ctx.queue_family()} });
 if (!recorded) {
   // A recording failure can leave partial commands. Discard/reset cmd;
   // do not end and submit it or continue recording usable work into it.
@@ -17,7 +17,7 @@ if (!recorded) {
 }
 // Additional caller commands may follow, with caller-supplied dependencies.
 vkEndCommandBuffer(cmd);
-// Submit cmd using the caller's submission mechanism.
+// Submit cmd using the caller's submission mechanism while holding ctx.lock_queue().
 // After successful submission (including synchronous submit-and-wait):
 auto marked = recorded->mark_submitted();
 if (!marked) return vkexec::fail(marked);

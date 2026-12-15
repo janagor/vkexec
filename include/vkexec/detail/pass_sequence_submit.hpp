@@ -25,12 +25,12 @@ template<class StepStorage, class Receiver> struct pass_sequence_after_gpu_recei
   using receiver_concept = stdexec::receiver_t;
   Receiver *rcvr_{ nullptr };
   StepStorage *steps_{ nullptr };
-  context_handle const *state_{ nullptr };
+  queue_context *state_{ nullptr };
 
   auto set_value() && noexcept -> void
   {
     detail::dispatch_host(
-      *state_, *rcvr_, [receiver = rcvr_, steps = steps_]() noexcept -> void { complete(*receiver, *steps); });
+      state_, *rcvr_, [receiver = rcvr_, steps = steps_]() noexcept -> void { complete(*receiver, *steps); });
   }
 
   static auto complete(Receiver &receiver, StepStorage &steps) noexcept -> void
@@ -99,8 +99,8 @@ struct sequence_submit_sender
         stdexec::set_stopped(std::move(receiver_));
         return;
       }
-      auto facade = context_access::facade(scope_.state_);
-      auto *device = facade.device();
+      auto &ctx = *scope_.state_;
+      auto *device = ctx.device();
 #if VKEXEC_HAS_EXCEPTIONS
       try {
 #endif
@@ -116,7 +116,7 @@ struct sequence_submit_sender
           stop = [token]() noexcept -> bool { return token.stop_requested(); };
         }
         auto prepared = detail::context_access::prepare_borrowed_fence_wait(
-          facade, std::move(stop), [this, device](std::optional<error> failure, bool stopped) noexcept -> void {
+          ctx, std::move(stop), [this, device](std::optional<error> failure, bool stopped) noexcept -> void {
             release(device);
             detail::complete_after_reclaim(std::move(receiver_), std::move(failure), stopped);
           });
@@ -125,9 +125,7 @@ struct sequence_submit_sender
           return;
         }
         std::array<VkCommandBuffer, 1> const commands{ scope_.cmd_ };
-        if (auto result = facade.submit(
-              queue_submit{ .command_buffers_ = commands, .fence_ = fence_, .queue_ = scope_.queue_.queue_ });
-          !result) {
+        if (auto result = ctx.submit(queue_submit{ .command_buffers_ = commands, .fence_ = fence_ }); !result) {
           fail_submission(device, std::move(result.error()));
           return;
         }
@@ -150,9 +148,8 @@ template<class StepStorage, class Receiver> struct pass_sequence_op_state;
 template<class... Steps, class Receiver> struct pass_sequence_op_state<std::tuple<Steps...>, Receiver>
 {
   using step_storage_t = std::tuple<Steps...>;
-  context_handle state_;
+  queue_context *state_;
   step_storage_t steps_;
-  queue_affinity queue_;
   Receiver receiver_;
   using child_receiver_t = pass_sequence_after_gpu_receiver<step_storage_t, Receiver>;
   using submit_op_t = detail::sequence_submit_sender::op_state<child_receiver_t>;
@@ -186,14 +183,12 @@ template<class... Steps, class Receiver> struct pass_sequence_op_state<std::tupl
 #if VKEXEC_HAS_EXCEPTIONS
     try {
 #endif
-      if (!state_) {
+      if (state_ == nullptr) {
         stdexec::set_error(
           std::move(receiver_), make_error(errc::invalid_argument, "pass sequence requires a context"));
         return;
       }
-      auto facade = context_access::facade(state_);
-      auto queue = queue_.value_or(facade.compute_queue_ref());
-      auto opened = submit_scope::open(facade, queue);
+      auto opened = submit_scope::open(*state_);
       if (!opened) {
         stdexec::set_error(std::move(receiver_), std::move(opened.error()));
         return;
@@ -205,7 +200,7 @@ template<class... Steps, class Receiver> struct pass_sequence_op_state<std::tupl
         return;
       }
       auto &child = submit_op_.emplace(stdexec::connect(detail::sequence_submit_sender{ .scope_ = std::move(scope) },
-        child_receiver_t{ .rcvr_ = &receiver_, .steps_ = &steps_, .state_ = &state_ }));
+        child_receiver_t{ .rcvr_ = &receiver_, .steps_ = &steps_, .state_ = state_ }));
       stdexec::start(child);
 #if VKEXEC_HAS_EXCEPTIONS
     } catch (...) {

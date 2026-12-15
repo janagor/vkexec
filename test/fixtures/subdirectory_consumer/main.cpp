@@ -1,6 +1,6 @@
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
-#include <vkexec/context.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include <type_traits>
 
@@ -18,7 +18,7 @@ static_assert(cxx20_probe() == 20);
 
 int main()
 {
-  static_assert(!std::is_copy_constructible_v<vkexec::context>);
+  static_assert(!std::is_copy_constructible_v<vkexec::queue_context>);
   return 0;
 }
 

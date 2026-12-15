@@ -1,7 +1,7 @@
 #ifndef VKEXEC_EXAMPLES_GLFW_WINDOW_HPP
 #define VKEXEC_EXAMPLES_GLFW_WINDOW_HPP
 
-#include <vkexec/context.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <cstdint>
@@ -51,7 +51,9 @@ public:
   glfw_window(glfw_window &&) = delete;
   auto operator=(glfw_window &&) -> glfw_window & = delete;
 
-  [[nodiscard]] auto ctx() const noexcept -> context &;
+  [[nodiscard]] auto ctx() const noexcept -> queue_context &;
+  [[nodiscard]] auto physical_device() const noexcept -> VkPhysicalDevice;
+  [[nodiscard]] auto compute_context() const noexcept -> queue_context &;
   [[nodiscard]] auto native_window() const noexcept -> GLFWwindow *;
   [[nodiscard]] auto should_close() const noexcept -> bool;
   [[nodiscard]] auto extent() const noexcept -> VkExtent2D;

@@ -3,13 +3,11 @@
 
 #include "native_memory.hpp"
 #include "test_helpers.hpp"
-#include "vkexec/detail/vk_bootstrap_feature.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/vulkan_requirements.hpp>
+#include <vkexec/queue_context.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -28,33 +26,22 @@ constexpr float clear_g = 0.2F;
 constexpr float clear_b = 0.3F;
 constexpr float clear_a = 1.0F;
 
-auto make_rendering_context() -> std::unique_ptr<vkexec::context>
-{
-  vkexec::vulkan_requirements requirements{};
-  requirements.api_version_major_ = 1;
-  requirements.api_version_minor_ = 3;
-  VkPhysicalDeviceDynamicRenderingFeatures feature{};
-  feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES;
-  feature.dynamicRendering = VK_TRUE;
-  vkexec::detail::require_extension_feature(requirements, feature);
-  return vkexec::test::require_context({ .requirements_ = std::move(requirements) });
-}
+auto make_rendering_context() -> vkexec::test::test_context
+{ return vkexec::test::require_context({ .graphics_ = true, .dynamic_rendering_ = true }); }
 
 }// namespace
 
 TEST_CASE("dynamic rendering begins and ends on a color target", "[vkexec][rendering][gpu]")
 {
   auto ctx = make_rendering_context();
-  // Core commands. Vulkan 1.2 + VK_KHR_dynamic_rendering uses the KHR entry points.
-  REQUIRE(ctx->api_version() >= VK_API_VERSION_1_3);
-  REQUIRE(ctx->graphics_queue() != VK_NULL_HANDLE);
   constexpr VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
-  auto img = vkexec::test::require_value(vkexec::examples::allocated_image::make(
-    *ctx, vkexec::examples::image_2d_info(extent, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)));
+  auto img = vkexec::test::require_value(vkexec::examples::allocated_image::make(ctx.physical_device(),
+    ctx->device(),
+    vkexec::examples::image_2d_info(extent, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)));
   auto view = vkexec::test::require_value(
     vkexec::examples::image_view::make(ctx->device(), img.handle(), format, vkexec::examples::whole_mip()));
 
-  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::on_queue(ctx->graphics_queue_ref())
+  auto work = stdexec::schedule(ctx->get_scheduler())
               | vkexec::record([image = img.handle()](VkCommandBuffer cmd) -> void {
                   VkImageMemoryBarrier barrier{};
                   barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -119,15 +106,14 @@ TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[v
   constexpr std::array<std::byte, channels> base_color{ std::byte{}, full_channel, std::byte{}, full_channel };
   constexpr std::array<std::byte, channels> target_color{ full_channel, std::byte{}, std::byte{}, full_channel };
   auto ctx = make_rendering_context();
-  REQUIRE(ctx->api_version() >= VK_API_VERSION_1_3);
-  REQUIRE(ctx->graphics_queue() != VK_NULL_HANDLE);
   auto image_info = vkexec::examples::image_2d_info({ .width = base_extent, .height = base_extent },
     VK_FORMAT_R8G8B8A8_UNORM,
     static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
       | static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
       | static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_TRANSFER_DST_BIT));
   image_info.mipLevels = mip_count;
-  auto image = vkexec::test::require_value(vkexec::examples::allocated_image::make(*ctx, image_info));
+  auto image = vkexec::test::require_value(
+    vkexec::examples::allocated_image::make(ctx.physical_device(), ctx->device(), image_info));
   VkImageSubresourceRange const base{ .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
     .baseMipLevel = 0,
     .levelCount = one,
@@ -137,13 +123,16 @@ TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[v
   target.baseMipLevel = target_mip;
   auto view = vkexec::test::require_value(
     vkexec::examples::image_view::make(ctx->device(), image.handle(), VK_FORMAT_R8G8B8A8_UNORM, target));
-  auto readback = vkexec::test::require_value(vkexec::examples::allocated_buffer::make(
-    *ctx, base_bytes + target_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
+  auto readback = vkexec::test::require_value(vkexec::examples::allocated_buffer::make(ctx.physical_device(),
+    ctx->device(),
+    base_bytes + target_bytes,
+    VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   auto *const handle = image.handle();
   auto *const output = readback.handle();
   auto *const target_view = view.handle();
   auto graph =
-    stdexec::schedule(ctx->get_scheduler()) | vkexec::on_queue(ctx->graphics_queue_ref())
+    stdexec::schedule(ctx->get_scheduler())
     | vkexec::test::record_image_barrier(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
       VK_PIPELINE_STAGE_TRANSFER_BIT,
       VkImageMemoryBarrier{ .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,

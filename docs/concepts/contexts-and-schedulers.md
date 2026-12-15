@@ -1,9 +1,9 @@
 # Contexts and schedulers
 
-A `context` coordinates Vulkan device and queues, command pool, submission synchronization, and host and completion agents. `factory::make_context()` creates an owned instance and device. `factory::adopt_context()` wraps an application's existing Vulkan objects without taking their destruction ownership; the caller reports enabled capabilities and valid queue families.
+A `vkexec::queue_context` owns the command pools, queue lock, host worker, and completion worker for one Vulkan queue. The application creates the Vulkan device, enables the features, and supplies the queue and its family index. The context borrows the Vulkan handles.
 
-A `scheduler` retains the context runtime independently of the public `context` object. `stdexec::schedule(ctx->get_scheduler())` describes a marker on the context compute queue. When started on its own, it submits the marker and completes after GPU retirement. Adjacent `record` adaptors share one submission with the marker. Senders, connected operations, pass sequences, and submit scopes can finish after the public context is destroyed. For adopted contexts, the embedder must keep its Vulkan handles alive until all users of the runtime have been released.
+`stdexec::schedule(ctx.get_scheduler())` describes a marker on that queue. A standalone marker completes after the GPU reaches it. An adjacent chain of `vkexec::record` callbacks shares a submission with the marker.
 
-`on_queue(queue)` selects a different queue before recording. The completion scheduler carries that queue selection into subsequent recordings, including across a `stdexec::then` continuation.
+Use a separate queue context for each distinct queue. Compose dependent work with `stdexec::let_value` and start the next recording chain with the intended scheduler. A scheduler compares equal to copies from the same queue context. All schedulers, senders and connected operation states must be released before destroying their context.
 
-Borrowed pipelines, buffers, and other resources must remain valid through submitted work. The application owns their allocation and destruction. For the embedding path, read [Adopting a context](../guides/adopting-context.md); for ownership rules, read [Ownership](ownership.md).
+See [Using an existing Vulkan queue](../guides/adopting-context.md) for the device and queue contract and [Ownership](ownership.md) for teardown rules.

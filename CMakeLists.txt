@@ -14,6 +14,14 @@ include(ProjectOptions.cmake)
 vkexec_setup_options()
 
 vkexec_global_options()
+if(PROJECT_IS_TOP_LEVEL)
+  include(CTest)
+endif()
+set(vkexec_NEEDS_NATIVE_DEVICE_SETUP OFF)
+if(vkexec_BUILD_EXAMPLES OR vkexec_BUILD_CUSTOM_ALLOCATOR_EXAMPLE
+   OR (PROJECT_IS_TOP_LEVEL AND (BUILD_TESTING OR vkexec_BUILD_BENCHMARKS)))
+  set(vkexec_NEEDS_NATIVE_DEVICE_SETUP ON)
+endif()
 include(Dependencies.cmake)
 vkexec_setup_dependencies()
 
@@ -31,9 +39,6 @@ string(
 add_library(vkexec::vkexec_options ALIAS vkexec_options)
 add_library(vkexec::vkexec_warnings ALIAS vkexec_warnings)
 
-if(PROJECT_IS_TOP_LEVEL)
-  include(CTest)
-endif()
 option(vkexec_ENABLE_FAULT_TESTING "Build the private Vulkan fault-injection tests" OFF)
 
 # configure files based on CMake configuration options
@@ -52,11 +57,6 @@ file(
   "${PROJECT_SOURCE_DIR}/include/vkexec/*.hpp")
 file(
   GLOB_RECURSE
-  VKEXEC_FEATURE_HEADERS
-  CONFIGURE_DEPENDS
-  "${PROJECT_SOURCE_DIR}/include/vkexec_features/*.hpp")
-file(
-  GLOB_RECURSE
   VKEXEC_PROFILING_HEADERS
   CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/include/vkexec_profiling/*.hpp")
@@ -70,16 +70,6 @@ target_sources(
          "${PROJECT_SOURCE_DIR}/include"
          FILES
          ${VKEXEC_CORE_HEADERS})
-target_sources(
-  vkexec_features
-  PUBLIC FILE_SET
-         public_headers
-         TYPE
-         HEADERS
-         BASE_DIRS
-         "${PROJECT_SOURCE_DIR}/include"
-         FILES
-         ${VKEXEC_FEATURE_HEADERS})
 if(vkexec_BUILD_PROFILING)
   target_sources(
     vkexec_profiling
@@ -91,6 +81,15 @@ if(vkexec_BUILD_PROFILING)
            "${PROJECT_SOURCE_DIR}/include"
            FILES
            ${VKEXEC_PROFILING_HEADERS})
+endif()
+if(vkexec_NEEDS_NATIVE_DEVICE_SETUP)
+  add_library(vkexec_example_device STATIC examples/native_device.cpp)
+  target_include_directories(vkexec_example_device PUBLIC "${PROJECT_SOURCE_DIR}/examples")
+  target_link_libraries(
+    vkexec_example_device
+    PUBLIC vkexec::vkexec
+    PRIVATE vk-bootstrap::vk-bootstrap vkexec::vkexec_options vkexec::vkexec_warnings vkexec_exception_options)
+  set_target_properties(vkexec_example_device PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 endif()
 if(vkexec_BUILD_EXAMPLES OR (PROJECT_IS_TOP_LEVEL AND BUILD_TESTING))
   add_library(vkexec_example_memory STATIC examples/native_memory.cpp)
@@ -165,17 +164,13 @@ if(PROJECT_IS_TOP_LEVEL)
   if(NOT CMAKE_SKIP_INSTALL_RULES)
     include(CMakePackageConfigHelpers)
 
-    set(VKEXEC_INSTALL_TARGETS vkexec vkexec_features)
+    set(VKEXEC_INSTALL_TARGETS vkexec)
     if(vkexec_BUILD_PROFILING)
       list(APPEND VKEXEC_INSTALL_TARGETS vkexec_profiling)
     endif()
     # The vkexec export contains only vkexec-owned public targets. Third-party
     # dependencies are restored by vkexecConfig.cmake through their own packages.
     set(VKEXEC_INSTALL_CMAKEDIR "${CMAKE_INSTALL_LIBDIR}/cmake/vkexec")
-    set(VKEXEC_PACKAGE_NEEDS_VK_BOOTSTRAP OFF)
-    if(NOT BUILD_SHARED_LIBS)
-      set(VKEXEC_PACKAGE_NEEDS_VK_BOOTSTRAP ON)
-    endif()
     install(
       TARGETS ${VKEXEC_INSTALL_TARGETS}
       EXPORT vkexecTargets

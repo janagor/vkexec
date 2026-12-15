@@ -14,9 +14,9 @@
 
 #include "scheduler_test_support.hpp"
 #include "test_helpers.hpp"
-#include "vkexec/context.hpp"
 #include "vkexec/detail/sender_expr.hpp"
 #include "vkexec/pass.hpp"
+#include "vkexec/queue_context.hpp"
 #include "vkexec/queue_submit.hpp"// IWYU pragma: keep
 #include "vkexec/scheduler.hpp"
 
@@ -31,7 +31,7 @@ TEST_CASE("schedule_sender advertises completion domain", "[vkexec][scheduler][d
     std::same_as<decltype(env.query(stdexec::get_completion_domain_t<stdexec::set_value_t>{})), vkexec::domain>);
   STATIC_REQUIRE(std::same_as<decltype(env.query(stdexec::get_domain_t{})), vkexec::domain>);
 
-  vkexec::scheduler const sched{ nullptr };
+  auto const sched = vkexec::detail::scheduler_access::make(nullptr);
   STATIC_REQUIRE(
     std::same_as<decltype(sched.query(stdexec::get_completion_domain_t<stdexec::set_value_t>{})), vkexec::domain>);
   STATIC_REQUIRE(std::same_as<decltype(sched.query(stdexec::get_domain_t{})), vkexec::domain>);
@@ -48,7 +48,7 @@ TEST_CASE("domain-only sender environment advertises vkexec domain", "[vkexec][s
 
 TEST_CASE("semantic pass expression preserves predecessor value completion scheduler", "[vkexec][scheduler]")
 {
-  vkexec::scheduler const sched{ nullptr };
+  auto const sched = vkexec::detail::scheduler_access::make(nullptr);
   auto pred = sched.schedule() | stdexec::then([]() -> void {});
   auto const sndr = pred | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
 
@@ -59,7 +59,7 @@ TEST_CASE("semantic pass expression preserves predecessor value completion sched
 
 TEST_CASE("pass closures compose independently from a sender", "[vkexec][scheduler]")
 {
-  vkexec::scheduler const sched{ nullptr };
+  auto const sched = vkexec::detail::scheduler_access::make(nullptr);
   auto pipeline = vkexec::record([](VkCommandBuffer /*cmd*/) -> void {})
                   | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {})
                   | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
@@ -76,7 +76,7 @@ TEST_CASE("pass closures compose independently from a sender", "[vkexec][schedul
 
 TEST_CASE("native recording direct and pipe forms produce the same sender", "[vkexec][scheduler]")
 {
-  vkexec::scheduler const sched{ nullptr };
+  auto const sched = vkexec::detail::scheduler_access::make(nullptr);
   auto native = vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
   auto direct = native(sched.schedule());
   auto piped = sched.schedule() | native;
@@ -89,7 +89,7 @@ TEST_CASE("native recording direct and pipe forms produce the same sender", "[vk
 
 TEST_CASE("semantic pass expressions fuse into one typed sequence", "[vkexec][scheduler]")
 {
-  vkexec::scheduler const sched{ nullptr };
+  auto const sched = vkexec::detail::scheduler_access::make(nullptr);
   auto expr = sched.schedule() | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {})
               | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {})
               | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
@@ -155,56 +155,30 @@ TEST_CASE("record executes a move-only lvalue callable after rvalue connection",
   CHECK(observed == expected);
 }
 
-TEST_CASE("record preserves explicit queue identity across a then boundary", "[vkexec][scheduler]")
+TEST_CASE("lowered recording retains an explicit scheduler transition", "[vkexec][scheduler][gpu]")
 {
-  vkexec::scheduler const compute{ nullptr };
-  constexpr std::uint32_t alternate_family = 7;
-  vkexec::queue_ref const alternate{ .queue_ = VK_NULL_HANDLE, .family_ = alternate_family };
+  auto first = vkexec::test::require_context();
+  auto second = vkexec::test::require_context();
+  auto const first_sched = first->get_scheduler();
+  auto const second_sched = second->get_scheduler();
+  REQUIRE(first_sched != second_sched);
   auto const native = vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
-  auto first = stdexec::schedule(compute) | vkexec::on_queue(alternate) | native;
-  auto lowered_first = stdexec::transform_sender(first, stdexec::env<>{});
-  auto host = std::move(first) | stdexec::then([]() noexcept -> void {});
+  auto work = stdexec::schedule(first_sched) | native | stdexec::then([]() noexcept -> void {})
+              | stdexec::continues_on(second_sched) | native;
 
-  auto const selected = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(host));
-  auto const expected = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(lowered_first));
-  CHECK(selected == expected);
-  CHECK(selected != compute);
-  auto next = std::move(host) | native;
-  auto const env = stdexec::env<>{};
-  // pass.hpp includes the implementation tail after declaring the sender types.
-  // NOLINTBEGIN(misc-include-cleaner)
-  auto chain = vkexec::detail::collect_pass_chain(std::move(next), env);
-  // NOLINTEND(misc-include-cleaner)
-  REQUIRE(chain.queue_.has_value());
-  CHECK(chain.queue_->family_ == alternate_family);
-}
-
-TEST_CASE("lowered recording advertises the queue reselected after then", "[vkexec][scheduler]")
-{
-  vkexec::scheduler const compute{ nullptr };
-  constexpr std::uint32_t alternate_family = 7;
-  vkexec::queue_ref const alternate{ .queue_ = VK_NULL_HANDLE, .family_ = alternate_family };
-  auto const native = vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
-  auto work = stdexec::schedule(compute) | native | stdexec::then([]() noexcept -> void {})
-              | vkexec::on_queue(alternate) | native;
-  auto const expected = vkexec::detail::scheduler_access::make({}, alternate);
-  CHECK(stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(work)) == expected);
-
+  auto const selected = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(work));
+  CHECK(selected == second_sched);
   auto lowered = stdexec::transform_sender(std::move(work), stdexec::env<>{});
-  auto selected = stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(lowered));
-  CHECK(selected == expected);
-  CHECK(selected != compute);
+  CHECK(stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(lowered)) == second_sched);
+  REQUIRE(stdexec::sync_wait(std::move(lowered)).has_value());
 }
 
 TEST_CASE("let_value does not establish a recording queue for following adaptors", "[vkexec][scheduler]")
 {
-  vkexec::scheduler const compute{ nullptr };
-  constexpr std::uint32_t alternate_family = 7;
-  vkexec::queue_ref const alternate{ .queue_ = VK_NULL_HANDLE, .family_ = alternate_family };
+  auto const compute = vkexec::detail::scheduler_access::make(nullptr);
   auto const native = vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
-  auto ambiguous = stdexec::schedule(compute) | stdexec::let_value([=]() -> auto {
-    return stdexec::schedule(compute) | vkexec::on_queue(alternate) | native;
-  });
+  auto ambiguous =
+    stdexec::schedule(compute) | stdexec::let_value([=]() -> auto { return stdexec::schedule(compute) | native; });
   auto with_host = std::move(ambiguous) | stdexec::then([]() noexcept -> void {});
   using direct = decltype(ambiguous);
   using after_then = decltype(with_host);
@@ -221,7 +195,7 @@ TEST_CASE("let_value does not establish a recording queue for following adaptors
 
 TEST_CASE("pass composition retains each concrete step type", "[vkexec][pass]")
 {
-  vkexec::scheduler const sched{ nullptr };
+  auto const sched = vkexec::detail::scheduler_access::make(nullptr);
 
   auto graph = stdexec::transform_sender(
     stdexec::schedule(sched) | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}), stdexec::env<>{});

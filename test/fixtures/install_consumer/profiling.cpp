@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-[[nodiscard]] auto make_profiled_graph(vkexec::context &ctx, vkexec::profiling::profiler profiler) -> auto
+[[nodiscard]] auto make_profiled_graph(vkexec::queue_context &ctx, vkexec::profiling::profiler profiler) -> auto
 {
   return stdexec::schedule(ctx.get_scheduler())
          | vkexec::profiling::profiled(

@@ -133,7 +133,7 @@ TEST_CASE("after-GPU failure reports error and prevents later success callbacks"
 {
   auto ctx = vkexec::test::require_context();
   bool skipped = true;
-  auto record = [](vkexec::context &, VkCommandBuffer) -> vkexec::status { return {}; };
+  auto record = [](vkexec::queue_context &, VkCommandBuffer) -> vkexec::status { return {}; };
   auto work =
     stdexec::schedule(ctx->get_scheduler())
     | vkexec::test::recording_step(vkexec::test::make_callback_pass_step(
