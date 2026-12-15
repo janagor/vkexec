@@ -12,9 +12,8 @@
 #include <stdexec/execution.hpp>
 #include <vkexec/pass.hpp>
 
+#include "native_memory.hpp"
 #include <vkexec/context.hpp>
-#include <vkexec_vma/allocator.hpp>
-#include <vkexec_vma/gpu_buffer.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -46,7 +45,7 @@ enum class barrier_mode : std::uint8_t { fragment, conservative };
 struct frame_resources
 {
   vkexec::examples::offscreen_target target_;
-  vkexec::vma::gpu_buffer camera_buffer_;
+  vkexec::examples::allocated_buffer camera_buffer_;
   std::vector<vkexec::examples::graphics_pipeline> geometry_;
   vkexec::examples::graphics_pipeline lighting_;
   bool initialized_{ false };
@@ -57,15 +56,13 @@ using vkexec::examples::free_camera;
 using vkexec::examples::sampler_owner;
 
 auto make_frame_resources(vkexec::examples::glfw_window &win,
-  vkexec::vma::allocator &allocator,
   std::filesystem::path const &shader_dir,
   std::vector<vkexec::examples::ktx_texture> const &textures,
-  vkexec::vma::gpu_buffer camera_buffer,
+  vkexec::examples::allocated_buffer camera_buffer,
   VkSampler sampler,
   bool albedo_only) -> frame_resources
 {
   auto target_result = vkexec::examples::offscreen_target::create(win.ctx(),
-    allocator,
     vkexec::examples::offscreen_target_config{
       .extent_ = win.extent(),
       .color_formats_ = { color_format, color_format },
@@ -351,19 +348,15 @@ auto run(int argc, char const *const *argv) -> int
   }
   auto scene_data = vkexec::examples::sync_wait_value(
     vkexec::examples::load_gltf_mesh(std::string{ VKEXEC_SAMPLE_ASSET_DIR } + "/sponza/Sponza01.gltf", false));
-  auto allocator = vkexec::examples::make_vma_allocator(ctx);
-  auto vertices = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
-    vkexec::vma::gpu_buffer_create_info{
-      .size_ = std::as_bytes(std::span{ scene_data.vertices_ }).size(),
-      .usage_ = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-      .memory_ = vkexec::vma::buffer_memory::host_visible,
-    }));
-  auto indices = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
-    vkexec::vma::gpu_buffer_create_info{
-      .size_ = std::as_bytes(std::span{ scene_data.indices_ }).size(),
-      .usage_ = VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-      .memory_ = vkexec::vma::buffer_memory::host_visible,
-    }));
+
+  auto vertices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(ctx,
+    std::as_bytes(std::span{ scene_data.vertices_ }).size(),
+    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
+  auto indices = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(ctx,
+    std::as_bytes(std::span{ scene_data.indices_ }).size(),
+    VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   std::memcpy(vertices.mapped().data(), scene_data.vertices_.data(), vertices.mapped().size());
   std::memcpy(indices.mapped().data(), scene_data.indices_.data(), indices.mapped().size());
   if (auto flushed = vertices.flush(); !flushed) { vkexec::examples::abort_with_error(flushed.error()); }
@@ -375,7 +368,7 @@ auto run(int argc, char const *const *argv) -> int
   for (std::string const &texture_path : scene_data.base_color_textures_) {
     if (texture_path.empty()) { vkexec::examples::fail_check("Sponza material is missing a base-color texture"); }
     textures.push_back(
-      vkexec::examples::load_ktx_texture(ctx, allocator, asset_dir / "sponza" / texture_path, smoke.uncompressed()));
+      vkexec::examples::load_ktx_texture(ctx, asset_dir / "sponza" / texture_path, smoke.uncompressed()));
   }
   std::filesystem::path const shader_dir{ VKEXEC_SAMPLE_SHADER_DIR };
   std::vector<frame_resources> frames;
@@ -384,14 +377,10 @@ auto run(int argc, char const *const *argv) -> int
     frames.clear();
     frames.reserve(frames_in_flight);
     for (std::size_t index = 0; index < frames_in_flight; ++index) {
-      auto camera_buffer = vkexec::examples::sync_wait_value(vkexec::vma::factory::make_gpu_buffer(allocator,
-        vkexec::vma::gpu_buffer_create_info{
-          .size_ = sizeof(camera_data),
-          .usage_ = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-          .memory_ = vkexec::vma::buffer_memory::host_visible,
-        }));
-      frames.push_back(make_frame_resources(
-        win, allocator, shader_dir, textures, std::move(camera_buffer), sampler.handle_, albedo_only));
+      auto camera_buffer = vkexec::examples::require_value(vkexec::examples::allocated_buffer::make(
+        ctx, sizeof(camera_data), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
+      frames.push_back(
+        make_frame_resources(win, shader_dir, textures, std::move(camera_buffer), sampler.handle_, albedo_only));
     }
   };
   rebuild_frames();

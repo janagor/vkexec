@@ -5,7 +5,6 @@
 //! Execution umbrella: stdexec scheduler, pass sequences, and borrowable Vulkan handles.
 //!
 //! Prefer this for embedders that adopt a device and record with `record`.
-//! Owning RAII types live in `<vkexec/resources.hpp>`.
 
 #include <vkexec/context.hpp>
 #include <vkexec/device_procs.hpp>

@@ -1,14 +1,10 @@
 #ifndef VKEXEC_EXAMPLES_KTX_TEXTURE_HPP
 #define VKEXEC_EXAMPLES_KTX_TEXTURE_HPP
 
+#include "native_memory.hpp"
 #include "sync_wait_helpers.hpp"
 
 #include <vkexec/context.hpp>
-#include <vkexec/image_view.hpp>
-#include <vkexec/resource_allocator.hpp>
-#include <vkexec_vma/allocator.hpp>
-#include <vkexec_vma/gpu_buffer.hpp>
-#include <vkexec_vma/image.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -27,9 +23,9 @@ namespace vkexec::examples {
 
 struct ktx_texture
 {
-  vma::image image_;
-  owned::image_view view_;
-  vma::gpu_buffer staging_;
+  allocated_image image_;
+  image_view view_;
+  allocated_buffer staging_;
   VkExtent2D extent_{};
 };
 
@@ -77,7 +73,7 @@ namespace detail {
 
 }// namespace detail
 
-[[nodiscard]] inline auto load_smoke_ktx_texture(context &ctx, vma::allocator &allocator) -> ktx_texture
+[[nodiscard]] inline auto load_smoke_ktx_texture(context &ctx) -> ktx_texture
 {
   constexpr VkExtent2D extent{ .width = 1, .height = 1 };
   constexpr std::array<std::uint8_t, 4> color{ 255, 255, 255, 255 };
@@ -88,29 +84,22 @@ namespace detail {
   if ((properties.optimalTilingFeatures & required_features) != required_features) {
     fail_check("smoke textures require sampled RGBA8 sRGB images with transfer destination support");
   }
-  auto staging = sync_wait_value(vma::factory::make_gpu_buffer(
-    allocator, vma::gpu_buffer_create_info{ .size_ = color.size(), .memory_ = vma::buffer_memory::host_visible }));
+  auto staging = require_value(
+    allocated_buffer::make(ctx, color.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   std::memcpy(staging.mapped().data(), color.data(), color.size());
   if (auto flushed = staging.flush(); !flushed) { abort_with_error(flushed.error()); }
-  auto image = sync_wait_value(allocate_image(allocator,
-    image_create_info{
-      .extent_ = { .width = extent.width, .height = extent.height, .depth = 1 },
-      .format_ = VK_FORMAT_R8G8B8A8_SRGB,
-      .usage_ = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-      .queue_families_ = {},
-    }));
-  auto view = sync_wait_value(vma::factory::make_image_view(ctx, image));
+  auto image = require_value(allocated_image::make(
+    ctx, image_2d_info(extent, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)));
+  auto view = require_value(image_view::make(ctx.device(), image.handle(), VK_FORMAT_R8G8B8A8_SRGB, whole_mip()));
   return ktx_texture{
     .image_ = std::move(image), .view_ = std::move(view), .staging_ = std::move(staging), .extent_ = extent
   };
 }
 
-[[nodiscard]] inline auto load_ktx_texture(context &ctx,
-  vma::allocator &allocator,
-  std::filesystem::path const &path,
-  bool uncompressed_smoke = false) -> ktx_texture
+[[nodiscard]] inline auto
+  load_ktx_texture(context &ctx, std::filesystem::path const &path, bool uncompressed_smoke = false) -> ktx_texture
 {
-  if (uncompressed_smoke) { return load_smoke_ktx_texture(ctx, allocator); }
+  if (uncompressed_smoke) { return load_smoke_ktx_texture(ctx); }
   std::ifstream stream(path, std::ios::binary);
   if (!stream) { fail_check("could not open KTX texture"); }
   std::vector<char> const file(std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{});
@@ -163,22 +152,14 @@ namespace detail {
     fail_check("invalid KTX texture payload");
   }
 
-  auto staging = sync_wait_value(vma::factory::make_gpu_buffer(allocator,
-    vma::gpu_buffer_create_info{
-      .size_ = image_size,
-      .memory_ = vma::buffer_memory::host_visible,
-    }));
+  auto staging = require_value(
+    allocated_buffer::make(ctx, image_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   std::memcpy(staging.mapped().data(), bytes.subspan(payload_offset, image_size).data(), image_size);
   if (auto flushed = staging.flush(); !flushed) { abort_with_error(flushed.error()); }
 
-  auto image = sync_wait_value(allocate_image(allocator,
-    image_create_info{
-      .extent_ = { .width = extent.width, .height = extent.height, .depth = 1 },
-      .format_ = format,
-      .usage_ = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-      .queue_families_ = {},
-    }));
-  auto view = sync_wait_value(vma::factory::make_image_view(ctx, image));
+  auto image = require_value(allocated_image::make(
+    ctx, image_2d_info(extent, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)));
+  auto view = require_value(image_view::make(ctx.device(), image.handle(), format, whole_mip()));
   return ktx_texture{
     .image_ = std::move(image), .view_ = std::move(view), .staging_ = std::move(staging), .extent_ = extent
   };

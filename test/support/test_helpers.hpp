@@ -37,6 +37,12 @@ namespace vkexec::test {
 #endif
 }
 
+template<class T> [[nodiscard]] auto require_value(result<T> value) -> T
+{
+  if (!value) { FAIL(value.error().message()); }
+  return std::move(*value);
+}
+
 template<class Sender> [[nodiscard]] auto sync_wait_value(Sender &&sender)
 {
   auto outcome = vkexec::try_sync_wait_value(std::forward<Sender>(sender));

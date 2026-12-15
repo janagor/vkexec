@@ -2,12 +2,9 @@
 #define VKEXEC_VKEXEC_HPP
 
 //! \file
-//! Full allocator-neutral core umbrella.
-//!
-//! VMA-backed owning resources are provided separately by `<vkexec_vma/vma.hpp>`.
+//! Umbrella for vkexec execution. The caller owns application resources.
 
 #include <vkexec/execution.hpp>
-#include <vkexec/resources.hpp>
 
 namespace vkexec {}// namespace vkexec
 

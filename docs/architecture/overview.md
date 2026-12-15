@@ -23,10 +23,9 @@ stdexec sender pipeline
 ## Module boundaries
 
 ```text
-vkexec                       core execution and allocator-neutral abstractions
+vkexec                       core execution
   +-- vkexec_features        promoted/core Vulkan capability helpers
   +-- vkexec_profiling       optional GPU timestamps
-  `-- vkexec_vma             optional allocation implementation
 ```
 
 Applications set up graphics pipelines, enable extensions, and record their commands through the core. The windowed examples use the Vulkan WSI entry points directly.

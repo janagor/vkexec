@@ -4,10 +4,10 @@
 #include "graphics_pipeline.hpp"
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
+#include "native_memory.hpp"
 #include "particle_barriers.hpp"
 #include "sync_wait_helpers.hpp"
 
-#include <vkexec/buffer.hpp>
 #include <vkexec/pass.hpp>
 
 #include <stdexec/execution.hpp>
@@ -55,13 +55,12 @@ auto run(int argc, char const *const *argv) -> int
     .compute_on_graphics_ = true,
   });
   auto &ctx = win.ctx();
-  auto allocator = vkexec::examples::make_vma_allocator(ctx);
-  auto pos_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
-  auto pos_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
-  auto vel_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
-  auto vel_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
-  auto acc_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
-  auto acc_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto pos_x = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto pos_y = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto vel_x = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto vel_y = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto acc_x = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto acc_y = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
 
   // NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
   std::mt19937 rng{ rng_seed };
@@ -73,12 +72,16 @@ auto run(int argc, char const *const *argv) -> int
     float const position_x = radius * std::cos(angle);
     float const position_y = radius * std::sin(angle);
     float const speed = 0.035F / std::sqrt(radius);
-    pos_x.data()[index] = position_x;
-    pos_y.data()[index] = position_y;
-    vel_x.data()[index] = -position_y * speed / radius;
-    vel_y.data()[index] = position_x * speed / radius;
+    pos_x.float_values()[index] = position_x;
+    pos_y.float_values()[index] = position_y;
+    vel_x.float_values()[index] = -position_y * speed / radius;
+    vel_y.float_values()[index] = position_x * speed / radius;
   }
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+
+  for (auto const *buffer : { &pos_x, &pos_y, &vel_x, &vel_y }) {
+    if (auto flushed = buffer->flush(); !flushed) { vkexec::examples::abort_with_error(flushed.error()); }
+  }
 
   std::filesystem::path const shader_dir{ VKEXEC_SAMPLE_SHADER_DIR };
   auto const bind = [](auto const &buffer) -> vkexec::examples::descriptor_binding {

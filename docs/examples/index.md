@@ -1,6 +1,6 @@
 # Examples
 
-These pages describe compiled programs in `examples/` that demonstrate the named feature. For cancellation, externally adopted contexts, and custom allocators, use the [concept](../concepts/cancellation.md) and [task guides](../guides/index.md) until dedicated programs exist.
+These pages describe compiled programs in `examples/` that demonstrate the named feature. See the [custom allocator guide](../guides/custom-allocator.md) for the opt-in VMA example.
 
 ```{toctree}
 :maxdepth: 2

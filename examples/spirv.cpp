@@ -1,7 +1,7 @@
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
+#include "native_memory.hpp"
 #include "sync_wait_helpers.hpp"
-#include <vkexec/buffer.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
 
@@ -44,9 +44,8 @@ static_assert(offsetof(host_push, count_) == count_offset);
 static auto run() -> int
 {
   auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context({ .validation_layers_ = true }));
-  auto allocator = vkexec::examples::make_vma_allocator(*ctx);
-  auto input = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, initial));
-  auto output = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, 0.0F));
+  auto input = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, initial));
+  auto output = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, 0.0F));
 
   using vkexec::examples::storage_buffer;
   std::array const bindings{ storage_buffer(input.handle(), input.byte_size()),
@@ -68,18 +67,18 @@ static auto run() -> int
       vkCmdDispatch(cmd, (static_cast<std::uint32_t>(element_count) + local_size_x - 1) / local_size_x, 1, 1);
     });
   vkexec::examples::sync_wait_graph(std::move(graph) | vkexec::record(vkexec::examples::compute_visible_to_host));
-  if (auto result = output.resource().invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
+  if (auto result = output.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
 
   float const expected = initial * scale;
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   for (std::size_t index = 0; index < element_count; ++index) {
-    if (std::fabs(output.data()[index] - expected) > epsilon) {
-      std::cerr << "spirv pass mismatch at " << index << ": got " << output.data()[index] << " expected " << expected
-                << '\n';
+    if (std::fabs(output.float_values()[index] - expected) > epsilon) {
+      std::cerr << "spirv pass mismatch at " << index << ": got " << output.float_values()[index] << " expected "
+                << expected << '\n';
       vkexec::examples::fail_check("spirv pass result mismatch");
     }
   }
-  std::cout << "vkexec spirv pass ok: N=" << element_count << " result=" << output.data()[0] << '\n';
+  std::cout << "vkexec spirv pass ok: N=" << element_count << " result=" << output.float_values()[0] << '\n';
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   return 0;
 }

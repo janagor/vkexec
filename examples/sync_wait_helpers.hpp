@@ -2,18 +2,15 @@
 #define VKEXEC_EXAMPLES_SYNC_WAIT_HELPERS_HPP
 
 #include <vkexec/error.hpp>
+#include <vkexec/result.hpp>
 #include <vkexec/sync_wait.hpp>
 #include <vkexec/sync_wait_outcome.hpp>
-#include <vkexec_vma/resources.hpp>
 
 #include <iostream>
 #include <system_error>
 #include <utility>
 
 namespace vkexec::examples {
-
-[[nodiscard]] inline auto make_vma_allocator(context &ctx) -> vma::allocator
-{ return sync_wait_value(vma::factory::make_allocator(ctx)); }
 
 [[noreturn]] inline auto abort_with_error(error const &err) -> void
 {
@@ -31,6 +28,18 @@ namespace vkexec::examples {
   throw std::system_error(err.code_, err.detail_);
 }
 #endif
+
+template<class T> [[nodiscard]] auto require_value(result<T> value) -> T
+{
+  if (!value) {
+#if VKEXEC_HAS_EXCEPTIONS
+    throw_example_error(value.error());
+#else
+    abort_with_error(value.error());
+#endif
+  }
+  return std::move(*value);
+}
 
 template<class Sender>
 [[nodiscard]] auto sync_wait_value(Sender &&sender) -> decltype(vkexec::sync_wait_value(std::forward<Sender>(sender)))

@@ -1,8 +1,8 @@
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
+#include "native_memory.hpp"
 #include "sync_wait_helpers.hpp"
 
-#include <vkexec/buffer.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec_profiling/chrome_trace.hpp>
@@ -41,9 +41,8 @@ struct parameters
 auto run() -> int
 {
   auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context());
-  auto allocator = vkexec::examples::make_vma_allocator(*ctx);
   auto values =
-    vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, initial_value));
+    vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, initial_value));
   std::array const bindings{ vkexec::examples::storage_buffer(values.handle(), values.byte_size()) };
   vkexec::examples::native_compute const pipe{
     ctx->device(), shader, vkexec::examples::descriptor_types(bindings), sizeof(parameters)
@@ -82,11 +81,11 @@ auto run() -> int
                | vkexec::profiling::profiled(*profiler, "first-add", dispatch(parameters{ first_add })) | dependency
                | vkexec::profiling::profiled(*profiler, "second-add", dispatch(parameters{ second_add }));
   vkexec::examples::sync_wait_graph(std::move(graph) | vkexec::record(vkexec::examples::compute_visible_to_host));
-  if (auto result = values.resource().invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
+  if (auto result = values.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
   constexpr std::array<std::uint32_t, 3> check_indices{ 0, element_count / 2, element_count - 1 };
   constexpr auto expected_value = initial_value + first_add + second_add;
   for (auto const index : check_indices) {
-    if (std::span{ values.data(), values.size() }.subspan(index, 1).front() != expected_value) {
+    if (values.float_values().subspan(index, 1).front() != expected_value) {
       vkexec::examples::fail_check("profiled compute result mismatch");
     }
   }

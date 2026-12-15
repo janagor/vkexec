@@ -1,9 +1,9 @@
 #include "graphics_pipeline.hpp"
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
+#include "native_memory.hpp"
 #include "particle_barriers.hpp"
 #include "sync_wait_helpers.hpp"
-#include <vkexec/buffer.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
 
@@ -58,30 +58,29 @@ static auto run() -> int
     .validation_layers_ = true,
     .compute_on_graphics_ = true });
   auto &ctx = win.ctx();
-  auto allocator = vkexec::examples::make_vma_allocator(ctx);
 
-  auto pos_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
-  auto pos_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
-  auto vel_x = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
-  auto vel_y = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
-  auto col_r = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
-  auto col_g = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
-  auto col_b = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
-  auto col_a = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, particle_count, 0.0F));
+  auto pos_x = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto pos_y = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto vel_x = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto vel_y = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto col_r = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto col_g = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto col_b = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
+  auto col_a = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(ctx, particle_count, 0.0F));
 
   {
     // NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
     std::mt19937 rng{ rng_seed };
     std::uniform_real_distribution<float> dist(0.0F, 1.0F);
     // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    float *const pos_x_host = pos_x.data();
-    float *const pos_y_host = pos_y.data();
-    float *const vel_x_host = vel_x.data();
-    float *const vel_y_host = vel_y.data();
-    float *const col_r_host = col_r.data();
-    float *const col_g_host = col_g.data();
-    float *const col_b_host = col_b.data();
-    float *const col_a_host = col_a.data();
+    float *const pos_x_host = pos_x.float_values().data();
+    float *const pos_y_host = pos_y.float_values().data();
+    float *const vel_x_host = vel_x.float_values().data();
+    float *const vel_y_host = vel_y.float_values().data();
+    float *const col_r_host = col_r.float_values().data();
+    float *const col_g_host = col_g.float_values().data();
+    float *const col_b_host = col_b.float_values().data();
+    float *const col_a_host = col_a.float_values().data();
     for (std::uint32_t index = 0; index < particle_count; ++index) {
       float const radius = spawn_radius * std::sqrt(dist(rng));
       float const theta = dist(rng) * two_pi;
@@ -98,6 +97,10 @@ static auto run() -> int
       col_a_host[index] = 1.0F;
     }
     // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+  }
+
+  for (auto const *buffer : { &pos_x, &pos_y, &vel_x, &vel_y, &col_r, &col_g, &col_b, &col_a }) {
+    if (auto flushed = buffer->flush(); !flushed) { vkexec::examples::abort_with_error(flushed.error()); }
   }
 
   using vkexec::examples::storage_buffer;

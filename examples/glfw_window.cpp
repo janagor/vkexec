@@ -1,4 +1,5 @@
 #include "glfw_window.hpp"
+#include "native_memory.hpp"
 
 #include "sync_wait_helpers.hpp"
 
@@ -8,10 +9,6 @@
 
 #include <vkexec/context.hpp>
 #include <vkexec/error_helpers.hpp>
-#include <vkexec/image_view.hpp>
-#include <vkexec/resource_allocator.hpp>
-#include <vkexec_vma/allocator.hpp>
-#include <vkexec_vma/image.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <array>
@@ -118,8 +115,8 @@ struct glfw_window::state
   struct image_resources
   {
     swapchain_image color_;
-    std::optional<vma::image> depth_;
-    std::optional<owned::image_view> depth_view_;
+    std::optional<allocated_image> depth_;
+    std::optional<image_view> depth_view_;
   };
 
   struct retired_swapchain
@@ -134,7 +131,6 @@ struct glfw_window::state
   VkSurfaceKHR surface_{ VK_NULL_HANDLE };
   vkb::Device device_{};
   std::unique_ptr<context> context_;
-  std::optional<vma::allocator> allocator_;
   vkb::Swapchain swapchain_{};
   VkRenderPass pass_{ VK_NULL_HANDLE };
   VkFormat color_format_{ VK_FORMAT_UNDEFINED };
@@ -161,7 +157,6 @@ struct glfw_window::state
       if (pass_ != VK_NULL_HANDLE) { vkDestroyRenderPass(device_.device, pass_, nullptr); }
       if (acquisition_ != VK_NULL_HANDLE) { vkDestroyFence(device_.device, acquisition_, nullptr); }
     }
-    allocator_.reset();
     context_.reset();
     if (device_.device != VK_NULL_HANDLE) { vkb::destroy_device(device_); }
     if (surface_ != VK_NULL_HANDLE) { vkDestroySurfaceKHR(instance_.instance, surface_, nullptr); }
@@ -272,10 +267,7 @@ struct glfw_window::state
       .present_queue_family_ = present_family,
     }));
 
-    if (cfg.depth_) {
-      depth_format_ = select_depth_format(physical_device.physical_device);
-      allocator_.emplace(make_vma_allocator(*context_));
-    }
+    if (cfg.depth_) { depth_format_ = select_depth_format(physical_device.physical_device); }
     use_render_pass_ = !cfg.dynamic_rendering_;
     async_present_ = cfg.async_present_;
     VkFenceCreateInfo fence_info{};
@@ -338,21 +330,17 @@ struct glfw_window::state
 
     if (!use_render_pass_) { return; }
     std::array<VkImageView, 2> views{ color.view_, VK_NULL_HANDLE };
-    if (allocator_) {
-      image.depth_.emplace(vkexec::examples::sync_wait_value(allocate_image(*allocator_,
-        vkexec::image_create_info{
-          .extent_ = { .width = color.extent_.width, .height = color.extent_.height, .depth = 1 },
-          .format_ = depth_format_,
-          .usage_ = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-          .queue_families_ = {} })));
-      image.depth_view_.emplace(vkexec::examples::sync_wait_value(
-        factory::make_image_view(*context_, image.depth_->handle(), depth_format_, VK_IMAGE_ASPECT_DEPTH_BIT)));
+    if (depth_format_ != VK_FORMAT_UNDEFINED) {
+      image.depth_.emplace(require_value(allocated_image::make(
+        *context_, image_2d_info(color.extent_, depth_format_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))));
+      image.depth_view_.emplace(require_value(
+        image_view::make(device_.device, image.depth_->handle(), depth_format_, whole_mip(VK_IMAGE_ASPECT_DEPTH_BIT))));
       views.at(1) = image.depth_view_->handle();
     }
     VkFramebufferCreateInfo framebuffer{};
     framebuffer.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
     framebuffer.renderPass = pass_;
-    framebuffer.attachmentCount = allocator_ ? static_cast<std::uint32_t>(views.size()) : 1;
+    framebuffer.attachmentCount = depth_format_ != VK_FORMAT_UNDEFINED ? static_cast<std::uint32_t>(views.size()) : 1;
     framebuffer.pAttachments = views.data();
     framebuffer.width = color.extent_.width;
     framebuffer.height = color.extent_.height;

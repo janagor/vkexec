@@ -1,18 +1,15 @@
 #include "native_barriers.hpp"
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
+#include "native_memory.hpp"
 #include "test_helpers.hpp"
 #include "vkexec/detail/vk_bootstrap_feature.hpp"
-#include "vma_test_helpers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <vkexec/context.hpp>
-#include <vkexec/image_view.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/resource_allocator.hpp>
 #include <vkexec/vulkan_requirements.hpp>
-#include <vkexec_vma/image.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -25,8 +22,7 @@
 
 namespace {
 
-constexpr std::uint32_t width = 32;
-constexpr std::uint32_t height = 32;
+constexpr VkExtent2D extent{ .width = 32, .height = 32 };
 constexpr float clear_r = 0.1F;
 constexpr float clear_g = 0.2F;
 constexpr float clear_b = 0.3F;
@@ -52,14 +48,11 @@ TEST_CASE("dynamic rendering begins and ends on a color target", "[vkexec][rende
   // Core commands. Vulkan 1.2 + VK_KHR_dynamic_rendering uses the KHR entry points.
   REQUIRE(ctx->api_version() >= VK_API_VERSION_1_3);
   REQUIRE(ctx->graphics_queue() != VK_NULL_HANDLE);
-  auto allocator = vkexec::test::require_allocator(*ctx);
-  auto img = vkexec::test::sync_wait_value(vkexec::vma::factory::make_image(allocator,
-    vkexec::vma::image_create_info{
-      .width_ = width,
-      .height_ = height,
-      .usage_ = vkexec::vma::image_usage::color_storage,
-    }));
-  auto view = vkexec::test::sync_wait_value(vkexec::vma::factory::make_image_view(*ctx, img));
+  constexpr VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
+  auto img = vkexec::test::require_value(vkexec::examples::allocated_image::make(
+    *ctx, vkexec::examples::image_2d_info(extent, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)));
+  auto view = vkexec::test::require_value(
+    vkexec::examples::image_view::make(ctx->device(), img.handle(), format, vkexec::examples::whole_mip()));
 
   auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::on_queue(ctx->graphics_queue_ref())
               | vkexec::record([image = img.handle()](VkCommandBuffer cmd) -> void {
@@ -87,7 +80,7 @@ TEST_CASE("dynamic rendering begins and ends on a color target", "[vkexec][rende
                     1,
                     &barrier);
                 })
-              | vkexec::record([target = view.handle(), extent = img.extent()](VkCommandBuffer cmd) -> void {
+              | vkexec::record([target = view.handle()](VkCommandBuffer cmd) -> void {
                   VkRenderingAttachmentInfo color{};
                   color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
                   color.imageView = target;
@@ -128,15 +121,13 @@ TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[v
   auto ctx = make_rendering_context();
   REQUIRE(ctx->api_version() >= VK_API_VERSION_1_3);
   REQUIRE(ctx->graphics_queue() != VK_NULL_HANDLE);
-  auto allocator = vkexec::test::require_allocator(*ctx);
-  auto image = vkexec::test::sync_wait_value(vkexec::allocate_image(allocator,
-    vkexec::image_create_info{ .extent_ = { .width = base_extent, .height = base_extent, .depth = one },
-      .format_ = VK_FORMAT_R8G8B8A8_UNORM,
-      .usage_ = static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
-                | static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
-                | static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_TRANSFER_DST_BIT),
-      .mip_levels_ = mip_count,
-      .queue_families_ = {} }));
+  auto image_info = vkexec::examples::image_2d_info({ .width = base_extent, .height = base_extent },
+    VK_FORMAT_R8G8B8A8_UNORM,
+    static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+      | static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
+      | static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_TRANSFER_DST_BIT));
+  image_info.mipLevels = mip_count;
+  auto image = vkexec::test::require_value(vkexec::examples::allocated_image::make(*ctx, image_info));
   VkImageSubresourceRange const base{ .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
     .baseMipLevel = 0,
     .levelCount = one,
@@ -144,12 +135,10 @@ TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[v
     .layerCount = one };
   auto target = base;
   target.baseMipLevel = target_mip;
-  auto view = vkexec::test::sync_wait_value(vkexec::factory::make_image_view(
-    *ctx, image.handle(), vkexec::image_view_create_info{ .format_ = VK_FORMAT_R8G8B8A8_UNORM, .range_ = target }));
-  auto readback = vkexec::test::sync_wait_value(vkexec::allocate_buffer(allocator,
-    vkexec::buffer_create_info{ .size_ = base_bytes + target_bytes,
-      .usage_ = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-      .memory_ = vkexec::memory_domain::staging }));
+  auto view = vkexec::test::require_value(
+    vkexec::examples::image_view::make(ctx->device(), image.handle(), VK_FORMAT_R8G8B8A8_UNORM, target));
+  auto readback = vkexec::test::require_value(vkexec::examples::allocated_buffer::make(
+    *ctx, base_bytes + target_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT));
   auto *const handle = image.handle();
   auto *const output = readback.handle();
   auto *const target_view = view.handle();

@@ -9,18 +9,18 @@ This walkthrough follows the compiled [`compute_execution.cpp`](https://github.c
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
 :start-at: auto ctx = vkexec::examples::sync_wait_value
-:end-at: auto allocator = vkexec::examples::make_vma_allocator(*ctx);
+:end-at: auto ctx = vkexec::examples::sync_wait_value
 ```
 
 The context owns or coordinates the device, queues, command pool, and completion machinery. Its scheduler carries the vkexec execution domain into later sender composition.
 
 ## Allocate resources
 
-The optional VMA module supplies an allocator. Two owning buffers hold positions and velocities, initialized to `0.0F` and `initial_velocity`. The example passes their Vulkan handles to the simulation's descriptor set.
+The example allocates and maps two host-visible buffers with Vulkan. They hold positions and velocities, initialized to `0.0F` and `initial_velocity`. The simulation passes the Vulkan handles to its descriptor set.
 
 ```{literalinclude} ../../examples/compute_execution.cpp
 :language: cpp
-:start-at: auto positions = vkexec::examples::sync_wait_value
+:start-at: auto positions =
 :end-at: initial_velocity));
 ```
 
@@ -62,6 +62,6 @@ After waiting for GPU retirement, the example invalidates both mapped buffers an
 
 ## Release resources
 
-The example's pipeline and descriptor state, VMA buffers, and allocator are destroyed before the context. For an adopted context, the embedder's Vulkan objects must outlive the vkexec context and every submitted operation.
+The example's pipeline, descriptor state, and buffers are destroyed before the context. For an adopted context, the embedder's Vulkan objects must outlive the vkexec context and every submitted operation.
 
 Continue with [multi-pass execution](../examples/multi-pass.md) and [resource ownership](../concepts/ownership.md).

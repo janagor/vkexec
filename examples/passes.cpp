@@ -1,7 +1,7 @@
 #include "native_compute.hpp"
 #include "native_descriptors.hpp"
+#include "native_memory.hpp"
 #include "sync_wait_helpers.hpp"
-#include <vkexec/buffer.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
 
@@ -39,8 +39,7 @@ constexpr std::uint32_t op_mul = 1;
 static auto run() -> int
 {
   auto ctx = vkexec::examples::sync_wait_value(vkexec::factory::make_context({ .validation_layers_ = true }));
-  auto allocator = vkexec::examples::make_vma_allocator(*ctx);
-  auto values = vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, initial));
+  auto values = vkexec::examples::require_value(vkexec::examples::make_storage_buffer(*ctx, element_count, initial));
 
   using vkexec::examples::storage_buffer;
   std::array const bindings{ storage_buffer(values.handle(), values.byte_size()) };
@@ -75,17 +74,18 @@ static auto run() -> int
   auto graph = stdexec::schedule(ctx->get_scheduler()) | dispatch(pass_params{ .value_ = add, .op_ = op_add })
                | dependency | dispatch(pass_params{ .value_ = scale, .op_ = op_mul });
   vkexec::examples::sync_wait_graph(std::move(graph) | vkexec::record(vkexec::examples::compute_visible_to_host));
-  if (auto result = values.resource().invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
+  if (auto result = values.invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
 
   float const expected = (initial + add) * scale;
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   for (std::size_t index = 0; index < element_count; ++index) {
-    if (std::fabs(values.data()[index] - expected) > epsilon) {
-      std::cerr << "pass mismatch at " << index << ": got " << values.data()[index] << " expected " << expected << '\n';
+    if (std::fabs(values.float_values()[index] - expected) > epsilon) {
+      std::cerr << "pass mismatch at " << index << ": got " << values.float_values()[index] << " expected " << expected
+                << '\n';
       vkexec::examples::fail_check("pass result mismatch");
     }
   }
-  std::cout << "vkexec passes ok: N=" << element_count << " result=" << values.data()[0] << '\n';
+  std::cout << "vkexec passes ok: N=" << element_count << " result=" << values.float_values()[0] << '\n';
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   return 0;
 }

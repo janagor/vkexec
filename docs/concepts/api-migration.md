@@ -4,7 +4,9 @@ Use `record(callback)` for native Vulkan commands and explicit barriers. Runtime
 
 Replace `custom_pass` and specialized compute adaptors with `record`. Prepare pipelines, layouts, and descriptors with Vulkan and capture the handles they supply. Replace the removed barrier recipes with Vulkan pipeline barriers that match the application's accesses.
 
-Allocator and context changes are planned for PRs 4 and 5, and custom wait and external recording changes for PR 6.
+Move resource allocation into application code and pass Vulkan handles to recordings. The old VMA target and allocator concept have been removed from the installed package. The [custom allocator example](../guides/custom-allocator.md) shows how to use VMA with `record`.
+
+Context changes are planned for PR 5, and custom wait and external recording changes for PR 6.
 
 ## Drawing
 

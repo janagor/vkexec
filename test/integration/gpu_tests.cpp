@@ -1,11 +1,10 @@
 #include "compute_fixture.hpp"
 #include "native_barriers.hpp"
+#include "native_memory.hpp"
 #include "test_helpers.hpp"
-#include "vma_test_helpers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vkexec/buffer.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
 
@@ -45,9 +44,8 @@ TEST_CASE("native compute updates caller-owned descriptor buffers", "[vkexec][gp
   constexpr float timestep = 0.016F;
   constexpr float damping = 0.99F;
   auto ctx = vkexec::test::require_context();
-  auto allocator = vkexec::test::require_allocator(*ctx);
-  auto positions = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, count, 0.0F));
-  auto velocities = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, count, initial_velocity));
+  auto positions = vkexec::test::require_value(vkexec::examples::make_storage_buffer(*ctx, count, 0.0F));
+  auto velocities = vkexec::test::require_value(vkexec::examples::make_storage_buffer(*ctx, count, initial_velocity));
   std::array const descriptors{ VkDescriptorBufferInfo{
                                   .buffer = positions.handle(), .offset = 0, .range = positions.byte_size() },
     VkDescriptorBufferInfo{ .buffer = velocities.handle(), .offset = 0, .range = velocities.byte_size() } };
@@ -67,17 +65,13 @@ TEST_CASE("native compute updates caller-owned descriptor buffers", "[vkexec][gp
                | vkexec::test::record_host_visibility(
                  velocities.handle(), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
   REQUIRE(stdexec::sync_wait(graph));
-  REQUIRE(positions.resource().invalidate());
-  REQUIRE(velocities.resource().invalidate());
+  REQUIRE(positions.invalidate());
+  REQUIRE(velocities.invalidate());
 
   float const expected_v = initial_velocity * damping;
   float const expected_p = expected_v * timestep;
-  for (auto value : std::span{ positions.data(), positions.size() }) {
-    CHECK(std::fabs(value - expected_p) <= epsilon);
-  }
-  for (auto value : std::span{ velocities.data(), velocities.size() }) {
-    CHECK(std::fabs(value - expected_v) <= epsilon);
-  }
+  for (auto value : positions.float_values()) { CHECK(std::fabs(value - expected_p) <= epsilon); }
+  for (auto value : velocities.float_values()) { CHECK(std::fabs(value - expected_v) <= epsilon); }
 }
 
 TEST_CASE("native producer and consumer share a recording with explicit synchronization", "[vkexec][gpu][execution]")
@@ -87,8 +81,7 @@ TEST_CASE("native producer and consumer share a recording with explicit synchron
   constexpr float add = 3.0F;
   constexpr float scale = 2.0F;
   auto ctx = vkexec::test::require_context();
-  auto allocator = vkexec::test::require_allocator(*ctx);
-  auto values = vkexec::test::sync_wait_value(vkexec::factory::make_buffer(allocator, count, initial));
+  auto values = vkexec::test::require_value(vkexec::examples::make_storage_buffer(*ctx, count, initial));
   VkDescriptorBufferInfo const descriptor{ .buffer = values.handle(), .offset = 0, .range = values.byte_size() };
   std::span const descriptors{ &descriptor, 1 };
   auto producer = vkexec::test::compute_fixture::make(ctx->device(), add_spirv, descriptors, sizeof(pass_params));
@@ -134,8 +127,8 @@ TEST_CASE("native producer and consumer share a recording with explicit synchron
   REQUIRE(stdexec::sync_wait(graph));
   REQUIRE(producer_cmd != VK_NULL_HANDLE);
   CHECK(producer_cmd == consumer_cmd);
-  REQUIRE(values.resource().invalidate());
+  REQUIRE(values.invalidate());
 
   constexpr float expected = (initial + add) * scale;
-  for (auto value : std::span{ values.data(), values.size() }) { CHECK(std::fabs(value - expected) <= epsilon); }
+  for (auto value : values.float_values()) { CHECK(std::fabs(value - expected) <= epsilon); }
 }

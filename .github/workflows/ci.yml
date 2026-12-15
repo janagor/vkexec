@@ -181,7 +181,7 @@ jobs:
           cmake -S . -B build-floor -G Ninja \
             -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_CXX_STANDARD=20 -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_CXX_EXTENSIONS=OFF \
             -DBUILD_TESTING=ON -Dvkexec_ENABLE_FAULT_TESTING=ON -Dvkexec_PACKAGING_MAINTAINER_MODE=OFF \
-            -Dvkexec_BUILD_VMA=ON -Dvkexec_BUILD_EXAMPLES=ON \
+            -Dvkexec_BUILD_EXAMPLES=ON \
             -Dvkexec_ENABLE_IPO=OFF -Dvkexec_ENABLE_COVERAGE=OFF \
             -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF \
             -Dvkexec_ENABLE_SANITIZER_ADDRESS=OFF -Dvkexec_ENABLE_SANITIZER_UNDEFINED=OFF \
@@ -194,7 +194,7 @@ jobs:
           cmake -S . -B build-floor -G Ninja `
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DCMAKE_CXX_STANDARD=20 -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_CXX_EXTENSIONS=OFF `
             -DBUILD_TESTING=ON -Dvkexec_ENABLE_FAULT_TESTING=ON -Dvkexec_PACKAGING_MAINTAINER_MODE=OFF `
-            -Dvkexec_BUILD_VMA=ON -Dvkexec_BUILD_EXAMPLES=ON `
+            -Dvkexec_BUILD_EXAMPLES=ON `
             -Dvkexec_ENABLE_IPO=OFF -Dvkexec_ENABLE_COVERAGE=OFF `
             -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF `
             -Dvkexec_ENABLE_SANITIZER_ADDRESS=OFF -Dvkexec_ENABLE_SANITIZER_UNDEFINED=OFF `
@@ -257,7 +257,7 @@ jobs:
         run: |
           cmake -S . -B build-samples -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON \
-            -Dvkexec_BUILD_EXAMPLES=ON -Dvkexec_BUILD_VMA=ON \
+            -Dvkexec_BUILD_EXAMPLES=ON \
             -Dvkexec_ENABLE_SAMPLE_SMOKE_TESTS=ON \
             -Dvkexec_SAMPLE_ASYNC_EXPECTED_QUEUE=shared \
             -Dvkexec_ENABLE_IPO=OFF -Dvkexec_ENABLE_CLANG_TIDY=OFF \
@@ -332,19 +332,19 @@ jobs:
           cmake -S . -B build-validation -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -Dvkexec_ENABLE_FAULT_TESTING=ON \
             -Dvkexec_PACKAGING_MAINTAINER_MODE=OFF \
-            -Dvkexec_BUILD_VMA=ON -Dvkexec_TEST_VALIDATION=ON \
+            -Dvkexec_BUILD_CUSTOM_ALLOCATOR_EXAMPLE=ON -Dvkexec_TEST_VALIDATION=ON \
             -Dvkexec_ENABLE_IPO=OFF -Dvkexec_ENABLE_CLANG_TIDY=OFF \
             -Dvkexec_ENABLE_CPPCHECK=OFF
 
       - name: Build tests
-        run: cmake --build build-validation --target vkexec_tests
+        run: cmake --build build-validation --target vkexec_tests vkexec_custom_allocator
 
       - name: Run unit tests with validation
         env:
           VK_LAYER_VALIDATE_SYNC: "1"
         run: |
           set -o pipefail
-          ctest --test-dir build-validation -R '^unittests\..*' -V 2>&1 | tee validation-ctest.log
+          ctest --test-dir build-validation -R '^unittests\.|^vkexec\.examples\.custom_allocator$' -V 2>&1 | tee validation-ctest.log
           if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD' validation-ctest.log; then
             echo "Vulkan validation reported an error" >&2
             exit 1
@@ -388,7 +388,7 @@ jobs:
       - name: Configure
         run: |
           cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -Dvkexec_ENABLE_FAULT_TESTING=ON \
-            -Dvkexec_BUILD_EXAMPLES=OFF -Dvkexec_BUILD_VMA=OFF \
+            -Dvkexec_BUILD_EXAMPLES=OFF \
             -Dvkexec_ENABLE_IPO=OFF -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF \
             -Dvkexec_ENABLE_SANITIZER_ADDRESS=OFF -Dvkexec_ENABLE_SANITIZER_LEAK=OFF \
             -Dvkexec_ENABLE_SANITIZER_UNDEFINED=OFF -Dvkexec_ENABLE_SANITIZER_MEMORY=OFF \
@@ -797,8 +797,8 @@ jobs:
         working-directory: ./build
         shell: pwsh
         run: |
-          & "$env:GITHUB_WORKSPACE\build\test\${{matrix.build_type}}\vkexec_pipeline_vma_tests.exe" `
-            "graphics_pipeline tag factory owns null-layout DR pipeline" `
+          & "$env:GITHUB_WORKSPACE\build\test\${{matrix.build_type}}\vkexec_resource_execution_tests.exe" `
+            "native compute updates caller-owned descriptor buffers" `
             -s `
             --allow-running-no-tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -809,13 +809,13 @@ jobs:
         shell: pwsh
         run: |
           OpenCppCoverage.exe `
-            --modules vkexec_pipeline_vma_tests.exe `
+            --modules vkexec_resource_execution_tests.exe `
             --sources "$env:GITHUB_WORKSPACE\include" `
             --sources "$env:GITHUB_WORKSPACE\src" `
             --working_dir "$env:GITHUB_WORKSPACE\build\test" `
             --export_type cobertura:coverage.xml `
-            -- "$env:GITHUB_WORKSPACE\build\test\${{matrix.build_type}}\vkexec_pipeline_vma_tests.exe" `
-              "graphics_pipeline tag factory owns null-layout DR pipeline" `
+            -- "$env:GITHUB_WORKSPACE\build\test\${{matrix.build_type}}\vkexec_resource_execution_tests.exe" `
+              "native compute updates caller-owned descriptor buffers" `
               -s `
               --allow-running-no-tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -863,11 +863,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-full-static, os: ubuntu-latest, compiler: gcc-12, shared: 'OFF', vma: 'ON' }
-          - { name: linux-minimal-static, os: ubuntu-latest, compiler: gcc-12, shared: 'OFF', vma: 'OFF' }
-          - { name: linux-full-shared, os: ubuntu-latest, compiler: gcc-12, shared: 'ON', vma: 'ON' }
-          - { name: windows-full-static, os: windows-2022, compiler: msvc-14.43, shared: 'OFF', vma: 'ON' }
-          - { name: windows-full-shared, os: windows-2022, compiler: msvc-14.43, shared: 'ON', vma: 'ON' }
+          - { name: linux-full-static, os: ubuntu-latest, compiler: gcc-12, shared: 'OFF', profiling: 'ON' }
+          - { name: linux-minimal-static, os: ubuntu-latest, compiler: gcc-12, shared: 'OFF', profiling: 'OFF' }
+          - { name: linux-full-shared, os: ubuntu-latest, compiler: gcc-12, shared: 'ON', profiling: 'ON' }
+          - { name: windows-full-static, os: windows-2022, compiler: msvc-14.43, shared: 'OFF', profiling: 'ON' }
+          - { name: windows-full-shared, os: windows-2022, compiler: msvc-14.43, shared: 'ON', profiling: 'ON' }
 
     steps:
       - uses: actions/checkout@v7
@@ -899,48 +899,13 @@ jobs:
           cache: true
 
       - name: Configure package
-        run: cmake -S . -B build-package -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -Dvkexec_ENABLE_INSTALL_CONSUMER_TEST=ON -Dvkexec_ENABLE_IPO=OFF -Dvkexec_BUILD_EXAMPLES=OFF -DBUILD_SHARED_LIBS=${{ matrix.shared }} -Dvkexec_BUILD_VMA=${{ matrix.vma }} -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF
+        run: cmake -S . -B build-package -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -Dvkexec_ENABLE_INSTALL_CONSUMER_TEST=ON -Dvkexec_ENABLE_IPO=OFF -Dvkexec_BUILD_EXAMPLES=OFF -DBUILD_SHARED_LIBS=${{ matrix.shared }} -Dvkexec_BUILD_PROFILING=${{ matrix.profiling }} -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF
 
       - name: Build package tree
         run: cmake --build build-package --config Release --parallel
 
       - name: Consume relocated package
         run: cmake --build build-package --config Release --target vkexec_install_consumer
-
-  vma-off:
-    name: VMA-OFF core and resource allocator
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup Cpp
-        uses: aminya/setup-cpp@v1
-        with:
-          compiler: llvm-22.1.8
-          cmake: true
-          ninja: true
-          ccache: true
-          clangtidy: false
-          cppcheck: false
-
-      - name: Setup Vulkan SDK
-        uses: humbletim/setup-vulkan-sdk@v1.2.1
-        with:
-          vulkan-query-version: 1.4.350.0
-          vulkan-components: Vulkan-Headers, Vulkan-Loader
-          vulkan-use-cache: true
-
-      - name: Configure without VMA
-        run: |
-          cmake -S . -B ./build-vma-off -G Ninja -DCMAKE_BUILD_TYPE:STRING=Debug -DBUILD_TESTING=ON -Dvkexec_BUILD_VMA=OFF -Dvkexec_BUILD_EXAMPLES=OFF -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF
-
-      - name: Build core and tests without VMA
-        run: cmake --build ./build-vma-off --target vkexec_core_tests vkexec_core_header_checks vkexec_features_header_checks
-
-      - name: Test non-VMA allocator and module boundary
-        working-directory: ./build-vma-off
-        run: ctest -R 'generic resources use a non-VMA allocator|vkexec\.vma_module_boundary' --output-on-failure
 
   stdexec-main-compat:
     if: github.event_name == 'schedule'

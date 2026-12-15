@@ -6,7 +6,7 @@
 - Developers supply memory barriers, layout transitions, and cross-submission synchronization explicitly.
 - Starting a recording posts work to the context host agent. A blocking consumer waits for GPU completion.
 - Successful GPU completion transfers to the context host scheduler before publishing profiling results and delivering value completion.
-- Execution uses Vulkan handles and does not depend on a concrete allocator; VMA is optional.
+- Execution uses borrowed Vulkan handles. VMA is confined to the opt-in allocator example.
 - Application code owns Vulkan pipelines and descriptors and binds them in recording callbacks.
 - Cancellation uses `set_stopped`. Vulkan failures use `set_error(vkexec::error)`, and a throwing recording callback delivers `set_error(std::exception_ptr)` in exception-enabled builds.
 - Execution objects retain the shared runtime; resources requiring explicit `context` cleanup are destroyed while the public facade is available.

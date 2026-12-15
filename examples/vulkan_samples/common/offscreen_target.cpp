@@ -5,18 +5,14 @@
 #pragma GCC diagnostic ignored "-Wnull-dereference"
 #endif
 #include "offscreen_target.hpp"
+#include "native_memory.hpp"
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
 
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
-#include <vkexec/image_view.hpp>
-#include <vkexec/resource_allocator.hpp>
 #include <vkexec/result.hpp>
-#include <vkexec/sync_wait.hpp>
-#include <vkexec_vma/allocator.hpp>
-#include <vkexec_vma/image.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -38,10 +34,10 @@ struct offscreen_target::state
   auto operator=(state &&) -> state & = delete;
   context *ctx_{ nullptr };
   VkExtent2D extent_{};
-  std::vector<vma::image> colors_;
-  std::vector<owned::image_view> color_views_;
-  std::optional<vma::image> depth_;
-  std::optional<owned::image_view> depth_view_;
+  std::vector<allocated_image> colors_;
+  std::vector<image_view> color_views_;
+  std::optional<allocated_image> depth_;
+  std::optional<image_view> depth_view_;
   VkRenderPass pass_{ VK_NULL_HANDLE };
   VkFramebuffer framebuffer_{ VK_NULL_HANDLE };
 
@@ -57,8 +53,7 @@ offscreen_target::offscreen_target(offscreen_target &&) noexcept = default;
 auto offscreen_target::operator=(offscreen_target &&) noexcept -> offscreen_target & = default;
 offscreen_target::~offscreen_target() = default;
 
-auto offscreen_target::create(context &ctx, vma::allocator &alloc, offscreen_target_config const &config)
-  -> result<offscreen_target>
+auto offscreen_target::create(context &ctx, offscreen_target_config const &config) -> result<offscreen_target>
 {
   if (config.extent_.width == 0 || config.extent_.height == 0
       || (config.color_formats_.empty() && config.depth_format_ == VK_FORMAT_UNDEFINED)) {
@@ -75,16 +70,12 @@ auto offscreen_target::create(context &ctx, vma::allocator &alloc, offscreen_tar
   framebuffer_views.reserve(config.color_formats_.size() + 1);
 
   for (VkFormat const format : config.color_formats_) {
-    auto allocated = try_sync_wait_value(allocate_image(alloc,
-      ::vkexec::image_create_info{
-        .extent_ = VkExtent3D{ .width = config.extent_.width, .height = config.extent_.height, .depth = 1 },
-        .format_ = format,
-        .usage_ = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-        .queue_families_ = {} }));
-    if (!allocated) { return fail(allocated); }
+    auto allocated = allocated_image::make(
+      ctx, image_2d_info(config.extent_, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
+    if (!allocated) { return fail(allocated.error()); }
     target->colors_.push_back(std::move(*allocated));
-    auto view = try_sync_wait_value(vma::factory::make_image_view(ctx, target->colors_.back()));
-    if (!view) { return fail(view); }
+    auto view = image_view::make(ctx.device(), target->colors_.back().handle(), format, whole_mip());
+    if (!view) { return fail(view.error()); }
     target->color_views_.push_back(std::move(*view));
     framebuffer_views.push_back(target->color_views_.back().handle());
     color_refs.push_back(VkAttachmentReference{
@@ -106,17 +97,14 @@ auto offscreen_target::create(context &ctx, vma::allocator &alloc, offscreen_tar
 
   VkAttachmentReference depth_ref{};
   if (config.depth_format_ != VK_FORMAT_UNDEFINED) {
-    auto allocated = try_sync_wait_value(allocate_image(alloc,
-      ::vkexec::image_create_info{
-        .extent_ = VkExtent3D{ .width = config.extent_.width, .height = config.extent_.height, .depth = 1 },
-        .format_ = config.depth_format_,
-        .usage_ = static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)
-                  | (config.sample_depth_ ? static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_SAMPLED_BIT) : 0U),
-        .queue_families_ = {} }));
-    if (!allocated) { return fail(allocated); }
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    if (config.sample_depth_) { usage |= VK_IMAGE_USAGE_SAMPLED_BIT; }
+    auto allocated = allocated_image::make(ctx, image_2d_info(config.extent_, config.depth_format_, usage));
+    if (!allocated) { return fail(allocated.error()); }
     target->depth_.emplace(std::move(*allocated));
-    auto view = try_sync_wait_value(vma::factory::make_image_view(ctx, *target->depth_));
-    if (!view) { return fail(view); }
+    auto view = image_view::make(
+      ctx.device(), target->depth_->handle(), config.depth_format_, whole_mip(VK_IMAGE_ASPECT_DEPTH_BIT));
+    if (!view) { return fail(view.error()); }
     target->depth_view_.emplace(std::move(*view));
     framebuffer_views.push_back(target->depth_view_->handle());
     depth_ref = VkAttachmentReference{

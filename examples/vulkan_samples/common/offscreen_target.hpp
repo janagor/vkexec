@@ -5,7 +5,6 @@
 
 #include <vkexec/context.hpp>
 #include <vkexec/result.hpp>
-#include <vkexec_vma/allocator.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -32,8 +31,7 @@ public:
   auto operator=(offscreen_target &&) noexcept -> offscreen_target &;
   ~offscreen_target();
 
-  [[nodiscard]] static auto create(context &ctx, vma::allocator &alloc, offscreen_target_config const &config)
-    -> result<offscreen_target>;
+  [[nodiscard]] static auto create(context &ctx, offscreen_target_config const &config) -> result<offscreen_target>;
 
   [[nodiscard]] auto render_pass() const noexcept -> VkRenderPass;
   [[nodiscard]] auto framebuffer() const noexcept -> VkFramebuffer;

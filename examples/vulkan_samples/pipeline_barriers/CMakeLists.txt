@@ -6,7 +6,6 @@ target_link_libraries(
           vkexec::vkexec_warnings
           vkexec::vkexec
           vkexec::features
-          vkexec::vma
           vkexec_example_window
           tinygltf::tinygltf
           vkexec_exception_options)

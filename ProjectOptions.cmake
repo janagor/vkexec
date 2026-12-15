@@ -55,7 +55,7 @@ macro(vkexec_supports_sanitizers)
 endmacro()
 
 macro(vkexec_setup_options)
-  option(vkexec_BUILD_VMA "Build optional VMA-backed resource helpers" ON)
+  option(vkexec_BUILD_CUSTOM_ALLOCATOR_EXAMPLE "Build the VMA custom allocator example" OFF)
   option(vkexec_BUILD_PROFILING "Build optional GPU profiling module" OFF)
   option(vkexec_BUILD_BENCHMARKS "Build resource planning benchmarks" OFF)
   option(vkexec_ENABLE_INSTALL_CONSUMER_TEST "Enable installed-package clean-room consumer test" OFF)

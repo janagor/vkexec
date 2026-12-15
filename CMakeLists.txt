@@ -52,11 +52,6 @@ file(
   "${PROJECT_SOURCE_DIR}/include/vkexec/*.hpp")
 file(
   GLOB_RECURSE
-  VKEXEC_VMA_HEADERS
-  CONFIGURE_DEPENDS
-  "${PROJECT_SOURCE_DIR}/include/vkexec_vma/*.hpp")
-file(
-  GLOB_RECURSE
   VKEXEC_FEATURE_HEADERS
   CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/include/vkexec_features/*.hpp")
@@ -75,18 +70,6 @@ target_sources(
          "${PROJECT_SOURCE_DIR}/include"
          FILES
          ${VKEXEC_CORE_HEADERS})
-if(vkexec_BUILD_VMA)
-  target_sources(
-    vkexec_vma
-    PUBLIC FILE_SET
-           public_headers
-           TYPE
-           HEADERS
-           BASE_DIRS
-           "${PROJECT_SOURCE_DIR}/include"
-           FILES
-           ${VKEXEC_VMA_HEADERS})
-endif()
 target_sources(
   vkexec_features
   PUBLIC FILE_SET
@@ -109,10 +92,20 @@ if(vkexec_BUILD_PROFILING)
            FILES
            ${VKEXEC_PROFILING_HEADERS})
 endif()
-if(vkexec_BUILD_EXAMPLES AND vkexec_BUILD_VMA)
+if(vkexec_BUILD_EXAMPLES OR (PROJECT_IS_TOP_LEVEL AND BUILD_TESTING))
+  add_library(vkexec_example_memory STATIC examples/native_memory.cpp)
+  target_include_directories(vkexec_example_memory PUBLIC "${PROJECT_SOURCE_DIR}/examples")
+  target_link_libraries(
+    vkexec_example_memory
+    PUBLIC vkexec::vkexec
+    PRIVATE vkexec::vkexec_options vkexec::vkexec_warnings vkexec_exception_options)
+  set_target_properties(vkexec_example_memory PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+endif()
+if(vkexec_BUILD_EXAMPLES)
   add_subdirectory(examples)
-elseif(vkexec_BUILD_EXAMPLES)
-  message(STATUS "Examples require the optional VMA backend and will not be built")
+endif()
+if(vkexec_BUILD_CUSTOM_ALLOCATOR_EXAMPLE)
+  add_subdirectory(examples/custom_allocator)
 endif()
 
 if(PROJECT_IS_TOP_LEVEL)
@@ -131,7 +124,7 @@ if(PROJECT_IS_TOP_LEVEL)
       COMMAND
         "${CMAKE_COMMAND}" "-DVKEXEC_SOURCE_DIR=${vkexec_SOURCE_DIR}" "-DVKEXEC_BINARY_DIR=${vkexec_BINARY_DIR}"
         "-DCONSUMER_SOURCE_DIR=${vkexec_SOURCE_DIR}/test/fixtures/install_consumer" "-DVKEXEC_CONFIG=$<CONFIG>"
-        "-DVKEXEC_EXPECT_VMA=${vkexec_BUILD_VMA}" "-DVKEXEC_EXPECT_PROFILING=${vkexec_BUILD_PROFILING}"
+        "-DVKEXEC_EXPECT_PROFILING=${vkexec_BUILD_PROFILING}"
         "-DVKEXEC_EXPECT_SHARED=${BUILD_SHARED_LIBS}" "-DVKEXEC_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
         "-DVKEXEC_CXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DVKEXEC_GENERATOR=${CMAKE_GENERATOR}"
         "-DVKEXEC_GENERATOR_IS_MULTI_CONFIG=${VKEXEC_GENERATOR_IS_MULTI_CONFIG}"
@@ -175,9 +168,6 @@ if(PROJECT_IS_TOP_LEVEL)
     set(VKEXEC_INSTALL_TARGETS vkexec vkexec_features)
     if(vkexec_BUILD_PROFILING)
       list(APPEND VKEXEC_INSTALL_TARGETS vkexec_profiling)
-    endif()
-    if(vkexec_BUILD_VMA)
-      list(APPEND VKEXEC_INSTALL_TARGETS vkexec_vma)
     endif()
     # The vkexec export contains only vkexec-owned public targets. Third-party
     # dependencies are restored by vkexecConfig.cmake through their own packages.

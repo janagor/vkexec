@@ -35,17 +35,16 @@ Keep borrowed handles valid through GPU completion. The [compiled compute exampl
 
 ## What vkexec provides
 
-- stdexec scheduler, semantic sender adaptors, and typed pass sequences.
-- Compute passes, resource binding, and GPU barriers.
-- Allocator-neutral resource interfaces with optional VMA-backed ownership.
-- Native Vulkan graphics, transfer, and enabled extension commands through the same recording adaptor.
+- A stdexec scheduler and lazy recording senders with GPU completion.
+- One native recording adaptor for compute, graphics, transfer, and enabled extension commands.
+
+Applications create pipelines and descriptors, allocate resources, and record resource bindings and barriers with Vulkan.
 
 ## Modules
 
 | CMake target | Purpose |
 |---|---|
-| `vkexec::vkexec` | Core execution and allocator-neutral resources |
-| `vkexec::vma` | Optional VMA allocation |
+| `vkexec::vkexec` | Core Vulkan execution |
 | `vkexec::features` | Vulkan capability helpers |
 | `vkexec::profiling` | Optional GPU timestamp profiling |
 
@@ -58,7 +57,7 @@ find_package(vkexec CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vkexec::vkexec)
 ```
 
-The `vma` target is present when that module was enabled at installation. Fetched dependencies with upstream install rules are installed alongside vkexec. Externally supplied dependencies remain external; consumers also need the ordinary platform Vulkan SDK or loader development files.
+The opt-in [custom allocator example](examples/custom_allocator/README.md) demonstrates using VMA from application code. Fetched dependencies with upstream install rules are installed alongside vkexec. Externally supplied dependencies remain external; consumers also need the ordinary platform Vulkan SDK or loader development files.
 
 ## Versioning
 
