@@ -12,7 +12,7 @@
 {
   return stdexec::schedule(ctx.get_scheduler())
          | vkexec::profiling::profiled(
-           std::move(profiler), "installed", vkexec::custom_pass([](VkCommandBuffer /*cmd*/) -> void {}));
+           std::move(profiler), "installed", vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}));
 }
 
 auto main() -> int

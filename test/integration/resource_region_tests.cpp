@@ -1,3 +1,4 @@
+#include "native_barriers.hpp"
 #include <vkexec/result.hpp>
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
@@ -6,7 +7,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vkexec/barrier.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/resource_allocator.hpp>
@@ -47,15 +47,6 @@ constexpr std::array<std::byte, channels> expected_pixel{ full_channel, std::byt
     .layerCount = one_layer };
 }
 
-[[nodiscard]] auto host_read_barrier(VkBuffer buffer) -> decltype(auto)
-{
-  return vkexec::barrier::buffer({ .buffer_ = buffer,
-    .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-    .dst_stage_ = VK_PIPELINE_STAGE_HOST_BIT,
-    .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
-    .dst_access_ = VK_ACCESS_HOST_READ_BIT });
-}
-
 }// namespace
 
 TEST_CASE("buffer suballocations preserve data across partial graph overlaps", "[vkexec][gpu][ranges]")
@@ -72,30 +63,31 @@ TEST_CASE("buffer suballocations preserve data across partial graph overlaps", "
       .memory_ = vkexec::memory_domain::staging }));
   auto *const buffer = source.handle();
   auto *const output = readback.handle();
-  auto dependency = vkexec::custom_pass([&](VkCommandBuffer cmd) -> vkexec::status {
-    return vkexec::memory_barrier(*ctx,
-      cmd,
-      { .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-        .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-        .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT,
-        .dst_access_ = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT });
+  auto dependency = vkexec::record([](VkCommandBuffer cmd) -> void {
+    VkMemoryBarrier barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(
+      cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
   });
-  auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([buffer](VkCommandBuffer cmd) -> void {
-    vkCmdFillBuffer(cmd, buffer, 0, half_size, first_pattern);
-    vkCmdFillBuffer(cmd, buffer, half_size, half_size, second_pattern);
-  }) | dependency
-               | vkexec::custom_pass([buffer, output](VkCommandBuffer cmd) -> void {
-                   VkBufferCopy const copy{ .srcOffset = snapshot_begin, .dstOffset = 0, .size = half_size };
-                   vkCmdCopyBuffer(cmd, buffer, output, copy_count, &copy);
-                 })
-               | dependency | vkexec::custom_pass([buffer](VkCommandBuffer cmd) -> void {
-                   vkCmdFillBuffer(cmd, buffer, overwrite_begin, overwrite_size, overwrite_pattern);
-                 })
-               | dependency | vkexec::custom_pass([buffer, output](VkCommandBuffer cmd) -> void {
-                   VkBufferCopy const copy{ .srcOffset = 0, .dstOffset = half_size, .size = buffer_size };
-                   vkCmdCopyBuffer(cmd, buffer, output, copy_count, &copy);
-                 })
-               | host_read_barrier(output);
+  auto graph =
+    stdexec::schedule(ctx->get_scheduler()) | vkexec::record([buffer](VkCommandBuffer cmd) -> void {
+      vkCmdFillBuffer(cmd, buffer, 0, half_size, first_pattern);
+      vkCmdFillBuffer(cmd, buffer, half_size, half_size, second_pattern);
+    })
+    | dependency | vkexec::record([buffer, output](VkCommandBuffer cmd) -> void {
+        VkBufferCopy const copy{ .srcOffset = snapshot_begin, .dstOffset = 0, .size = half_size };
+        vkCmdCopyBuffer(cmd, buffer, output, copy_count, &copy);
+      })
+    | dependency | vkexec::record([buffer](VkCommandBuffer cmd) -> void {
+        vkCmdFillBuffer(cmd, buffer, overwrite_begin, overwrite_size, overwrite_pattern);
+      })
+    | dependency | vkexec::record([buffer, output](VkCommandBuffer cmd) -> void {
+        VkBufferCopy const copy{ .srcOffset = 0, .dstOffset = half_size, .size = buffer_size };
+        vkCmdCopyBuffer(cmd, buffer, output, copy_count, &copy);
+      })
+    | vkexec::test::record_host_visibility(output, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
   auto const waited = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(waited));
   REQUIRE(readback.invalidate());
@@ -153,28 +145,30 @@ TEST_CASE("mipmap graph uses disjoint mips in each blit and verifies every outpu
   auto *const handle = image.handle();
   auto *const output = readback.handle();
   auto graph =
-    stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([&](VkCommandBuffer cmd) -> vkexec::status {
-      auto transition = [&](std::uint32_t mip, VkImageLayout before, VkImageLayout after) -> vkexec::status {
-        return vkexec::image_barrier(*ctx,
-          cmd,
-          { .image_ = handle,
-            .range_ = mip_range(mip),
-            .old_layout_ = before,
-            .new_layout_ = after,
-            .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-            .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-            .src_access_ = before == VK_IMAGE_LAYOUT_UNDEFINED ? 0U : VkAccessFlags{ VK_ACCESS_TRANSFER_WRITE_BIT },
-            .dst_access_ = after == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
-                             ? VkAccessFlags{ VK_ACCESS_TRANSFER_READ_BIT }
-                             : VkAccessFlags{ VK_ACCESS_TRANSFER_WRITE_BIT } });
+    stdexec::schedule(ctx->get_scheduler()) | vkexec::record([handle, output, &copies](VkCommandBuffer cmd) -> void {
+      auto transition = [handle, cmd](std::uint32_t mip, VkImageLayout before, VkImageLayout after) -> void {
+        VkImageMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.srcAccessMask =
+          before == VK_IMAGE_LAYOUT_UNDEFINED ? 0U : VkAccessFlags{ VK_ACCESS_TRANSFER_WRITE_BIT };
+        barrier.dstAccessMask =
+          after == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.oldLayout = before;
+        barrier.newLayout = after;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = handle;
+        barrier.subresourceRange = mip_range(mip);
+        vkCmdPipelineBarrier(
+          cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
       };
-      VKEXEC_TRY(transition(0, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL));
+      transition(0, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
       VkClearColorValue const color{ .float32 = { 1.0F, 0.0F, 1.0F, 1.0F } };
       auto const first = mip_range(0);
       vkCmdClearColorImage(cmd, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, 1, &first);
       for (std::uint32_t mip = 1; mip < mip_count; ++mip) {
-        VKEXEC_TRY(transition(mip - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL));
-        VKEXEC_TRY(transition(mip, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL));
+        transition(mip - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        transition(mip, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         auto const source = static_cast<std::int32_t>(image_extent >> (mip - 1));
         auto const destination = static_cast<std::int32_t>(image_extent >> mip);
         VkImageBlit region{};
@@ -195,16 +189,15 @@ TEST_CASE("mipmap graph uses disjoint mips in each blit and verifies every outpu
           &region,
           VK_FILTER_NEAREST);
       }
-      VKEXEC_TRY(transition(mip_count - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL));
+      transition(mip_count - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
       vkCmdCopyImageToBuffer(cmd,
         handle,
         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
         output,
         static_cast<std::uint32_t>(copies.size()),
         copies.data());
-      return {};
     })
-    | host_read_barrier(output);
+    | vkexec::test::record_host_visibility(output, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
   auto const waited = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(waited));
   REQUIRE(readback.invalidate());

@@ -11,17 +11,14 @@
 
 An algorithm such as `record(callback)` returns a stdexec sender adaptor closure. Piping it onto a child sender creates an expression shaped as `sender_expr<Tag, Data, Child>`. Recording expressions forward environment queries to the child sender. `on_queue(queue)` publishes the selected completion scheduler during composition. Construction does no Vulkan work.
 
-Public composable algorithms should produce semantic expressions when the vkexec domain can lower them. Use `stdexec::sender_adaptor_closure` rather than a separate `operator|` mechanism.
-
 ## Domain lowering
 
 ```text
-algorithm(args...) -> expr_closure<Tag, Data>
-  -> sender_expr<Tag, Data, Child>
+record(callback)
+  -> recording expression
   -> domain::transform_sender()
-  -> normalize_vkexec_expression()
-  -> lower_vkexec_pass_step()
-  -> typed Step -> pass_sequence_sender<Steps...>
+  -> ordered tuple of callbacks
+  -> recording submission sender
 ```
 
-`lower_vkexec_expression` expands composite operations before primitive steps are collected. `lower_vkexec_pass_step` turns a primitive operation into one recordable step. A `schedule_sender` predecessor materializes directly into a pass sequence. A host continuation uses `let_value` to preserve its completion dependency.
+The domain collects contiguous recording callbacks and queue selection. A `schedule_sender` predecessor materializes directly into one recording submission. A host continuation uses `let_value` to preserve its completion dependency.

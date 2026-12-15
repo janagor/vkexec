@@ -1,3 +1,4 @@
+#include "recording_steps.hpp"
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
 #include "scheduler_test_support.hpp"
@@ -5,7 +6,6 @@
 #include "vkexec/config.hpp"
 #include "vkexec/context.hpp"
 #include "vkexec/detail/object_synchronization.hpp"
-#include "vkexec/detail/pass_types.hpp"
 #include "vkexec/error.hpp"
 #include "vkexec/pass.hpp"
 #include "vkexec/result.hpp"
@@ -54,8 +54,7 @@ TEST_CASE("null schedule reports invalid argument", "[vkexec][scheduler]")
 
 TEST_CASE("null static pass sequence reports invalid argument", "[vkexec][scheduler][pass]")
 {
-  auto graph = stdexec::schedule(vkexec::scheduler{ nullptr })
-               | vkexec::compute_pass(vkexec::compute_bind{}, vkexec::dispatch{ .x_ = 1 });
+  auto graph = stdexec::schedule(vkexec::scheduler{ nullptr }) | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {});
   auto outcome = vkexec::test::sync_wait_sender(graph);
   REQUIRE(outcome.failed());
   REQUIRE(outcome.error_.value_or(vkexec::error{}).code_ == vkexec::make_error_code(vkexec::errc::invalid_argument));
@@ -148,8 +147,8 @@ TEST_CASE("final runtime release on completion agent joins safely", "[vkexec][sc
 TEST_CASE("static pass sequence runs after context destruction", "[vkexec][scheduler][pass][gpu]")
 {
   auto ctx = vkexec::test::require_context();
-  auto graph =
-    stdexec::schedule(ctx->get_scheduler()) | vkexec::make_pass_adaptor(make_empty_pass_step([]() noexcept -> void {}));
+  auto graph = stdexec::schedule(ctx->get_scheduler())
+               | vkexec::test::recording_step(make_empty_pass_step([]() noexcept -> void {}));
   ctx.reset();
   auto outcome = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(outcome));
@@ -309,56 +308,6 @@ TEST_CASE("queue guard move assignment releases the old state after its context 
   second_context.reset();
   old_guard = std::move(replacement);
   SUCCEED();
-}
-
-TEST_CASE("descriptor sets allocate concurrently from distinct pools", "[vkexec][scheduler][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  VkDescriptorSetLayoutBinding binding{};
-  binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-  binding.descriptorCount = 1;
-  binding.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-  VkDescriptorSetLayoutCreateInfo layout_info{};
-  layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-  layout_info.bindingCount = 1;
-  layout_info.pBindings = &binding;
-  VkDescriptorSetLayout layout{ VK_NULL_HANDLE };
-  REQUIRE(vkCreateDescriptorSetLayout(ctx->device(), &layout_info, nullptr, &layout) == VK_SUCCESS);
-
-  VkDescriptorPoolSize const size{ .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1 };
-  VkDescriptorPoolCreateInfo pool_info{};
-  pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-  pool_info.maxSets = 1;
-  pool_info.poolSizeCount = 1;
-  pool_info.pPoolSizes = &size;
-  std::array<VkDescriptorPool, 2> pools{ VK_NULL_HANDLE, VK_NULL_HANDLE };
-  for (VkDescriptorPool &pool : pools) {
-    REQUIRE(vkCreateDescriptorPool(ctx->device(), &pool_info, nullptr, &pool) == VK_SUCCESS);
-    REQUIRE(vkexec::detail::descriptor_pool_access::register_owned(*ctx, pool).has_value());
-  }
-
-  std::atomic<int> allocated{ 0 };
-  auto allocate = [&](VkDescriptorPool pool) -> void {
-    VkDescriptorSetAllocateInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    info.descriptorPool = pool;
-    info.descriptorSetCount = 1;
-    info.pSetLayouts = &layout;
-    VkDescriptorSet set{ VK_NULL_HANDLE };
-    auto const guard = vkexec::detail::descriptor_pool_access::lock(*ctx, pool);
-    if (vkAllocateDescriptorSets(ctx->device(), &info, &set) == VK_SUCCESS) { allocated.fetch_add(1); }
-  };
-  std::thread first(allocate, pools.at(0));
-  std::thread second(allocate, pools.at(1));
-  first.join();
-  second.join();
-
-  for (VkDescriptorPool pool : pools) {
-    auto const guard = vkexec::detail::descriptor_pool_access::lock(*ctx, pool);
-    vkDestroyDescriptorPool(ctx->device(), pool, nullptr);
-  }
-  vkDestroyDescriptorSetLayout(ctx->device(), layout, nullptr);
-  REQUIRE(allocated.load() == 2);
 }
 
 TEST_CASE("schedule completes on the context host agent", "[vkexec][scheduler][gpu]")

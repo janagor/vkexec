@@ -1,3 +1,4 @@
+#include "native_barriers.hpp"
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
 #include "test_helpers.hpp"
@@ -6,7 +7,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vkexec/barrier.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/image_view.hpp>
 #include <vkexec/pass.hpp>
@@ -153,89 +153,106 @@ TEST_CASE("dynamic rendering to one mip preserves another mip in the graph", "[v
   auto *const handle = image.handle();
   auto *const output = readback.handle();
   auto *const target_view = view.handle();
-  auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::on_queue(ctx->graphics_queue_ref())
-               | vkexec::barrier::image({ .image_ = handle,
-                 .range_ = base,
-                 .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
-                 .new_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                 .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-                 .dst_access_ = VK_ACCESS_TRANSFER_WRITE_BIT })
-               | vkexec::barrier::image({ .image_ = handle,
-                 .range_ = target,
-                 .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
-                 .new_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                 .dst_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                 .dst_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT })
-               | vkexec::record([handle, base](VkCommandBuffer cmd) -> void {
-                   VkClearColorValue const color{ .float32 = { 0.0F, 1.0F, 0.0F, 1.0F } };
-                   vkCmdClearColorImage(cmd, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, one, &base);
-                 })
-               | vkexec::record([target_view](VkCommandBuffer cmd) -> void {
-                   VkRenderingAttachmentInfo color{};
-                   color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-                   color.imageView = target_view;
-                   color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-                   color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-                   color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-                   color.clearValue.color = { { 1.0F, 0.0F, 0.0F, 1.0F } };
-                   VkRenderingInfo rendering{};
-                   rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-                   rendering.renderArea.extent = { .width = target_extent, .height = target_extent };
-                   rendering.layerCount = 1;
-                   rendering.colorAttachmentCount = 1;
-                   rendering.pColorAttachments = &color;
-                   vkCmdBeginRendering(cmd, &rendering);
-                   vkCmdEndRendering(cmd);
-                 })
-               | vkexec::barrier::image({ .image_ = handle,
-                 .range_ = base,
-                 .old_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                 .new_layout_ = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                 .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-                 .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-                 .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
-                 .dst_access_ = VK_ACCESS_TRANSFER_READ_BIT })
-               | vkexec::barrier::image({ .image_ = handle,
-                 .range_ = target,
-                 .old_layout_ = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                 .new_layout_ = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                 .src_stage_ = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                 .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-                 .src_access_ = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-                 .dst_access_ = VK_ACCESS_TRANSFER_READ_BIT })
-               | vkexec::record([handle, output](VkCommandBuffer cmd) -> void {
-                   std::array<VkBufferImageCopy, mip_count> const copies{
-                     VkBufferImageCopy{ .bufferOffset = 0,
-                       .bufferRowLength = 0,
-                       .bufferImageHeight = 0,
-                       .imageSubresource = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                         .mipLevel = 0,
-                         .baseArrayLayer = 0,
-                         .layerCount = one },
-                       .imageOffset = {},
-                       .imageExtent = { .width = base_extent, .height = base_extent, .depth = one } },
-                     VkBufferImageCopy{ .bufferOffset = base_bytes,
-                       .bufferRowLength = 0,
-                       .bufferImageHeight = 0,
-                       .imageSubresource = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                         .mipLevel = target_mip,
-                         .baseArrayLayer = 0,
-                         .layerCount = one },
-                       .imageOffset = {},
-                       .imageExtent = { .width = target_extent, .height = target_extent, .depth = one } }
-                   };
-                   vkCmdCopyImageToBuffer(cmd,
-                     handle,
-                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                     output,
-                     static_cast<std::uint32_t>(copies.size()),
-                     copies.data());
-                 })
-               | vkexec::barrier::buffer({ .buffer_ = output,
-                 .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-                 .dst_stage_ = VK_PIPELINE_STAGE_HOST_BIT,
-                 .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
-                 .dst_access_ = VK_ACCESS_HOST_READ_BIT });
+  auto graph =
+    stdexec::schedule(ctx->get_scheduler()) | vkexec::on_queue(ctx->graphics_queue_ref())
+    | vkexec::test::record_image_barrier(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+      VK_PIPELINE_STAGE_TRANSFER_BIT,
+      VkImageMemoryBarrier{ .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .pNext = nullptr,
+        .srcAccessMask = 0,
+        .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+        .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = handle,
+        .subresourceRange = base })
+    | vkexec::test::record_image_barrier(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+      VkImageMemoryBarrier{ .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .pNext = nullptr,
+        .srcAccessMask = 0,
+        .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+        .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        .newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = handle,
+        .subresourceRange = target })
+    | vkexec::record([handle, base](VkCommandBuffer cmd) -> void {
+        VkClearColorValue const color{ .float32 = { 0.0F, 1.0F, 0.0F, 1.0F } };
+        vkCmdClearColorImage(cmd, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, one, &base);
+      })
+    | vkexec::record([target_view](VkCommandBuffer cmd) -> void {
+        VkRenderingAttachmentInfo color{};
+        color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        color.imageView = target_view;
+        color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        color.clearValue.color = { { 1.0F, 0.0F, 0.0F, 1.0F } };
+        VkRenderingInfo rendering{};
+        rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+        rendering.renderArea.extent = { .width = target_extent, .height = target_extent };
+        rendering.layerCount = 1;
+        rendering.colorAttachmentCount = 1;
+        rendering.pColorAttachments = &color;
+        vkCmdBeginRendering(cmd, &rendering);
+        vkCmdEndRendering(cmd);
+      })
+    | vkexec::test::record_image_barrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
+      VK_PIPELINE_STAGE_TRANSFER_BIT,
+      VkImageMemoryBarrier{ .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .pNext = nullptr,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
+        .oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = handle,
+        .subresourceRange = base })
+    | vkexec::test::record_image_barrier(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+      VK_PIPELINE_STAGE_TRANSFER_BIT,
+      VkImageMemoryBarrier{ .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .pNext = nullptr,
+        .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
+        .oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = handle,
+        .subresourceRange = target })
+    | vkexec::record([handle, output](VkCommandBuffer cmd) -> void {
+        std::array<VkBufferImageCopy, mip_count> const copies{
+          VkBufferImageCopy{ .bufferOffset = 0,
+            .bufferRowLength = 0,
+            .bufferImageHeight = 0,
+            .imageSubresource = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+              .mipLevel = 0,
+              .baseArrayLayer = 0,
+              .layerCount = one },
+            .imageOffset = {},
+            .imageExtent = { .width = base_extent, .height = base_extent, .depth = one } },
+          VkBufferImageCopy{ .bufferOffset = base_bytes,
+            .bufferRowLength = 0,
+            .bufferImageHeight = 0,
+            .imageSubresource = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+              .mipLevel = target_mip,
+              .baseArrayLayer = 0,
+              .layerCount = one },
+            .imageOffset = {},
+            .imageExtent = { .width = target_extent, .height = target_extent, .depth = one } }
+        };
+        vkCmdCopyImageToBuffer(cmd,
+          handle,
+          VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+          output,
+          static_cast<std::uint32_t>(copies.size()),
+          copies.data());
+      })
+    | vkexec::test::record_host_visibility(output, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
   auto const waited = vkexec::test::sync_wait_sender(std::move(graph));
   REQUIRE(vkexec::test::sync_wait_completed(waited));
   REQUIRE(readback.invalidate());

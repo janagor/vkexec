@@ -188,9 +188,6 @@ namespace factory {
  * scheduled via `get_scheduler()` and completed with `sync_wait`.
  *
  * Queue operations are serialized per actual VkQueue, including aliases.
- * Descriptor allocation and free are serialized per VkDescriptorPool.
- * Concurrent host access to the same descriptor set, including update and
- * free, remains the caller's responsibility.
  * A command pool and recording of its command buffers require exclusive use.
  * Schedulers, senders, operation states, and submit scopes retain the runtime
  * after this facade is destroyed. Owned Vulkan handles are released when the
@@ -323,7 +320,7 @@ private:
    *
    * Always waits for the GPU and destroys `semaphore`/`fence` before the callback.
    * Choose `set_stopped` / `set_value` / `set_error` only after reclaiming command
-   * buffer and descriptor loans too.
+   * buffer leases too.
    *
    * @param semaphore Binary semaphore destroyed after the wait (may be null).
    * @param fence Fence destroyed after the wait.
@@ -399,7 +396,6 @@ private:
   explicit context(detail::context_handle state, detail::runtime_facade_tag /*tag*/) noexcept : impl_(std::move(state))
   {}
   friend struct detail::submit_scope;
-  friend class detail::descriptor_pool_access;
   // MSVC misparses trailing-return friend decls named like the enclosing class.
   friend struct detail::make_context_factory;
   friend struct detail::adopt_context_factory;

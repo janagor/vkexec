@@ -7,14 +7,12 @@
 #include "glfw_window.hpp"
 #include "graphics_pipeline.hpp"
 #include "load_gltf_mesh.hpp"
+#include "native_descriptors.hpp"
 #include "sync_wait_helpers.hpp"
 #include <stdexec/execution.hpp>
 #include <vkexec/pass.hpp>
 
-#include <vkexec/barrier.hpp>
-#include <vkexec/barrier_params.hpp>
 #include <vkexec/context.hpp>
-#include <vkexec/resource_table.hpp>
 #include <vkexec_vma/allocator.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>
 
@@ -86,11 +84,9 @@ auto make_frame_resources(vkexec::examples::glfw_window &win,
   std::vector<vkexec::examples::graphics_pipeline> geometry;
   geometry.reserve(textures.size());
   for (vkexec::examples::ktx_texture const &texture : textures) {
-    auto material_resources = vkexec::bindings(
-      vkexec::resource_binding{ .slot_ = 0, .resource_ = vkexec::sampled_image_resource(texture.view_.handle()) },
-      vkexec::resource_binding{ .slot_ = 1, .resource_ = vkexec::sampler_resource(sampler) },
-      vkexec::resource_binding{
-        .slot_ = 2, .resource_ = vkexec::buffer_resource(camera_buffer.handle(), sizeof(camera_data)) });
+    auto material_resources = std::array{ vkexec::examples::sampled_image(texture.view_.handle()),
+      vkexec::examples::sampler_binding(sampler),
+      vkexec::examples::storage_buffer(camera_buffer.handle(), sizeof(camera_data)) };
     geometry.emplace_back(win.ctx().device(),
       target.render_pass(),
       geometry_config,
@@ -99,11 +95,10 @@ auto make_frame_resources(vkexec::examples::glfw_window &win,
       material_resources);
   }
 
-  auto resources = vkexec::bindings(
-    vkexec::resource_binding{ .slot_ = 0, .resource_ = vkexec::sampled_image_resource(target.color_view(0)) },
-    vkexec::resource_binding{ .slot_ = 1, .resource_ = vkexec::sampled_image_resource(target.color_view(1)) },
-    vkexec::resource_binding{ .slot_ = 2, .resource_ = vkexec::sampled_image_resource(target.depth_view()) },
-    vkexec::resource_binding{ .slot_ = 3, .resource_ = vkexec::sampler_resource(sampler) });
+  auto resources = std::array{ vkexec::examples::sampled_image(target.color_view(0)),
+    vkexec::examples::sampled_image(target.color_view(1)),
+    vkexec::examples::sampled_image(target.depth_view()),
+    vkexec::examples::sampler_binding(sampler) };
   vkexec::examples::graphics_pipeline lighting(win.ctx().device(),
     win.render_pass(),
     vkexec::examples::pipeline_settings{},
@@ -116,8 +111,7 @@ auto make_frame_resources(vkexec::examples::glfw_window &win,
     .lighting_ = std::move(lighting) };
 }
 
-auto transition_image(vkexec::context &ctx,
-  VkCommandBuffer cmd,
+auto transition_image(VkCommandBuffer cmd,
   VkImage image,
   VkImageAspectFlags aspect,
   VkImageLayout old_layout,
@@ -127,30 +121,30 @@ auto transition_image(vkexec::context &ctx,
   VkAccessFlags source_access,
   VkAccessFlags destination_access) -> void
 {
-  auto barrier = vkexec::image_barrier(ctx,
-    cmd,
-    vkexec::image_barrier_params{
-      .image_ = image,
-      .range_ = { .aspectMask = aspect, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1 },
-      .old_layout_ = old_layout,
-      .new_layout_ = new_layout,
-      .src_stage_ = source_stage,
-      .dst_stage_ = destination_stage,
-      .src_access_ = source_access,
-      .dst_access_ = destination_access,
-    });
-  if (!barrier) { vkexec::examples::abort_with_error(barrier.error()); }
+  VkImageMemoryBarrier barrier{};
+  barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+  barrier.srcAccessMask = source_access;
+  barrier.dstAccessMask = destination_access;
+  barrier.oldLayout = old_layout;
+  barrier.newLayout = new_layout;
+  barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.image = image;
+  barrier.subresourceRange = {
+    .aspectMask = aspect, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1
+  };
+  vkCmdPipelineBarrier(cmd, source_stage, destination_stage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
 
-auto prepare_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources const &frame) -> void
+auto prepare_geometry(VkCommandBuffer cmd, frame_resources const &frame) -> void
 {
   VkImageLayout const old_layout =
     frame.initialized_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
-  VkPipelineStageFlags const source_stage = frame.initialized_ ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : 0;
+  VkPipelineStageFlags const source_stage =
+    frame.initialized_ ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
   VkAccessFlags const source_access = frame.initialized_ ? VK_ACCESS_SHADER_READ_BIT : 0;
   for (std::size_t index = 0; index < gbuffer_color_count; ++index) {
-    transition_image(ctx,
-      cmd,
+    transition_image(cmd,
       frame.target_.color_image(index),
       VK_IMAGE_ASPECT_COLOR_BIT,
       old_layout,
@@ -160,8 +154,7 @@ auto prepare_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources
       source_access,
       VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
   }
-  transition_image(ctx,
-    cmd,
+  transition_image(cmd,
     frame.target_.depth_image(),
     VK_IMAGE_ASPECT_DEPTH_BIT,
     old_layout,
@@ -172,7 +165,7 @@ auto prepare_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources
     VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
 }
 
-auto finish_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources const &frame, barrier_mode mode) -> void
+auto finish_geometry(VkCommandBuffer cmd, frame_resources const &frame, barrier_mode mode) -> void
 {
   VkPipelineStageFlags const color_source =
     mode == barrier_mode::fragment ? VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
@@ -183,8 +176,7 @@ auto finish_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources 
   VkPipelineStageFlags const destination =
     mode == barrier_mode::fragment ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
   for (std::size_t index = 0; index < gbuffer_color_count; ++index) {
-    transition_image(ctx,
-      cmd,
+    transition_image(cmd,
       frame.target_.color_image(index),
       VK_IMAGE_ASPECT_COLOR_BIT,
       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -194,8 +186,7 @@ auto finish_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources 
       VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
       VK_ACCESS_SHADER_READ_BIT);
   }
-  transition_image(ctx,
-    cmd,
+  transition_image(cmd,
     frame.target_.depth_image(),
     VK_IMAGE_ASPECT_DEPTH_BIT,
     VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
@@ -206,8 +197,7 @@ auto finish_geometry(vkexec::context &ctx, VkCommandBuffer cmd, frame_resources 
     VK_ACCESS_SHADER_READ_BIT);
 }
 
-auto record_frame(vkexec::context &ctx,
-  VkCommandBuffer cmd,
+auto record_frame(VkCommandBuffer cmd,
   vkexec::examples::swapchain_image const &present_frame,
   vkexec::examples::glfw_window &win,
   frame_resources &resources,
@@ -220,10 +210,10 @@ auto record_frame(vkexec::context &ctx,
 {
   if (upload_textures) {
     for (vkexec::examples::ktx_texture const &texture : textures) {
-      vkexec::examples::record_ktx_texture_upload(ctx, cmd, texture);
+      vkexec::examples::record_ktx_texture_upload(cmd, texture);
     }
   }
-  prepare_geometry(ctx, cmd, resources);
+  prepare_geometry(cmd, resources);
   auto const clears = resources.target_.clear_values();
   VkRenderPassBeginInfo begin{};
   begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -239,7 +229,7 @@ auto record_frame(vkexec::context &ctx,
     }
     auto const &pipeline = resources.geometry_.at(static_cast<std::size_t>(draw.material_index_));
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());
-    VkDescriptorSet const descriptors = pipeline.descriptors();
+    auto *const descriptors = pipeline.descriptors();
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 0, 1, &descriptors, 0, nullptr);
     vkexec::examples::set_viewport(cmd, resources.target_.extent());
     VkDeviceSize const offset{};
@@ -248,13 +238,13 @@ auto record_frame(vkexec::context &ctx,
     vkCmdDrawIndexed(cmd, draw.index_count_, 1, draw.first_index_, 0, 0);
   }
   vkCmdEndRenderPass(cmd);
-  finish_geometry(ctx, cmd, resources, mode);
+  finish_geometry(cmd, resources, mode);
   resources.initialized_ = true;
   auto const &lighting = resources.lighting_;
   VkClearColorValue const clear{ .float32 = { 0.08F, 0.09F, 0.12F, 1.0F } };
   vkexec::examples::begin_color_pass(cmd, win.render_pass(), present_frame.framebuffer_, present_frame.extent_, clear);
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, lighting.handle());
-  VkDescriptorSet const descriptors = lighting.descriptors();
+  auto *const descriptors = lighting.descriptors();
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, lighting.layout(), 0, 1, &descriptors, 0, nullptr);
   vkexec::examples::set_viewport(cmd, present_frame.extent_);
   vkCmdDraw(cmd, lighting_vertices, 1, 0, 0);
@@ -309,8 +299,7 @@ auto present_frames(vkexec::examples::glfw_window &win,
     auto &ctx = win.ctx();
     auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::on_queue(ctx.graphics_queue_ref())
                 | vkexec::record([&](VkCommandBuffer cmd) -> void {
-                    record_frame(ctx,
-                      cmd,
+                    record_frame(cmd,
                       present_frame,
                       win,
                       frames.at(frame_index),

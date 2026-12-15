@@ -2,7 +2,7 @@
 #define VKEXEC_SUBMIT_SCOPE_HPP
 
 //! \file
-//! Command-buffer and descriptor loans for one GPU submit, plus enter/submit senders.
+//! Command-buffer loans for one GPU submit, plus enter/submit senders.
 
 #include <stdexec/execution.hpp>
 #include <vkexec/config.hpp>
@@ -10,7 +10,6 @@
 #include <vkexec/detail/stop.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
-#include <vkexec/pipeline.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
@@ -29,75 +28,9 @@
 namespace vkexec::detail {
 
 /**
- * Descriptor sets allocated for one recording/submit, freed together on scope exit.
+ * Exclusive command-pool lease for one GPU submit.
  *
- * Tracks both pipeline-keyed sets and raw pool/set pairs from one-off
- * allocations so `release` can free everything after submit.
- */
-struct descriptor_cleanup
-{
-  struct allocated_set
-  {
-    VkDescriptorPool pool_{ VK_NULL_HANDLE };
-    VkDescriptorSet set_{ VK_NULL_HANDLE };
-  };
-
-  struct pipeline_set_entry
-  {
-    handles::compute_pipeline *pipeline_{ nullptr };
-    std::vector<storage_binding> buffers_;
-    VkDescriptorSet set_{ VK_NULL_HANDLE };
-  };
-
-  std::vector<pipeline_set_entry> sets_;
-  std::vector<allocated_set> allocated_;
-
-  //! Frees all tracked descriptor sets on `ctx`'s device.
-  //!
-  //! May throw if descriptor-pool synchronization fails. Callers that need a
-  //! noexcept RAII boundary should catch at `submit_scope::release()`.
-  auto release(context const &ctx) -> void;
-
-  //! Records a pool/set pair for later release.
-  auto track(VkDescriptorPool pool, VkDescriptorSet set) -> void
-  { allocated_.push_back(allocated_set{ .pool_ = pool, .set_ = set }); }
-};
-
-static_assert(std::is_nothrow_move_constructible_v<descriptor_cleanup>);
-static_assert(std::is_nothrow_move_assignable_v<descriptor_cleanup>);
-static_assert(std::is_nothrow_move_constructible_v<descriptor_cleanup::pipeline_set_entry>);
-static_assert(std::is_nothrow_move_assignable_v<descriptor_cleanup::pipeline_set_entry>);
-
-//! Compatibility alias used by pass sequence recording.
-using pass_cleanup = descriptor_cleanup;
-
-//! Returns whether two storage-binding lists refer to the same buffers in order.
-auto storage_bindings_equal(std::span<storage_binding const> lhs, std::span<storage_binding const> rhs) -> bool;
-
-/**
- * Allocates a compute descriptor set from `pipe`'s pool and writes `buffers`.
- *
- * @param ctx Context that owns the device.
- * @param pipe Pipeline whose layout and pool are used.
- * @param buffers Storage bindings matching the pipeline layout.
- */
-auto allocate_compute_set(context const &ctx, handles::compute_pipeline &pipe, std::span<storage_binding const> buffers)
-  -> result<VkDescriptorSet>;
-
-/**
- * Reuses a tracked set for `pipe` when bindings match; otherwise allocates a new one.
- *
- * @param cleanup Receives ownership of newly allocated sets.
- */
-auto bind_or_allocate_set(context const &ctx,
-  handles::compute_pipeline &pipe,
-  std::span<storage_binding const> buffers,
-  descriptor_cleanup &cleanup) -> result<VkDescriptorSet>;
-
-/**
- * Exclusive command-pool lease and descriptor loans for one GPU submit.
- *
- * Exit (destructor or `release`) always frees both. The pool remains leased
+ * Exit (destructor or `release`) returns the lease. The pool remains leased
  * until the submit sender observes GPU completion. Open with `open`, record
  * into `cmd`, then submit via `submit_and_wait` or `submit_fence` senders.
  *
@@ -109,15 +42,13 @@ struct submit_scope
   VkCommandPool pool_{ VK_NULL_HANDLE };
   VkCommandBuffer cmd_{ VK_NULL_HANDLE };
   queue_ref queue_{};
-  descriptor_cleanup cleanup_{};
 
   submit_scope() = default;
   submit_scope(submit_scope const &) = delete;
   auto operator=(submit_scope const &) -> submit_scope & = delete;
 
   submit_scope(submit_scope &&other) noexcept
-    : state_(std::move(other.state_)), pool_(other.pool_), cmd_(other.cmd_), queue_(other.queue_),
-      cleanup_(std::move(other.cleanup_))
+    : state_(std::move(other.state_)), pool_(other.pool_), cmd_(other.cmd_), queue_(other.queue_)
   {
     other.pool_ = VK_NULL_HANDLE;
     other.cmd_ = VK_NULL_HANDLE;
@@ -131,7 +62,6 @@ struct submit_scope
     pool_ = other.pool_;
     cmd_ = other.cmd_;
     queue_ = other.queue_;
-    cleanup_ = std::move(other.cleanup_);
     other.pool_ = VK_NULL_HANDLE;
     other.cmd_ = VK_NULL_HANDLE;
     return *this;
@@ -151,11 +81,7 @@ struct submit_scope
   // NOLINTNEXTLINE(readability-make-member-function-const) -- ends Vulkan recording; not logically const
   [[nodiscard]] auto end_recording() -> status;
 
-  //! Tracks `set` (from `pipe`'s pool) for release with this scope.
-  auto track_set(handles::compute_pipeline const &pipe, VkDescriptorSet set) -> void
-  { cleanup_.track(pipe.descriptor_pool_, set); }
-
-  //! Frees the command buffer and descriptor loans; safe to call more than once.
+  //! Frees the command buffer and command-pool lease; safe to call more than once.
   //!
   //! Persistent synchronization failure during cleanup calls `std::terminate()`
   //! when GPU retirement cannot be established after the configured retries.
@@ -174,7 +100,7 @@ auto reclaim_submission_sync(context const &ctx, VkQueue fallback_queue, VkSemap
  * Delivers exactly one completion signal to `receiver`.
  *
  * Call only after GPU/host sync objects for this submit have already been reclaimed
- * and command/descriptor loans released (or about to be via `release_scope_and_complete`).
+ * and command-pool leases released (or about to be via `release_scope_and_complete`).
  */
 template<class Receiver>
 auto complete_after_reclaim(Receiver &&receiver, std::optional<error> &&failure, bool stopped) noexcept -> void
@@ -284,7 +210,7 @@ struct enter_submit_scope_sender
 
 /**
  * Sender that submits a fully recorded scope, blocks until the GPU finishes,
- * then releases command/descriptor loans.
+ * then releases command-pool leases.
  *
  * Blocks the starting thread and completes inline after the wait.
  * Observes cancellation before submission only. Once submission begins, it

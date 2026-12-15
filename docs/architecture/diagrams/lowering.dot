@@ -1,4 +1,4 @@
 digraph lowering {
   rankdir=LR;
-  "sender pipeline" -> "semantic expressions" -> "vkexec::domain" -> normalization -> "typed primitive steps" -> pass_sequence_sender -> "Vulkan submission" -> completion;
+  "recording expression" -> "vkexec::domain" -> "ordered tuple of callbacks" -> "Vulkan submission" -> completion;
 }

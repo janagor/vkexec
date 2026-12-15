@@ -1,3 +1,5 @@
 # Compute pipelines
 
-Create a pipeline resource with precompiled SPIR-V, layout description, bindings, push constants, and local size. Bind storage resources, then pipe `compute_pass` onto a sender scheduled on the context. The [compiled compute execution program](../examples/minimal-compute.md) shows the full sequence.
+Create a `VkShaderModule` from SPIR-V, then configure a `VkPipelineLayout` and create the pipeline with `vkCreateComputePipelines`. Prepare descriptors and calculate the dispatch dimensions required by the shader. Inside `vkexec::record`, bind the pipeline and descriptor sets, push any constants with `vkCmdPushConstants`, and call `vkCmdDispatch` or `vkCmdDispatchIndirect`.
+
+Keep the Vulkan objects referenced by the commands alive through GPU retirement. The [compiled compute program](../examples/minimal-compute.md) shows setup, dispatch, synchronization, and readback.

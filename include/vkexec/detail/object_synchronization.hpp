@@ -59,16 +59,6 @@ private:
 };
 
 using queue_synchronization_registry = object_synchronization_registry<VkQueue, queue_synchronization_state>;
-using descriptor_pool_synchronization_registry = object_synchronization_registry<VkDescriptorPool>;
-
-// Pool states stay registered for the context lifetime. Reused handle values
-// may share an old lock, which is conservative and avoids replacement races.
-class descriptor_pool_access
-{
-public:
-  [[nodiscard]] static auto lock(context const &ctx, VkDescriptorPool pool) -> std::unique_lock<std::mutex>;
-  [[nodiscard]] static auto register_owned(context const &ctx, VkDescriptorPool pool) -> status;
-};
 
 }// namespace vkexec::detail
 

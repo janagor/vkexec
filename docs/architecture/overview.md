@@ -9,15 +9,14 @@ The diagrams below are generated from checked-in DOT source.
 
 ```text
 stdexec sender pipeline
-    -> vkexec semantic expressions
-    -> vkexec::domain normalization and lowering
-    -> typed primitive pass steps
-    -> pass_sequence_sender<Steps...>
+    -> vkexec::record expressions
+    -> vkexec::domain lowering
+    -> ordered recording callbacks
     -> connect() / operation state
     -> start() / command recording and queue submission
     -> GPU / fence completion
     -> context host agent
-    -> after_gpu callbacks
+    -> optional profiling results
     -> set_value / set_error / set_stopped
 ```
 

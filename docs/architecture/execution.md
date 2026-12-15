@@ -13,11 +13,11 @@
 
 ## Scheduler environments
 
-`scheduler_env` advertises the vkexec domain and the context scheduler for `set_value`. This is a value-completion guarantee; error and stopped completions need not run on that scheduler. A domain-only environment can advertise vkexec lowering without claiming a completion scheduler. Pass adaptors require a predecessor whose value completion is guaranteed on `vkexec::scheduler`.
+`scheduler_env` advertises the vkexec domain and the context scheduler for `set_value`. This is a value-completion guarantee; error and stopped completions need not run on that scheduler. A domain-only environment can advertise vkexec lowering without claiming a completion scheduler. Recording requires a predecessor with a known Vulkan queue and a value completion on `vkexec::scheduler`.
 
 ## Semantic expression lowering
 
-Semantic expressions are normalized into typed pass steps before pass-sequence materialization. See [Domain lowering](domain-lowering.md) for the domain transform and composite-operation rules.
+The Vulkan domain collects adjacent compatible callbacks into a recording submission. See [Domain lowering](domain-lowering.md) for how it handles queue selection and host continuations.
 
 ## Pass sequences
 
@@ -25,7 +25,7 @@ A pass sequence owns its ordered steps. `record(callback)` decays and stores its
 
 ## Submission and completion
 
-On `start()`, a sequence containing `record` posts command-buffer recording and submission to the context host agent. The existing fence worker observes GPU progress and releases the command buffer. The operation then delivers value completion on the context host agent, including any legacy `after_gpu` callbacks.
+On `start()`, a sequence containing `record` posts command-buffer recording and submission to the context host agent. The existing fence worker observes GPU progress and releases the command buffer. The operation then delivers value completion on the context host agent, after publishing any successful profiling samples.
 
 `start() != wait for GPU`. `sync_wait(...)` is an explicit blocking boundary.
 

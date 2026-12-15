@@ -126,12 +126,7 @@ vkexec_add_test_executable(
   vkexec::vkexec
   SOURCES
   core/tests.cpp
-  core/barrier_header_tests.cpp
   core/sender_tests.cpp
-  core/resource_table_tests.cpp
-  core/descriptor_schema_tests.cpp
-  core/pass_detail_tests.cpp
-  core/dispatch_tests.cpp
   core/error_tests.cpp
   core/move_only_function_tests.cpp
   core/sampler_tests.cpp

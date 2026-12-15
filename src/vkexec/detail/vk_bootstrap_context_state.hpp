@@ -4,7 +4,6 @@
 #include <vkexec/config.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/detail/object_synchronization.hpp>
-#include <vkexec/detail/synchronization.hpp>
 #include <vkexec/device_capabilities.hpp>
 #include <vkexec/device_procs.hpp>
 #include <vkexec/error_helpers.hpp>
@@ -50,7 +49,6 @@ struct detail::context_state
   std::unique_ptr<detail::completion_waiter> completion_waiter_;
   std::unique_ptr<detail::host_agent> host_agent_;
   mutable detail::queue_synchronization_registry queue_synchronization_;
-  mutable detail::descriptor_pool_synchronization_registry descriptor_pool_synchronization_;
   // A checked-out pool has exactly one host owner; only returned pools appear here.
   std::mutex command_pool_cache_mutex_;
   std::vector<std::pair<std::uint32_t, VkCommandPool>> available_command_pools_;

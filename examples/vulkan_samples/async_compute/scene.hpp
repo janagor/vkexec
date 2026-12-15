@@ -12,15 +12,13 @@
 #include "load_gltf_mesh.hpp"
 #include "sync_wait_helpers.hpp"
 
-#include <vkexec/compute_pipeline.hpp>
+#include "native_compute.hpp"
 #include <vkexec/context.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/image_view.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/pipeline.hpp>
 #include <vkexec/queue_submit.hpp>
 #include <vkexec/resource_allocator.hpp>
-#include <vkexec/resource_table.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec_vma/allocator.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>
@@ -100,16 +98,15 @@ struct bloom_image
 
 struct compute_pipelines
 {
-  vkexec::owned::compute_pipeline threshold_;
-  vkexec::owned::compute_pipeline down_;
-  vkexec::owned::compute_pipeline up_;
+  vkexec::examples::native_compute threshold_;
+  vkexec::examples::native_compute down_;
+  vkexec::examples::native_compute up_;
 };
 
 struct bloom_pass
 {
-  vkexec::owned::compute_pipeline const *pipeline_{ nullptr };
+  vkexec::examples::native_compute const *pipeline_{ nullptr };
   VkDescriptorSet set_{ VK_NULL_HANDLE };
-  vkexec::resource_table resources_;
   std::size_t output_index_{ 0 };
   VkExtent2D input_extent_{};
 };
@@ -219,24 +216,26 @@ inline auto check(vkexec::status result) -> void
 [[nodiscard]] inline auto make_compute_pipelines(vkexec::context &ctx, std::filesystem::path const &shader_dir)
   -> compute_pipelines
 {
-  using enum vkexec::buffer_access;
-  vkexec::layout_desc const layout{
-    .binding_kinds_ = { vkexec::resource_kind::sampled_image,
-      vkexec::resource_kind::storage_image,
-      vkexec::resource_kind::sampler },
-    .binding_slots_ = {},
-    .bindings_ = { readonly, writeonly, readonly },
-    .push_constant_size_ = sizeof(bloom_params),
-    .specialization_ = {},
-    .local_size_ = { local_size, local_size, 1 },
+  std::array const types{
+    VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_SAMPLER
   };
+  constexpr std::uint32_t max_sets = 64;
   return compute_pipelines{
-    .threshold_ = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(
-      ctx, vkexec::examples::load_spirv(shader_dir / "threshold.comp.spv"), layout)),
-    .down_ = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(
-      ctx, vkexec::examples::load_spirv(shader_dir / "blur_down.comp.spv"), layout)),
-    .up_ = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(
-      ctx, vkexec::examples::load_spirv(shader_dir / "blur_up.comp.spv"), layout)),
+    .threshold_ = { ctx.device(),
+      vkexec::examples::load_spirv(shader_dir / "threshold.comp.spv"),
+      types,
+      sizeof(bloom_params),
+      max_sets },
+    .down_ = { ctx.device(),
+      vkexec::examples::load_spirv(shader_dir / "blur_down.comp.spv"),
+      types,
+      sizeof(bloom_params),
+      max_sets },
+    .up_ = { ctx.device(),
+      vkexec::examples::load_spirv(shader_dir / "blur_up.comp.spv"),
+      types,
+      sizeof(bloom_params),
+      max_sets },
   };
 }
 
@@ -315,8 +314,7 @@ inline auto check(vkexec::status result) -> void
     shadow_config,
     vkexec::examples::load_spirv(shader_dir / "shadow.vert.spv"),
     vkexec::examples::load_spirv(shader_dir / "shadow.frag.spv"),
-    vkexec::bindings(vkexec::resource_binding{
-      .slot_ = 0, .resource_ = vkexec::buffer_resource(light_buffer.handle(), sizeof(light_data)) }));
+    std::array{ vkexec::examples::storage_buffer(light_buffer.handle(), sizeof(light_data)) });
 
   vkexec::examples::pipeline_settings forward_config{};
   forward_config.depth_test_ = true;
@@ -331,24 +329,20 @@ inline auto check(vkexec::status result) -> void
       forward_config,
       forward_vert,
       forward_frag,
-      vkexec::bindings(
-        vkexec::resource_binding{ .slot_ = 0, .resource_ = vkexec::sampled_image_resource(texture.view_.handle()) },
-        vkexec::resource_binding{ .slot_ = 1, .resource_ = vkexec::sampler_resource(material_sampler.handle_) },
-        vkexec::resource_binding{ .slot_ = 2,
-          .resource_ = vkexec::buffer_resource(camera_buffer.handle(), sizeof(vkexec::examples::camera_data)) },
-        vkexec::resource_binding{ .slot_ = 3, .resource_ = vkexec::sampled_image_resource(shadow.depth_view()) },
-        vkexec::resource_binding{
-          .slot_ = 4, .resource_ = vkexec::buffer_resource(light_buffer.handle(), sizeof(light_data)) }));
+      std::array{ vkexec::examples::sampled_image(texture.view_.handle()),
+        vkexec::examples::sampler_binding(material_sampler.handle_),
+        vkexec::examples::storage_buffer(camera_buffer.handle(), sizeof(vkexec::examples::camera_data)),
+        vkexec::examples::sampled_image(shadow.depth_view()),
+        vkexec::examples::storage_buffer(light_buffer.handle(), sizeof(light_data)) });
   }
   vkexec::examples::graphics_pipeline composite(ctx.device(),
     win.render_pass(),
     vkexec::examples::pipeline_settings{},
     vkexec::examples::load_spirv(shader_dir / "composite.vert.spv"),
     vkexec::examples::load_spirv(shader_dir / "composite.frag.spv"),
-    vkexec::bindings(
-      vkexec::resource_binding{ .slot_ = 0, .resource_ = vkexec::sampled_image_resource(hdr.color_view(0)) },
-      vkexec::resource_binding{ .slot_ = 1, .resource_ = vkexec::sampled_image_resource(bloom.back().view_.handle()) },
-      vkexec::resource_binding{ .slot_ = 2, .resource_ = vkexec::sampler_resource(bloom_sampler.handle_) }));
+    std::array{ vkexec::examples::sampled_image(hdr.color_view(0)),
+      vkexec::examples::sampled_image(bloom.back().view_.handle()),
+      vkexec::examples::sampler_binding(bloom_sampler.handle_) });
 
   frame_resources frame{
     .shadow_ = std::move(shadow),
@@ -362,42 +356,26 @@ inline auto check(vkexec::status result) -> void
     .passes_ = {},
   };
 
-  auto add_pass = [&](vkexec::owned::compute_pipeline const &pipeline,
-                    VkImage input_image,
+  auto add_pass = [&](vkexec::examples::native_compute const &pipeline,
                     VkImageView input_view,
                     VkExtent2D input_extent,
                     std::size_t output_index) -> void {
-    auto set_result = pipeline.allocate_set();
-    if (!set_result) { vkexec::examples::abort_with_error(set_result.error()); }
-    VkDescriptorSet set = *set_result;
-    auto resources = vkexec::bindings(
-      vkexec::resource_binding{
-        .slot_ = 0, .resource_ = vkexec::sampled_image_resource(input_image, input_view, color_range()) },
-      vkexec::resource_binding{ .slot_ = 1,
-        .resource_ = vkexec::storage_image_resource(
-          frame.bloom_.at(output_index).image_.handle(), frame.bloom_.at(output_index).view_.handle(), color_range()) },
-      vkexec::resource_binding{ .slot_ = 2, .resource_ = vkexec::sampler_resource(bloom_sampler.handle_) });
-    check(pipeline.update_set(set, resources));
+    std::array const descriptors{ sampled_image(input_view),
+      storage_image(frame.bloom_.at(output_index).view_.handle()),
+      sampler_binding(bloom_sampler.handle_) };
     frame.passes_.push_back(bloom_pass{ .pipeline_ = &pipeline,
-      .set_ = set,
-      .resources_ = std::move(resources),
+      .set_ = pipeline.allocate(descriptors),
       .output_index_ = output_index,
       .input_extent_ = input_extent });
   };
-  add_pass(compute.threshold_, frame.hdr_.color_image(0), frame.hdr_.color_view(0), frame.hdr_.extent(), 0);
+  add_pass(compute.threshold_, frame.hdr_.color_view(0), frame.hdr_.extent(), 0);
   for (std::size_t output = 1; output < bloom_levels; ++output) {
-    add_pass(compute.down_,
-      frame.bloom_.at(output - 1).image_.handle(),
-      frame.bloom_.at(output - 1).view_.handle(),
-      frame.bloom_.at(output - 1).extent_,
-      output);
+    auto const &input = frame.bloom_.at(output - 1);
+    add_pass(compute.down_, input.view_.handle(), input.extent_, output);
   }
   for (std::size_t output = bloom_levels; output < frame.bloom_.size(); ++output) {
-    add_pass(compute.up_,
-      frame.bloom_.at(output - 1).image_.handle(),
-      frame.bloom_.at(output - 1).view_.handle(),
-      frame.bloom_.at(output - 1).extent_,
-      output);
+    auto const &input = frame.bloom_.at(output - 1);
+    add_pass(compute.up_, input.view_.handle(), input.extent_, output);
   }
   VkSemaphoreCreateInfo semaphore_info{};
   semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
@@ -414,9 +392,7 @@ inline auto check(vkexec::status result) -> void
 
 inline auto destroy_frame(vkexec::context &ctx, frame_resources &frame) -> void
 {
-  for (bloom_pass const &pass : frame.passes_) {
-    vkexec::free_compute_set(ctx, pass.pipeline_->resources(), pass.set_);
-  }
+  for (bloom_pass const &pass : frame.passes_) { pass.pipeline_->free(pass.set_); }
   if (frame.graphics_done_ != VK_NULL_HANDLE) { vkDestroySemaphore(ctx.device(), frame.graphics_done_, nullptr); }
   if (frame.compute_done_ != VK_NULL_HANDLE) { vkDestroySemaphore(ctx.device(), frame.compute_done_, nullptr); }
   frame.graphics_done_ = VK_NULL_HANDLE;

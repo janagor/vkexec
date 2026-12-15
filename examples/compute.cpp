@@ -1,11 +1,12 @@
+#include "native_compute.hpp"
+#include "native_descriptors.hpp"
 #include "sync_wait_helpers.hpp"
 #include <vkexec/buffer.hpp>
-#include <vkexec/compute_pipeline.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/pipeline.hpp>
 
 #include <stdexec/execution.hpp>
+#include <vulkan/vulkan_core.h>
 
 #include <array>
 #include <cmath>
@@ -39,30 +40,25 @@ static auto run() -> int
   auto velocities =
     vkexec::examples::sync_wait_value(vkexec::factory::make_buffer(allocator, element_count, initial_velocity));
 
-  using enum vkexec::buffer_access;
-  auto pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx,
-    sim_spirv,
-    vkexec::layout_desc{
-      .binding_kinds_ = {},
-      .binding_slots_ = {},
-      .bindings_ = { readwrite, readwrite },
-      .push_constant_size_ = sizeof(sim_params),
-      .specialization_ = {},
-      .local_size_ = { local_size_x, 1, 1 },
-    }));
-
-  std::array<vkexec::storage_binding, 2> const buffers{
-    vkexec::storage_binding{
-      .buffer_ = positions.vk_buffer(), .byte_size_ = positions.size() * sizeof(float), .binding_ = 0 },
-    vkexec::storage_binding{
-      .buffer_ = velocities.vk_buffer(), .byte_size_ = velocities.size() * sizeof(float), .binding_ = 1 },
+  using vkexec::examples::storage_buffer;
+  std::array const bindings{ storage_buffer(positions.handle(), positions.byte_size()),
+    storage_buffer(velocities.handle(), velocities.byte_size()) };
+  vkexec::examples::native_compute const pipe{
+    ctx->device(), sim_spirv, vkexec::examples::descriptor_types(bindings), sizeof(sim_params)
   };
-  auto bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(pipe, buffers));
+  auto *const set = pipe.allocate(bindings);
 
   sim_params const params{ .dt_ = timestep, .damping_ = damping };
 
-  vkexec::examples::sync_wait_graph(stdexec::schedule(ctx->get_scheduler())
-                                    | vkexec::compute_pass(bound, params, static_cast<std::uint32_t>(element_count)));
+  vkexec::examples::sync_wait_graph(
+    stdexec::schedule(ctx->get_scheduler()) | vkexec::record([&pipe, set, params](VkCommandBuffer cmd) -> void {
+      pipe.bind(cmd, set);
+      vkCmdPushConstants(cmd, pipe.layout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+      vkCmdDispatch(cmd, (static_cast<std::uint32_t>(element_count) + local_size_x - 1) / local_size_x, 1, 1);
+    })
+    | vkexec::record(vkexec::examples::compute_visible_to_host));
+  if (auto result = positions.resource().invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
+  if (auto result = velocities.resource().invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
 
   float const expected_v = initial_velocity * damping;
   float const expected_p = expected_v * timestep;

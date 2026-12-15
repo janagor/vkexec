@@ -1,11 +1,9 @@
+#include "native_compute.hpp"
+#include "native_descriptors.hpp"
 #include "sync_wait_helpers.hpp"
-#include <vkexec/barrier.hpp>
 #include <vkexec/buffer.hpp>
-#include <vkexec/compute_pipeline.hpp>
 #include <vkexec/context.hpp>
-#include <vkexec/detail/pass_types.hpp>
 #include <vkexec/pass.hpp>
-#include <vkexec/pipeline.hpp>
 #include <vkexec/result.hpp>
 #include <vulkan/vulkan_core.h>
 
@@ -56,36 +54,42 @@ static auto run() -> int
   }
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   std::ranges::sort(expected);
+  if (auto result = data.resource().flush(); !result) { vkexec::examples::abort_with_error(result.error()); }
 
-  using enum vkexec::buffer_access;
-  auto pipe = vkexec::examples::sync_wait_value(vkexec::factory::make_compute_pipeline(*ctx,
-    sort_spirv,
-    vkexec::layout_desc{
-      .binding_kinds_ = {},
-      .binding_slots_ = {},
-      .bindings_ = { readwrite },
-      .push_constant_size_ = sizeof(sort_params),
-      .specialization_ = {},
-      .local_size_ = { local_size_x, 1, 1 },
-    }));
+  using vkexec::examples::storage_buffer;
+  std::array const bindings{ storage_buffer(data.handle(), data.byte_size()) };
+  vkexec::examples::native_compute const pipe{
+    ctx->device(), sort_spirv, vkexec::examples::descriptor_types(bindings), sizeof(sort_params)
+  };
+  auto *const set = pipe.allocate(bindings);
 
-  std::array<vkexec::storage_binding, 1> const buffers{ vkexec::storage_binding{
-    .buffer_ = data.vk_buffer(), .byte_size_ = data.size() * sizeof(float) } };
-  auto bound = vkexec::examples::sync_wait_value(vkexec::bind_storage_sender(pipe, buffers));
-
-  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::custom_pass([&](VkCommandBuffer cmd) -> vkexec::status {
+  auto work = stdexec::schedule(ctx->get_scheduler()) | vkexec::record([&pipe, set](VkCommandBuffer cmd) -> void {
+    pipe.bind(cmd, set);
+    VkMemoryBarrier dependency{};
+    dependency.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    dependency.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    dependency.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    constexpr auto groups = (static_cast<std::uint32_t>(element_count / 2) + local_size_x - 1) / local_size_x;
     for (std::size_t phase = 0; phase < element_count; ++phase) {
-      if (phase != 0) { VKEXEC_TRY(vkexec::barrier::compute_to_compute(*ctx, cmd)); }
+      if (phase != 0) {
+        vkCmdPipelineBarrier(cmd,
+          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+          0,
+          1,
+          &dependency,
+          0,
+          nullptr,
+          0,
+          nullptr);
+      }
       sort_params const params{ .offset_ = static_cast<int>(phase % 2), .n_ = static_cast<int>(element_count) };
-      vkexec::record_pass(cmd,
-        bound.bind(),
-        &params,
-        sizeof(params),
-        bound.pipe_->groups_for(static_cast<std::uint32_t>(element_count / 2)));
+      vkCmdPushConstants(cmd, pipe.layout(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+      vkCmdDispatch(cmd, groups, 1, 1);
     }
-    return {};
   });
-  vkexec::examples::sync_wait_graph(std::move(work));
+  vkexec::examples::sync_wait_graph(std::move(work) | vkexec::record(vkexec::examples::compute_visible_to_host));
+  if (auto result = data.resource().invalidate(); !result) { vkexec::examples::abort_with_error(result.error()); }
 
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   for (std::size_t index = 0; index < element_count; ++index) {

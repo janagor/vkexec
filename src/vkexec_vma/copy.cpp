@@ -1,8 +1,6 @@
 #include <vkexec_vma/copy.hpp>
 
-#include <vkexec/barrier.hpp>
 #include <vkexec/context.hpp>
-#include <vkexec/copy.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec_vma/gpu_buffer.hpp>
@@ -82,12 +80,27 @@ auto upload_to_device(context &ctx,
     0,
     nullptr);
 
-  cmd_copy_buffer(cmd, staging.handle(), device.handle(), bytes.size());
+  VkBufferCopy const region{ .srcOffset = 0, .dstOffset = 0, .size = bytes.size() };
+  vkCmdCopyBuffer(cmd, staging.handle(), device.handle(), 1, &region);
 
-  if (auto barrier_status = barrier::transfer_to_compute(ctx, cmd); !barrier_status) {
-    ctx.free_command_buffer(cmd);
-    return fail(std::move(barrier_status.error()));
-  }
+  VkBufferMemoryBarrier shader_barrier{};
+  shader_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+  shader_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  shader_barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+  shader_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  shader_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  shader_barrier.buffer = device.handle();
+  shader_barrier.size = bytes.size();
+  vkCmdPipelineBarrier(cmd,
+    VK_PIPELINE_STAGE_TRANSFER_BIT,
+    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    0,
+    0,
+    nullptr,
+    1,
+    &shader_barrier,
+    0,
+    nullptr);
 
   if (vkEndCommandBuffer(cmd) != VK_SUCCESS) {
     ctx.free_command_buffer(cmd);
@@ -157,7 +170,8 @@ auto download_to_host(context &ctx, vma::gpu_buffer &staging, vma::gpu_buffer co
     0,
     nullptr);
 
-  cmd_copy_buffer(cmd, device.handle(), staging.handle(), out.size());
+  VkBufferCopy const region{ .srcOffset = 0, .dstOffset = 0, .size = out.size() };
+  vkCmdCopyBuffer(cmd, device.handle(), staging.handle(), 1, &region);
 
   VkBufferMemoryBarrier host_barrier{};
   host_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;

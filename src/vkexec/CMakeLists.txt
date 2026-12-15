@@ -7,13 +7,8 @@ add_library(
   submission.cpp
   completion_waiter.cpp
   host_agent.cpp
-  bind_resources.cpp
-  compute_pipeline.cpp
-  push.cpp
-  barrier.cpp
   image_view.cpp
   submit_scope.cpp
-  pass.cpp
   vulkan_requirements.cpp
   sampler.cpp)
 

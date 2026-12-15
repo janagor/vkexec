@@ -44,63 +44,7 @@ template<class Pred, static_pass_step... Steps, static_pass_step Step>
     .queue_ = chain.queue_ };
 }
 
-template<class Sender, class Env>
-  requires(!is_sender_expr_v<Sender>)
-[[nodiscard]] auto normalize_vkexec_expression(Sender sender, Env const & /*env*/) -> Sender
-{ return sender; }
-
-// Expand composite semantic operations before collecting primitive pass steps,
-// so a composite cannot become a submission boundary inside a larger chain.
-template<class Tag, class Data, class Child, class Env>
-  requires(std::same_as<Tag, on_queue_t>
-            || requires(Tag tag, Data &&data, Env const &env) { lower_vkexec_pass_step(tag, std::move(data), env); })
-          && (!requires(Tag tag, Data &&data, Child &&child, Env const &env) {
-               lower_vkexec_expression(tag, std::move(data), std::move(child), env);
-             })
-[[nodiscard]] auto normalize_vkexec_expression(sender_expr<Tag, Data, Child> expr, Env const &env)
-  -> decltype(make_sender_expr(std::move(expr.tag_),
-    std::move(expr.data_),
-    normalize_vkexec_expression(std::move(expr.child_), env)))
-{
-  auto child = normalize_vkexec_expression(std::move(expr.child_), env);
-  return make_sender_expr(std::move(expr.tag_), std::move(expr.data_), std::move(child));
-}
-
-template<class Tag, class Data, class Child, class Env>
-using lowered_vkexec_expression_t = decltype(lower_vkexec_expression(std::declval<Tag>(),
-  std::declval<Data>(),
-  std::declval<Child>(),
-  std::declval<Env const &>()));
-
-template<class Tag, class Data, class Child, class Env>
-  requires requires { typename lowered_vkexec_expression_t<Tag, Data &&, Child &&, Env>; }
-           && std::same_as<std::remove_cvref_t<lowered_vkexec_expression_t<Tag, Data &&, Child &&, Env>>,
-             sender_expr<Tag, Data, Child>>
-[[nodiscard]] auto normalize_vkexec_expression(sender_expr<Tag, Data, Child> expr, Env const & /*env*/)
-  -> sender_expr<Tag, Data, Child>
-{
-  using lowered_t = lowered_vkexec_expression_t<Tag, Data &&, Child &&, Env>;
-  static_assert(!std::same_as<std::remove_cvref_t<lowered_t>, sender_expr<Tag, Data, Child>>,
-    "lower_vkexec_expression must make structural progress");
-  return expr;
-}
-
-template<class Tag, class Data, class Child, class Env>
-  requires requires { typename lowered_vkexec_expression_t<Tag, Data &&, Child &&, Env>; }
-           && (!std::same_as<std::remove_cvref_t<lowered_vkexec_expression_t<Tag, Data &&, Child &&, Env>>,
-             sender_expr<Tag, Data, Child>>)
-[[nodiscard]] auto normalize_vkexec_expression(sender_expr<Tag, Data, Child> expr, Env const &env)
-  -> decltype(normalize_vkexec_expression(
-    lower_vkexec_expression(std::move(expr.tag_), std::move(expr.data_), std::move(expr.child_), env),
-    env))
-{
-  auto lowered = lower_vkexec_expression(std::move(expr.tag_), std::move(expr.data_), std::move(expr.child_), env);
-  return normalize_vkexec_expression(std::move(lowered), env);
-}
-
-template<class Tag, class Data, class Child, class Env>
-  requires(std::same_as<Tag, on_queue_t>
-           || requires(Tag tag, Data &&data, Env const &env) { lower_vkexec_pass_step(tag, std::move(data), env); })
+template<recording_tag Tag, class Data, class Child, class Env>
 // NOLINTNEXTLINE(performance-unnecessary-value-param) -- child and data may be move-only
 [[nodiscard]] auto collect_pass_chain(sender_expr<Tag, Data, Child> expr, Env const &env)
 {
@@ -114,14 +58,11 @@ template<class Tag, class Data, class Child, class Env>
     chain.queue_ = expr.data_;
     return chain;
   } else {
-    if constexpr (std::same_as<Tag, native_record_t>) {
-      using pred_t = decltype(chain.pred_);
-      using values_t = stdexec::value_types_of_t<pred_t, Env, std::tuple, std::variant>;
-      static_assert(std::same_as<values_t, std::variant<std::tuple<>>>,
-        "vkexec::record requires a Vulkan predecessor completing with set_value(). Use let_value for upstream values.");
-    }
-    auto step = lower_vkexec_pass_step(std::move(expr.tag_), std::move(expr.data_), env);
-    return append_lowered_step(std::move(chain), std::move(step));
+    using pred_t = decltype(chain.pred_);
+    using values_t = stdexec::value_types_of_t<pred_t, Env, std::tuple, std::variant>;
+    static_assert(std::same_as<values_t, std::variant<std::tuple<>>>,
+      "vkexec::record requires a Vulkan predecessor completing with set_value(). Use let_value for upstream values.");
+    return append_lowered_step(std::move(chain), std::move(expr.data_));
   }
 }
 
@@ -167,34 +108,10 @@ template<static_pass_step... Old, static_pass_step... Steps>
     .queue_ = chain.queue_ };
 }
 
-template<class Step, class Env>
-[[nodiscard]] auto lower_vkexec_pass_step(raw_pass_step_t /*tag*/, raw_pass_step_data<Step> data, Env const & /*env*/)
-  -> Step
-{ return std::move(data.step_); }
-
-template<class Record, class Env>
-[[nodiscard]] auto lower_vkexec_pass_step(custom_pass_t /*tag*/, custom_pass_data<Record> data, Env const & /*env*/)
-  -> custom_pass_step<Record>
-{ return { .record_fn_ = std::move(data.record_fn_) }; }
-
-template<class Record, class Env>
-[[nodiscard]] auto lower_vkexec_pass_step(native_record_t /*tag*/, custom_pass_data<Record> data, Env const & /*env*/)
-  -> native_record_step<Record>
-{ return { { .record_fn_ = std::move(data.record_fn_) } }; }
-
-template<push_constant_type Push, dispatch_kind Dispatch, class Env>
-[[nodiscard]] auto lower_vkexec_pass_step(compute_pass_t /*tag*/,
-  compute_pass_data<Push, Dispatch> data,
-  Env const & /*env*/) -> compute_pass_step<Push, Dispatch>
-{ return { .bind_ = std::move(data.bind_), .push_ = std::move(data.push_), .dispatch_info_ = data.dispatch_info_ }; }
-
-template<class Tag, class Data, class Child, class Env>
+template<recording_tag Tag, class Data, class Child, class Env>
 [[nodiscard]] auto lower_vkexec_sender(stdexec::set_value_t /*tag*/, sender_expr<Tag, Data, Child> expr, Env const &env)
-  -> decltype(materialize_pass_chain(collect_pass_chain(normalize_vkexec_expression(std::move(expr), env), env)))
-{
-  auto normalized = normalize_vkexec_expression(std::move(expr), env);
-  return materialize_pass_chain(collect_pass_chain(std::move(normalized), env));
-}
+  -> decltype(materialize_pass_chain(collect_pass_chain(std::move(expr), env)))
+{ return materialize_pass_chain(collect_pass_chain(std::move(expr), env)); }
 
 }// namespace vkexec::detail
 

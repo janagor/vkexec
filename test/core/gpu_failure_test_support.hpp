@@ -7,7 +7,6 @@
 #include <vkexec/context.hpp>
 #include <vkexec/detail/object_synchronization.hpp>
 #include <vkexec/detail/submission.hpp>
-#include <vkexec/detail/synchronization.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/result.hpp>
@@ -205,8 +204,7 @@ struct failing_record_step
   int *recorded_{ nullptr };
   bool fail_{ false };
 
-  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/, vkexec::detail::pass_cleanup & /*cleanup*/) const
-    -> vkexec::status
+  auto record(vkexec::context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
   {
     ++(*recorded_);
     if (fail_) { return vkexec::fail(vkexec::errc::invalid_argument); }

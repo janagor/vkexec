@@ -7,33 +7,21 @@
 
 namespace vkexec {
 
+struct record_into_options;
+
 //! Owns recording resources until explicit retirement. Does not own Vulkan commands.
 class recorded_sequence
 {
   struct storage
   {
     detail::context_handle state_;
-    detail::pass_cleanup cleanup_;
-    explicit storage(detail::context_handle value) : state_(std::move(value)) {}
+    explicit storage(detail::context_handle state) : state_(std::move(state)) {}
     storage(storage const &) = delete;
     auto operator=(storage const &) -> storage & = delete;
     storage(storage &&) = delete;
     auto operator=(storage &&) -> storage & = delete;
     virtual ~storage() = default;
     virtual auto finish() -> status = 0;
-    auto release() noexcept -> void
-    {
-#if VKEXEC_HAS_EXCEPTIONS
-      try {
-#endif
-        auto ctx = detail::context_access::facade(state_);
-        cleanup_.release(ctx);
-#if VKEXEC_HAS_EXCEPTIONS
-      } catch (...) {
-        std::terminate();
-      }
-#endif
-    }
   };
   template<class Steps> struct model final : storage
   {
@@ -91,17 +79,12 @@ public:
     try {
 #endif
       auto completed = owned->finish();
-      if (!completed) {
-        owned->release();
-        return completed;
-      }
+      if (!completed) { return completed; }
 #if VKEXEC_HAS_EXCEPTIONS
     } catch (...) {
-      owned->release();
       return unexpected(unexpected_exception_error());
     }
 #endif
-    owned->release();
     return {};
   }
 
@@ -111,11 +94,15 @@ public:
     if (lifecycle_ != lifecycle::recorded) {
       return fail(errc::invalid_argument, "abandon requires an unsubmitted recording");
     }
-    auto owned = std::move(storage_);
+    storage_.reset();
     lifecycle_ = lifecycle::retired;
-    owned->release();
     return {};
   }
+
+private:
+  template<class Graph>
+  friend auto record_into(context &ctx, VkCommandBuffer cmd, Graph &&expression, record_into_options options)
+    -> result<recorded_sequence>;
 
   template<class Steps>
   [[nodiscard]] static auto record(context &ctx, VkCommandBuffer cmd, queue_ref queue, Steps steps)
@@ -126,24 +113,19 @@ public:
 #if VKEXEC_HAS_EXCEPTIONS
     try {
 #endif
-      recorded = detail::record_external(ctx, cmd, queue, owned->steps_, owned->cleanup_);
+      recorded = detail::record_external(ctx, cmd, queue, owned->steps_);
 #if VKEXEC_HAS_EXCEPTIONS
     } catch (...) {
-      owned->release();
       return unexpected(unexpected_exception_error());
     }
 #endif
-    if (!recorded) {
-      owned->release();
-      return fail(recorded);
-    }
+    if (!recorded) { return fail(recorded); }
     recorded_sequence result;
     result.storage_ = std::move(owned);
     result.lifecycle_ = lifecycle::recorded;
     return result;
   }
 
-private:
   auto require_retired() const noexcept -> void
   {
     assert(!storage_ && "recorded_sequence requires complete() or abandon() before destruction/assignment");

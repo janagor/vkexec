@@ -41,9 +41,20 @@ foreach(include_directory IN LISTS vkexec_headers)
           vkexec/presentation_abort_state.hpp
           vkexec_features/dynamic_rendering.hpp
           vkexec_vma/graphics.hpp
-          vkexec_vma/offscreen_target.hpp)
+          vkexec_vma/offscreen_target.hpp
+          vkexec/barrier.hpp
+          vkexec/barrier_params.hpp
+          vkexec/bind_resources.hpp
+          vkexec/compute_pipeline.hpp
+          vkexec/copy.hpp
+          vkexec/descriptor_schema.hpp
+          vkexec/descriptor_strategy.hpp
+          vkexec/pipeline.hpp
+          vkexec/push.hpp
+          vkexec/resource_table.hpp
+          vkexec/schema_pass.hpp)
     if(EXISTS "${include_directory}/${removed}")
-      message(FATAL_ERROR "Removed graphics or descriptor-heap header installed: ${removed}")
+      message(FATAL_ERROR "Removed header installed: ${removed}")
     endif()
   endforeach()
 endforeach()

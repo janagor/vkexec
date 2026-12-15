@@ -1,16 +1,12 @@
 #ifndef VKEXEC_EXAMPLES_GRAPHICS_PIPELINE_HPP
 #define VKEXEC_EXAMPLES_GRAPHICS_PIPELINE_HPP
 
-#include <vkexec/resource_table.hpp>
+#include "native_descriptors.hpp"
 #include <vulkan/vulkan_core.h>
 
 #include <cstdint>
 #include <memory>
 #include <span>
-
-namespace vkexec {
-struct storage_binding;
-}
 
 namespace vkexec::examples {
 
@@ -32,7 +28,7 @@ public:
     pipeline_settings settings,
     std::span<std::uint32_t const> vertex_spirv,
     std::span<std::uint32_t const> fragment_spirv,
-    resource_table const &resources = {});
+    std::span<descriptor_binding const> resources = {});
   ~graphics_pipeline();
   graphics_pipeline(graphics_pipeline const &) = delete;
   auto operator=(graphics_pipeline const &) -> graphics_pipeline & = delete;
@@ -48,7 +44,6 @@ private:
   std::unique_ptr<state> state_;
 };
 
-[[nodiscard]] auto storage_resources(std::span<storage_binding const> buffers) -> resource_table;
 auto set_viewport(VkCommandBuffer cmd, VkExtent2D extent) -> void;
 auto begin_color_pass(VkCommandBuffer cmd,
   VkRenderPass render_pass,

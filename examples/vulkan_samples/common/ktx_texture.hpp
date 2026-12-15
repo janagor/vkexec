@@ -3,7 +3,6 @@
 
 #include "sync_wait_helpers.hpp"
 
-#include <vkexec/barrier.hpp>
 #include <vkexec/context.hpp>
 #include <vkexec/image_view.hpp>
 #include <vkexec/resource_allocator.hpp>
@@ -185,36 +184,33 @@ namespace detail {
   };
 }
 
-inline auto record_ktx_texture_upload(context &ctx, VkCommandBuffer cmd, ktx_texture const &texture) -> void
+inline auto record_ktx_texture_upload(VkCommandBuffer cmd, ktx_texture const &texture) -> void
 {
-  auto before = image_barrier(ctx,
-    cmd,
-    image_barrier_params{
-      .image_ = texture.image_.handle(),
-      .old_layout_ = VK_IMAGE_LAYOUT_UNDEFINED,
-      .new_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-      .dst_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-      .dst_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
-    });
-  if (!before) { abort_with_error(before.error()); }
+  VkImageMemoryBarrier barrier{};
+  barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+  barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.image = texture.image_.handle();
+  barrier.subresourceRange = {
+    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1
+  };
+  vkCmdPipelineBarrier(
+    cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
   VkBufferImageCopy copy{};
   copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
   copy.imageSubresource.layerCount = 1;
   copy.imageExtent = { .width = texture.extent_.width, .height = texture.extent_.height, .depth = 1 };
   vkCmdCopyBufferToImage(
     cmd, texture.staging_.handle(), texture.image_.handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-  auto after = image_barrier(ctx,
-    cmd,
-    image_barrier_params{
-      .image_ = texture.image_.handle(),
-      .old_layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-      .new_layout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-      .src_stage_ = VK_PIPELINE_STAGE_TRANSFER_BIT,
-      .dst_stage_ = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-      .src_access_ = VK_ACCESS_TRANSFER_WRITE_BIT,
-      .dst_access_ = VK_ACCESS_SHADER_READ_BIT,
-    });
-  if (!after) { abort_with_error(after.error()); }
+  barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  vkCmdPipelineBarrier(
+    cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
 
 }// namespace vkexec::examples

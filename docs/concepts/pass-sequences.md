@@ -1,23 +1,19 @@
-# Ordered GPU pass sequences
+# Ordered GPU recordings
 
-vkexec fuses a typed pass chain into one command buffer on one selected queue and submits it once. Passes and explicit barriers record in declared order.
+Adjacent compatible `vkexec::record` callbacks run in order in one command buffer and one submission. Select a queue with `on_queue(queue)` before the first recording. The context compute queue is the default.
 
 ```cpp
 auto work = stdexec::schedule(ctx.get_scheduler())
-  | vkexec::compute_pass(first_bind, first_dispatch)
-  | vkexec::barrier::compute_to_compute()
-  | vkexec::compute_pass(second_bind, second_dispatch);
+  | vkexec::record(producer)
+  | vkexec::record(dependency)
+  | vkexec::record(consumer);
 stdexec::sync_wait(std::move(work));
 ```
 
-Select a queue with `on_queue(queue)` before the first pass. Queue selection within a sequence is a compile-time error. The default is the context compute queue.
+Each callable accepts a recording `VkCommandBuffer` and returns `void`. The middle callable can issue a Vulkan pipeline barrier with the stages and access masks required by the producer and consumer. Application code supplies memory dependencies, image layout transitions, and queue-family ownership transfers. See the [multi-pass example](../examples/multi-pass.md).
 
-The developer supplies all memory dependencies, image layout transitions, and queue-family ownership transfers. Resource bindings supply descriptor data; they do not establish synchronization. vkexec does not infer resource hazards or insert barriers.
+Construction and connection may allocate host storage. On start, the context host agent records and submits the work. Success follows GPU fence retirement. Cancellation after submission also waits for retirement.
 
-For runtime-variable commands use `custom_pass(callback)`. Its callback receives a recording `VkCommandBuffer`, returns `void` or `status`, and can contain ordinary C++ loops and Vulkan calls.
-
-Construction and connection may allocate CPU data but perform no Vulkan execution. `start()` checks cancellation, records commands, and submits once. Successful completion follows GPU fence retirement and successful `after_gpu` callbacks. Cancellation after submission waits for retirement before cleanup and stopped completion. Errors also retain submitted resources until retirement.
-
-Use `stdexec::when_all` to join independent GPU senders. It joins host-observed completions and does not create Vulkan semaphore dependencies or memory barriers. `stdexec::let_value` can start dependent work after a preceding sender retires; this adds a host completion boundary. For GPU concurrency or efficient dependent submissions, use `context::submit(queue_submit)` with explicit binary or timeline semaphore waits and signals, barriers, and ownership transfers.
+Use `stdexec::when_all` to join independent GPU senders and `stdexec::let_value` to start new dependent work after a preceding sender retires. For submissions connected by Vulkan synchronization, use `context::submit(queue_submit)` with explicit binary semaphore waits and signals.
 
 For caller-owned command buffers see [external recording](../record_into.md).

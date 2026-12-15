@@ -5,6 +5,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -17,7 +18,6 @@ struct test_vulkan_dispatch
   VkDevice device_{ VK_NULL_HANDLE };
   std::array<VkQueue, 3> queues_{};
   PFN_vkAllocateCommandBuffers allocate_command_buffers_{ vkAllocateCommandBuffers };
-  PFN_vkCmdPipelineBarrier cmd_pipeline_barrier_{ vkCmdPipelineBarrier };
   PFN_vkQueueSubmit queue_submit_{ vkQueueSubmit };
   PFN_vkGetFenceStatus get_fence_status_{ vkGetFenceStatus };
   PFN_vkWaitForFences wait_for_fences_{ vkWaitForFences };
@@ -35,12 +35,7 @@ struct test_vulkan_dispatch
 auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
 [[nodiscard]] auto current_test_vulkan_dispatch() noexcept -> std::shared_ptr<test_vulkan_dispatch const>;
 [[nodiscard]] inline auto targets_queue(test_vulkan_dispatch const &dispatch, VkQueue queue) noexcept -> bool
-{
-  for (VkQueue const candidate : dispatch.queues_) {
-    if (candidate != VK_NULL_HANDLE && candidate == queue) { return true; }
-  }
-  return false;
-}
+{ return queue != VK_NULL_HANDLE && std::ranges::find(dispatch.queues_, queue) != dispatch.queues_.end(); }
 #endif
 
 [[nodiscard]] inline auto dispatch_allocate_command_buffers(VkDevice device,
@@ -53,31 +48,6 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
   }
 #endif
   return vkAllocateCommandBuffers(device, info, commands);
-}
-
-inline auto dispatch_pipeline_barrier(VkDevice device,
-  VkCommandBuffer cmd,
-  VkPipelineStageFlags source,
-  VkPipelineStageFlags destination,
-  VkDependencyFlags flags,
-  std::uint32_t memory_count,
-  VkMemoryBarrier const *memory,
-  std::uint32_t buffer_count,
-  VkBufferMemoryBarrier const *buffers,
-  std::uint32_t image_count,
-  VkImageMemoryBarrier const *images) -> void
-{
-#ifdef VKEXEC_TEST_VULKAN_DISPATCH
-  if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device_ == device) {
-    dispatch->cmd_pipeline_barrier_(
-      cmd, source, destination, flags, memory_count, memory, buffer_count, buffers, image_count, images);
-    return;
-  }
-#else
-  (void)device;
-#endif
-  vkCmdPipelineBarrier(
-    cmd, source, destination, flags, memory_count, memory, buffer_count, buffers, image_count, images);
 }
 
 [[nodiscard]] inline auto
