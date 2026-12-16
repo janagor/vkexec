@@ -6,7 +6,6 @@
 #include "vkexec/detail/pass_steps.hpp"
 #include "vkexec/error.hpp"
 #include "vkexec/pass.hpp"
-#include "vkexec/queue_submit.hpp"
 #include "vkexec/scheduler.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>

@@ -28,6 +28,7 @@ struct context_state
   VkQueue queue_;
   std::uint32_t family_;
   mutable std::mutex queue_mutex_;
+  std::uint64_t last_submission_{};
   // A checked-out pool has exactly one host owner.
   std::mutex command_pools_mutex_;
   std::vector<VkCommandPool> available_command_pools_;

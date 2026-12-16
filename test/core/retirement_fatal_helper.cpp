@@ -8,9 +8,7 @@ namespace {
 constexpr int fatal_exit_code = 73;
 
 [[nodiscard]] auto VKAPI_CALL fail_retirement_wait(VkDevice /*device*/,
-  std::uint32_t /*count*/,
-  VkFence const * /*fences*/,
-  VkBool32 /*wait_all*/,
+  VkSemaphoreWaitInfo const * /*info*/,
   std::uint64_t /*timeout*/) -> VkResult
 { return VK_ERROR_OUT_OF_HOST_MEMORY; }
 
@@ -19,6 +17,6 @@ constexpr int fatal_exit_code = 73;
 auto main() -> int
 {
   std::set_terminate([]() -> void { std::_Exit(fatal_exit_code); });
-  (void)vkexec::detail::wait_for_retirement(VK_NULL_HANDLE, 0, nullptr, fail_retirement_wait);
+  (void)vkexec::detail::wait_for_retirement(VK_NULL_HANDLE, {}, fail_retirement_wait);
   return EXIT_FAILURE;
 }

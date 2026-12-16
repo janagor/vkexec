@@ -1,7 +1,7 @@
 #ifndef VKEXEC_EXAMPLES_NATIVE_DEVICE_HPP
 #define VKEXEC_EXAMPLES_NATIVE_DEVICE_HPP
 
-#include <vkexec/queue_submit.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/result.hpp>
 #include <vulkan/vulkan_core.h>
 

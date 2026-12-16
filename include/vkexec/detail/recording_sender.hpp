@@ -84,6 +84,11 @@ template<class Sender>
 inline constexpr bool sender_binds_recording_queue =
   std::same_as<Sender, schedule_sender> || is_pass_sequence_sender_v<Sender>;
 
+template<class Sender, class Step>
+concept starts_configured_batch =
+  !configures_submission<Step>
+  || (!is_recording_expression<std::remove_cvref_t<Sender>> && !is_pass_sequence_sender_v<Sender>);
+
 template<class Sender> [[nodiscard]] consteval auto record_queue_is_known() -> bool
 {
   using sender_type = std::remove_cvref_t<Sender>;
@@ -102,12 +107,13 @@ template<static_pass_step Step> struct record_closure : stdexec::sender_adaptor_
   VKEXEC_NO_UNIQUE_ADDRESS Step step_;
 
   template<vkexec_predecessor Sender>
-    requires std::constructible_from<std::decay_t<Sender>, Sender>
+    requires std::constructible_from<std::decay_t<Sender>, Sender> && starts_configured_batch<Sender, Step>
   [[nodiscard]] auto operator()(Sender &&sender) &&
   { return make_expression(std::forward<Sender>(sender), std::move(step_)); }
 
   template<vkexec_predecessor Sender>
     requires std::copy_constructible<Step> && std::constructible_from<std::decay_t<Sender>, Sender>
+             && starts_configured_batch<Sender, Step>
   [[nodiscard]] auto operator()(Sender &&sender) const &
   { return make_expression(std::forward<Sender>(sender), step_); }
 

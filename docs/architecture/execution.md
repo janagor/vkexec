@@ -5,11 +5,11 @@
 
 ## `queue_context`
 
-`queue_context` borrows a Vulkan device and one queue. It owns command pools for that queue family, the submission lock, and the host and completion workers. The caller creates and configures the Vulkan objects.
+`queue_context` borrows a Vulkan device and one queue. It owns command pools for that queue family, the submission lock, the completion timeline, and the host and completion workers. The caller creates and configures the Vulkan objects.
 
 ## `scheduler`
 
-`vkexec::scheduler` identifies a queue context. `stdexec::schedule(ctx.get_scheduler())` selects its queue. When started on its own, the sender submits a fenced marker with zero command buffers. It delivers `set_value` on the context host agent after the GPU reaches that marker. An immediately attached recording chain folds the marker into its submission.
+`vkexec::scheduler` identifies a queue context. `stdexec::schedule(ctx.get_scheduler())` selects its queue. When started on its own, the sender signals its completion timeline in a submission with zero command buffers. It delivers `set_value` on the context host agent after the GPU reaches that marker. An immediately attached recording chain folds the marker into its submission.
 
 ## Scheduler environments
 
@@ -25,8 +25,8 @@ A pass sequence owns its ordered steps. `record(callback)` decays and stores its
 
 ## Submission and completion
 
-On `start()`, a sequence containing `record` posts command-buffer recording and submission to the context host agent. Both standalone scheduling and recordings reserve fence-wait bookkeeping before submission. The completion worker retires the fence, and a recording operation returns its command-buffer lease before completing the receiver. Successful completion runs on the context host agent after any profiling results are published. Use `stdexec::sync_wait` at a blocking boundary.
+On `start()`, a sequence containing `record` posts command-buffer recording and submission to the context host agent. Both standalone scheduling and recordings prepare the retirement bookkeeping before committing a submission. The host agent assigns timeline values under the queue lock in submission order and publishes pending jobs without allocating. The completion worker waits for the recorded timeline values. A recording returns its command-buffer lease before notifying the receiver. Successful completion runs on the context host agent after any profiling results are published. Use `stdexec::sync_wait` at a blocking boundary.
 
 ## Cancellation and completion channels
 
-The receiver observes `set_value()` on success, `set_error(vkexec::error)` on Vulkan failure, and `set_stopped()` on cancellation. In exception-enabled builds, a throwing callback discards the unfinished command buffer and reports the exception through `set_error(std::exception_ptr)`. A stop observed before submission can prevent work from being submitted. Submitted work retires before completion.
+The receiver observes `set_value()` on success, `set_error(vkexec::error)` on Vulkan failure, and `set_stopped()` on cancellation. In exception-enabled builds, a throwing callback discards the unfinished command buffer and reports the exception through `set_error(std::exception_ptr)`. See [Cancellation](../concepts/cancellation.md) for the submission and terminal decisions.

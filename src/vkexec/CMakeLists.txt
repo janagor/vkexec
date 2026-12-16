@@ -3,7 +3,6 @@ add_library(
   error.cpp
   error_helpers.cpp
   context_runtime.cpp
-  submission.cpp
   completion_waiter.cpp
   host_agent.cpp
   submit_scope.cpp)

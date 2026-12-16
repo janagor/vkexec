@@ -1,6 +1,6 @@
 # Contexts and schedulers
 
-A `vkexec::queue_context` owns the command pools, queue lock, host worker, and completion worker for one Vulkan queue. The application creates the Vulkan device, enables the features, and supplies the queue and its family index. The context borrows the Vulkan handles.
+A `vkexec::queue_context` owns the command pools, queue lock, completion timeline, and workers for one Vulkan queue. The application creates the Vulkan device, enables the features, and supplies the queue and its family index. The context borrows the Vulkan handles.
 
 `stdexec::schedule(ctx.get_scheduler())` describes a marker on that queue. A standalone marker completes after the GPU reaches it. An adjacent chain of `vkexec::record` callbacks shares a submission with the marker.
 

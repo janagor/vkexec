@@ -1,6 +1,5 @@
 #include "frame.hpp"
 #include "scene.hpp"
-#include <vkexec/queue_submit.hpp>
 
 #include "../common/free_camera.hpp"
 #include "../common/ktx_texture.hpp"

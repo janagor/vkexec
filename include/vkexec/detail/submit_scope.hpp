@@ -61,9 +61,6 @@ struct submit_scope
   [[nodiscard]] auto end_recording() -> status;
 
   //! Frees the command buffer and command-pool lease; safe to call more than once.
-  //!
-  //! Persistent synchronization failure during cleanup calls `std::terminate()`
-  //! when GPU retirement cannot be established after the configured retries.
   auto release() noexcept -> void;
 };
 

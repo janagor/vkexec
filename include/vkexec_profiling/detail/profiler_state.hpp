@@ -1,7 +1,7 @@
 #ifndef VKEXEC_PROFILING_DETAIL_PROFILER_STATE_HPP
 #define VKEXEC_PROFILING_DETAIL_PROFILER_STATE_HPP
 
-#include <vkexec/queue_submit.hpp>
+#include <vkexec/queue_context.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec_profiling/profile_event.hpp>
 #include <vkexec_profiling/profiler.hpp>

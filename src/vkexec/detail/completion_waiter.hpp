@@ -3,9 +3,11 @@
 
 #include <vkexec/detail/worker_callbacks.hpp>
 
-#include <vulkan/vulkan.h>
+#include <vulkan/vulkan_core.h>
 
+#include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <list>
 #include <mutex>
 #include <optional>
@@ -13,14 +15,11 @@
 
 namespace vkexec::detail {
 
-// Context-owned agent that waits on GPU fences and delivers sender completions.
-// Multiple outstanding fences are polled together so overlapped submits stay concurrent.
+// One timeline and one completion worker per queue. The host agent publishes
+// accepted jobs in signal order using list nodes constructed before submission.
 class completion_waiter
 {
 public:
-  using done_fn = vkexec::detail::done_fn;
-  using stop_fn = vkexec::detail::stop_fn;
-
   explicit completion_waiter(VkDevice device);
   ~completion_waiter();
 
@@ -29,36 +28,36 @@ public:
   completion_waiter(completion_waiter &&) = delete;
   auto operator=(completion_waiter &&) -> completion_waiter & = delete;
 
-  // Construct all throwing bookkeeping before queue submission, then splice
-  // the submitted fence into the worker's pending list without allocating.
   struct job
   {
-    VkFence fence_{ VK_NULL_HANDLE };
-    stop_fn stop_requested_;
+    std::uint64_t value_{};
     done_fn on_done_;
   };
 
   using pending_submission = std::list<job>;
 
-  auto arm(pending_submission &prepared, VkFence fence) noexcept -> void;
+  [[nodiscard]] auto timeline() const noexcept -> VkSemaphore { return timeline_; }
+  [[nodiscard]] auto retired() const noexcept -> std::uint64_t { return retired_.load(std::memory_order_relaxed); }
+  [[nodiscard]] auto lost() const noexcept -> bool { return lost_.load(std::memory_order_acquire); }
+  auto mark_lost() noexcept -> void { lost_.store(true, std::memory_order_release); }
 
-  // Drains outstanding waits and joins the agent thread. Safe to call more than once.
+  auto arm(pending_submission &prepared, std::uint64_t value) noexcept -> void;
   auto shutdown() -> void;
 
 private:
   auto run() -> void;
-  auto finish_job(job item, std::optional<fence_error> failure) noexcept -> void;
-  auto finish_all(std::list<job> &jobs, std::optional<fence_error> const &failure) noexcept -> void;
-  [[nodiscard]] auto wait_any_fence(std::list<job> const &jobs) -> std::optional<fence_error>;
-  auto reap_ready_jobs(std::list<job> &jobs) -> void;
+  auto wait_next() noexcept -> void;
 
   VkDevice device_;
   std::mutex mutex_;
   std::condition_variable cv_;
-  std::list<job> pending_;
-  // Construct both list sentinels before starting the thread (some libraries allocate them).
-  std::list<job> active_;
+  // Construct both list sentinels before creating the Vulkan resource or starting the worker.
+  pending_submission pending_;
+  pending_submission active_;
+  std::atomic<std::uint64_t> retired_;
+  std::atomic<bool> lost_;
   bool shutting_down_{ false };
+  VkSemaphore timeline_{ VK_NULL_HANDLE };
   std::thread thread_;
 };
 

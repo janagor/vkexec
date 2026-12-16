@@ -3,7 +3,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <vkexec/queue_context.hpp>
-#include <vkexec/queue_submit.hpp>
 #include <vkexec_profiling/detail/profiler_state.hpp>
 #include <vkexec_profiling/profile_event.hpp>
 #include <vkexec_profiling/profiler.hpp>

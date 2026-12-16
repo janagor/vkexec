@@ -13,8 +13,7 @@
 
 
 #include <vkexec/pass.hpp>
-#include <vkexec/queue_submit.hpp>
-#include <vkexec/result.hpp>
+#include <vkexec/submission_options.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -22,6 +21,7 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -74,21 +74,26 @@ namespace {
     vkexec::examples::swapchain_image present_frame,
     vkexec::examples::glfw_window &win) -> void
   {
-    auto work = stdexec::schedule(ctx.get_scheduler()) | vkexec::record([&](VkCommandBuffer cmd) -> void {
-      record_commands(frame,
-        scene,
-        vertices,
-        indices,
-        present_frame,
-        win,
-        cmd,
-        frame_phase::all,
-        false,
-        VK_QUEUE_FAMILY_IGNORED,
-        VK_QUEUE_FAMILY_IGNORED);
-    });
+    std::array<vkexec::semaphore_op, 1> const signals{ vkexec::semaphore_op{
+      .semaphore = present_frame.render_finished_, .value = 0, .stage_mask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT } };
+    auto work = stdexec::schedule(ctx.get_scheduler())
+                | vkexec::record(
+                  [&](VkCommandBuffer cmd) -> void {
+                    record_commands(frame,
+                      scene,
+                      vertices,
+                      indices,
+                      present_frame,
+                      win,
+                      cmd,
+                      frame_phase::all,
+                      false,
+                      VK_QUEUE_FAMILY_IGNORED,
+                      VK_QUEUE_FAMILY_IGNORED);
+                  },
+                  { .signals = signals });
     if (!stdexec::sync_wait(work)) { ::vkexec::examples::fail_check("Vulkan execution stopped"); }
-    win.present(present_frame);
+    win.present(present_frame, present_frame.render_finished_);
   }
 
   struct command_list
@@ -144,12 +149,39 @@ namespace {
     auto release() -> std::vector<VkCommandPool> { return std::exchange(pools_, {}); }
   };
 
-  auto submit_or_idle(vkexec::queue_context &ctx, vkexec::status const &result) -> void
+  auto submit(vkexec::queue_context &ctx,
+    VkCommandBuffer cmd,
+    std::span<VkSemaphoreSubmitInfo const> waits,
+    VkSemaphoreSubmitInfo const &signal,
+    VkFence fence = VK_NULL_HANDLE) -> void
   {
-    if (!result) {
-      (void)vkDeviceWaitIdle(ctx.device());
-      check(result);
-    }
+    VkCommandBufferSubmitInfo const command{
+      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .pNext = nullptr, .commandBuffer = cmd, .deviceMask = 1
+    };
+    VkSubmitInfo2 info{};
+    info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    info.waitSemaphoreInfoCount = static_cast<std::uint32_t>(waits.size());
+    info.pWaitSemaphoreInfos = waits.data();
+    info.commandBufferInfoCount = 1;
+    info.pCommandBufferInfos = &command;
+    info.signalSemaphoreInfoCount = 1;
+    info.pSignalSemaphoreInfos = &signal;
+    auto const result = [&]() -> VkResult {
+      auto const guard = ctx.lock_queue();
+      return vkQueueSubmit2(ctx.queue(), 1, &info, fence);
+    }();
+    if (result != VK_SUCCESS) { abort_with_error(make_vk_error(result, "submit frame")); }
+  }
+
+  auto semaphore_info(VkSemaphore semaphore, VkPipelineStageFlags2 stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT)
+    -> VkSemaphoreSubmitInfo
+  {
+    return { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+      .pNext = nullptr,
+      .semaphore = semaphore,
+      .value = 0,
+      .stageMask = stage,
+      .deviceIndex = 0 };
   }
 
   auto submit_separated(vkexec::queue_context &ctx,
@@ -206,34 +238,17 @@ namespace {
     commands.end(composite);
 
     auto execution = std::make_unique<separated_frame>(ctx);
-    std::array<VkCommandBuffer, 1> graphics_commands{ graphics };
-    std::array<vkexec::semaphore_submit, 1> graphics_signals{ vkexec::semaphore_submit{
-      .semaphore_ = frame.graphics_done_ } };
-    submit_or_idle(
-      ctx, ctx.submit(vkexec::queue_submit{ .command_buffers_ = graphics_commands, .signals_ = graphics_signals }));
+    submit(ctx, graphics, {}, semaphore_info(frame.graphics_done_));
 
     // Ownership transfers use barriers without maintenance8's all-stages flag.
     // Wait for ALL_COMMANDS so the acquire operation is in the semaphore's scope.
-    std::array<VkCommandBuffer, 1> compute_commands{ compute };
-    std::array<vkexec::semaphore_submit, 1> compute_waits{ vkexec::semaphore_submit{ .semaphore_ = frame.graphics_done_,
-      .stage_ = transfer ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT } };
-    std::array<vkexec::semaphore_submit, 1> compute_signals{ vkexec::semaphore_submit{
-      .semaphore_ = frame.compute_done_ } };
-    submit_or_idle(ctx,
-      compute_ctx.submit(vkexec::queue_submit{
-        .command_buffers_ = compute_commands, .waits_ = compute_waits, .signals_ = compute_signals }));
+    std::array const compute_waits{ semaphore_info(
+      frame.graphics_done_, transfer ? VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT) };
+    submit(compute_ctx, compute, compute_waits, semaphore_info(frame.compute_done_));
 
-    std::array<VkCommandBuffer, 1> const composite_commands{ composite };
-    std::array<vkexec::semaphore_submit, 1> const composite_waits{ vkexec::semaphore_submit{
-      .semaphore_ = frame.compute_done_,
-      .stage_ = transfer ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT } };
-    std::array<vkexec::semaphore_submit, 1> const composite_signals{ vkexec::semaphore_submit{
-      .semaphore_ = present_frame.render_finished_ } };
-    submit_or_idle(ctx,
-      ctx.submit(vkexec::queue_submit{ .command_buffers_ = composite_commands,
-        .waits_ = composite_waits,
-        .signals_ = composite_signals,
-        .fence_ = execution->fence_ }));
+    std::array const composite_waits{ semaphore_info(
+      frame.compute_done_, transfer ? VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT) };
+    submit(ctx, composite, composite_waits, semaphore_info(present_frame.render_finished_), execution->fence_);
     execution->pools_ = commands.release();
     win.present(present_frame, present_frame.render_finished_);
     return execution;

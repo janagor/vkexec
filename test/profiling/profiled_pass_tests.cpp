@@ -8,7 +8,6 @@
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec_profiling/profile_event.hpp>
 #include <vkexec_profiling/profiled.hpp>
@@ -93,7 +92,8 @@ TEST_CASE("profiled primitive passes publish after static graph completion", "[v
   }
 
   auto pass = []() -> auto { return vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}); };
-  auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::profiling::profiled(*profiler, "first", pass())
+  auto const first = vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}, {});
+  auto graph = stdexec::schedule(ctx->get_scheduler()) | vkexec::profiling::profiled(*profiler, "first", first)
                | vkexec::profiling::profiled(*profiler, "second", pass());
   auto outcome = stdexec::sync_wait(std::move(graph));
   REQUIRE(outcome.has_value());
