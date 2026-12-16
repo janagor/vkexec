@@ -20,7 +20,7 @@ template<typename Sig> class move_only_function;
 /**
  * Move-only type-erased callable with small-buffer optimization.
  *
- * Used for host-agent and fence-wait callbacks that must not be copyable.
+ * Used for host-agent and completion callbacks that must not be copyable.
  * Empty when default-constructed or assigned `nullptr`.
  *
  * @tparam R Return type.

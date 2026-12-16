@@ -19,9 +19,8 @@ struct test_vulkan_dispatch
   std::array<VkQueue, 3> queues_{};
   PFN_vkCreateCommandPool create_command_pool_{ vkCreateCommandPool };
   PFN_vkAllocateCommandBuffers allocate_command_buffers_{ vkAllocateCommandBuffers };
-  PFN_vkQueueSubmit queue_submit_{ vkQueueSubmit };
-  PFN_vkGetFenceStatus get_fence_status_{ vkGetFenceStatus };
-  PFN_vkWaitForFences wait_for_fences_{ vkWaitForFences };
+  PFN_vkQueueSubmit2 queue_submit_{ vkQueueSubmit2 };
+  PFN_vkWaitSemaphores wait_semaphores_{ vkWaitSemaphores };
 #if VKEXEC_HAS_EXCEPTIONS
   bool (*fail_enqueue_)() = nullptr;
   bool (*fail_completion_poll_)() = nullptr;
@@ -61,38 +60,25 @@ auto set_test_vulkan_dispatch(test_vulkan_dispatch const *dispatch) -> void;
 }
 
 [[nodiscard]] inline auto
-  dispatch_queue_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo const *submits, VkFence fence) -> VkResult
+  dispatch_queue_submit2(VkQueue queue, std::uint32_t count, VkSubmitInfo2 const *submits, VkFence fence) -> VkResult
 {
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
   if (auto dispatch = current_test_vulkan_dispatch(); dispatch && targets_queue(*dispatch, queue)) {
     return dispatch->queue_submit_(queue, count, submits, fence);
   }
 #endif
-  return vkQueueSubmit(queue, count, submits, fence);
+  return vkQueueSubmit2(queue, count, submits, fence);
 }
 
-[[nodiscard]] inline auto dispatch_get_fence_status(VkDevice device, VkFence fence) -> VkResult
+[[nodiscard]] inline auto
+  dispatch_wait_semaphores(VkDevice device, VkSemaphoreWaitInfo const *info, std::uint64_t timeout) -> VkResult
 {
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
   if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device_ == device) {
-    return dispatch->get_fence_status_(device, fence);
+    return dispatch->wait_semaphores_(device, info, timeout);
   }
 #endif
-  return vkGetFenceStatus(device, fence);
-}
-
-[[nodiscard]] inline auto VKAPI_CALL dispatch_wait_for_fences(VkDevice device,
-  std::uint32_t count,
-  VkFence const *fences,
-  VkBool32 wait_all,
-  std::uint64_t timeout) -> VkResult
-{
-#ifdef VKEXEC_TEST_VULKAN_DISPATCH
-  if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device_ == device) {
-    return dispatch->wait_for_fences_(device, count, fences, wait_all, timeout);
-  }
-#endif
-  return vkWaitForFences(device, count, fences, wait_all, timeout);
+  return vkWaitSemaphores(device, info, timeout);
 }
 
 }// namespace vkexec::detail

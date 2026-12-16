@@ -14,7 +14,7 @@ Composing `stdexec::schedule(ctx.get_scheduler()) | vkexec::record(callback)` st
 
 ## GPU completion and host continuation
 
-The completion agent observes the submission fence. Once GPU work finishes, value completion moves to the context host agent. A `stdexec::then` continuation runs on the host after the preceding submission retires. Recordings after such a continuation use a new submission on the known queue. When the predecessor can switch queues, use `stdexec::let_value` to build a fresh chain starting at the intended Vulkan scheduler, or explicitly transfer to that scheduler with `stdexec::continues_on`. Within a batch, applications record explicit Vulkan barriers to order GPU accesses.
+The completion agent observes the queue completion timeline. Once GPU work finishes, value completion moves to the context host agent. A `stdexec::then` continuation runs on the host after the preceding submission retires. Recordings after such a continuation use a new submission on the known queue. When the predecessor can switch queues, use `stdexec::let_value` to build a fresh chain starting at the intended Vulkan scheduler, or explicitly transfer to that scheduler with `stdexec::continues_on`. Within a batch, applications record explicit Vulkan barriers to order GPU accesses.
 
 Use `stdexec::sync_wait` when the current thread must see results before continuing. Use `stdexec::upon_error` and `stdexec::upon_stopped` to recover completion in the sender chain, or connect a receiver for asynchronous completion. [The first program](../getting-started/first-program.md) demonstrates the blocking boundary. [Execution architecture](../architecture/execution.md) describes the implementation path.
 
@@ -24,11 +24,6 @@ Record graphics work on a graphics-capable queue with the same `record` adaptor.
 
 ## Completion worker and runtime lifetime
 
-The completion worker keeps pending/active registrations in lists, transfers nodes
-with `splice`, and polls a bounded stack array of fences. These worker operations
-perform no host allocation after registration. A defensive worker allocation-fault
-fallback uses the existing retirement cleanup before error delivery; it never
-releases a submitted loan merely because polling failed. Receiver continuations
-and Vulkan driver internals remain outside this host-allocation guarantee.
+The host worker allocates each completion node before submitting. It splices accepted nodes into the pending list, and the completion worker waits on the timeline in submission order. A wait failure triggers a retirement wait before error delivery. The receiver runs outside the queue and pending-list locks. It can start asynchronous Vulkan work. Blocking on work that needs the same worker from inside a receiver can deadlock.
 
 A terminal callback may release its operation state. Destroy the queue context outside its runtime workers, after all submitted work, scheduler use, and direct queue access have finished. The destructor joins the workers and releases their resources. The application keeps the device alive through that teardown.

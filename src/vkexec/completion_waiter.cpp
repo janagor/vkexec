@@ -1,20 +1,19 @@
 #include "detail/completion_waiter.hpp"
 #include "detail/retirement_wait.hpp"
 #include "detail/test_vulkan_dispatch.hpp"
-#include <vkexec/config.hpp>
 
+#include <vkexec/config.hpp>
 #include <vkexec/detail/worker_callbacks.hpp>
 #include <vkexec/error.hpp>
+#if VKEXEC_HAS_EXCEPTIONS
+#include <vkexec/error_helpers.hpp>
+#endif
 
 #include <vulkan/vulkan_core.h>
 
-#include <array>
-#include <cstddef>
+#include <atomic>
 #include <cstdint>
-#if VKEXEC_HAS_EXCEPTIONS
 #include <exception>
-#endif
-#include <list>
 #include <mutex>
 #include <optional>
 #if VKEXEC_HAS_EXCEPTIONS
@@ -25,22 +24,47 @@
 namespace vkexec::detail {
 namespace {
 
-  constexpr std::size_t fence_poll_batch_size = 64;
-  constexpr std::uint64_t poll_timeout_ns = 1'000'000ULL;// 1 ms; short so stop tokens stay responsive
+  constexpr std::uint64_t poll_timeout_ns = 1'000'000ULL;
 
 }// namespace
 
-completion_waiter::completion_waiter(VkDevice device) : device_(device), thread_([this]() noexcept -> void { run(); })
-{}
-
-completion_waiter::~completion_waiter() { shutdown(); }
-
-auto completion_waiter::arm(pending_submission &prepared, VkFence fence) noexcept -> void
+completion_waiter::completion_waiter(VkDevice device) : device_(device)
 {
-  prepared.front().fence_ = fence;
+  VkSemaphoreTypeCreateInfo const type{ .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+    .pNext = nullptr,
+    .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
+    .initialValue = 0 };
+  VkSemaphoreCreateInfo const create{ .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &type, .flags = 0 };
+  if (VkResult const result = vkCreateSemaphore(device_, &create, nullptr, &timeline_); result != VK_SUCCESS) {
+#if VKEXEC_HAS_EXCEPTIONS
+    throw make_vk_error(result, "vkCreateSemaphore for queue completion failed");
+#else
+    std::terminate();
+#endif
+  }
+#if VKEXEC_HAS_EXCEPTIONS
+  try {
+#endif
+    thread_ = std::thread([this]() noexcept -> void { run(); });
+#if VKEXEC_HAS_EXCEPTIONS
+  } catch (...) {
+    vkDestroySemaphore(device_, timeline_, nullptr);
+    throw;
+  }
+#endif
+}
+
+completion_waiter::~completion_waiter()
+{
+  shutdown();
+  vkDestroySemaphore(device_, timeline_, nullptr);
+}
+
+auto completion_waiter::arm(pending_submission &prepared, std::uint64_t value) noexcept -> void
+{
+  prepared.front().value_ = value;
   {
     std::scoped_lock const lock(mutex_);
-    // The operation retains the context through completion.
     pending_.splice(pending_.end(), prepared);
   }
   cv_.notify_one();
@@ -57,89 +81,60 @@ auto completion_waiter::shutdown() -> void
   if (thread_.joinable()) { thread_.join(); }
 }
 
-auto completion_waiter::finish_job(job item, std::optional<fence_error> failure) noexcept -> void
+auto completion_waiter::wait_next() noexcept -> void
 {
-  // A polling error does not prove retirement. Keep the command buffer and
-  // its fence alive until the real wait confirms retirement or device loss.
-  VkResult const waited = wait_for_retirement(device_, 1, &item.fence_);
-  vkDestroyFence(device_, item.fence_, nullptr);
-  if (waited != VK_SUCCESS && !failure) { failure = make_vk_error_code(waited); }
-  bool const stopped = item.stop_requested_ && item.stop_requested_();
-  item.on_done_(std::move(failure), stopped);
-}
+  auto const value = active_.front().value_;
+  VkSemaphoreWaitInfo const wait{ .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+    .pNext = nullptr,
+    .flags = 0,
+    .semaphoreCount = 1,
+    .pSemaphores = &timeline_,
+    .pValues = &value };
 
-auto completion_waiter::finish_all(std::list<job> &jobs, std::optional<fence_error> const &failure) noexcept -> void
-{
-  while (!jobs.empty()) {
-    job item = std::move(jobs.front());
-    jobs.pop_front();
-    finish_job(std::move(item), failure);
-  }
-}
-
-auto completion_waiter::wait_any_fence(std::list<job> const &jobs) -> std::optional<fence_error>
-{
-  // A bounded stack batch avoids allocations after submission. All jobs are
-  // checked below, including fences beyond this batch, so none can starve.
-  std::array<VkFence, fence_poll_batch_size> fences{};
-  std::uint32_t count{};
-  for (auto const &item : jobs) {
-    fences.at(count++) = item.fence_;
-    if (count == fences.size()) { break; }
-  }
-  VkResult const waited = dispatch_wait_for_fences(device_, count, fences.data(), VK_FALSE, poll_timeout_ns);
-  if (waited == VK_SUCCESS || waited == VK_TIMEOUT) { return std::nullopt; }
-  return make_vk_error_code(waited);
-}
-
-auto completion_waiter::reap_ready_jobs(std::list<job> &jobs) -> void
-{
-  for (auto it = jobs.begin(); it != jobs.end();) {
-    VkResult const status = dispatch_get_fence_status(device_, it->fence_);
-    if (status == VK_NOT_READY) {
-      ++it;
-      continue;
+  std::optional<completion_error> failure;
+  bool const known_loss = lost();
+  VkResult waited{};
+#if VKEXEC_HAS_EXCEPTIONS && defined(VKEXEC_TEST_VULKAN_DISPATCH)
+  try {
+    if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device_ == device_
+                                                        && dispatch->fail_completion_poll_ != nullptr
+                                                        && dispatch->fail_completion_poll_()) {
+      throw std::bad_alloc{};
     }
-    std::optional<fence_error> failure;
-    if (status != VK_SUCCESS) { failure = make_vk_error_code(status); }
-    job item = std::move(*it);
-    it = jobs.erase(it);
-    finish_job(std::move(item), std::move(failure));
+#endif
+    waited = dispatch_wait_semaphores(device_, &wait, poll_timeout_ns);
+    if (waited == VK_TIMEOUT) { return; }
+    if (waited != VK_SUCCESS) { failure = make_vk_error_code(waited); }
+#if VKEXEC_HAS_EXCEPTIONS && defined(VKEXEC_TEST_VULKAN_DISPATCH)
+  } catch (...) {
+    failure = std::current_exception();
   }
+#endif
+
+  if (waited == VK_ERROR_DEVICE_LOST) { mark_lost(); }
+  if (failure) {
+    // Fault tests can report loss before the real device finishes. An
+    // uninstrumented wait also establishes retirement after other wait errors.
+    // Vulkan requires this wait to return even when loss prevents the signal.
+    if (wait_for_retirement(device_, wait) == VK_ERROR_DEVICE_LOST) { mark_lost(); }
+  }
+  if (known_loss || (!failure && lost())) { failure = make_vk_error_code(VK_ERROR_DEVICE_LOST); }
+  retired_.store(value, std::memory_order_relaxed);
+  auto done = std::move(active_.front().on_done_);
+  active_.pop_front();
+  done(std::move(failure));
 }
 
 auto completion_waiter::run() -> void
 {
-  auto &active = active_;
   while (true) {
     {
       std::unique_lock lock(mutex_);
-      cv_.wait(lock, [this, &active]() -> bool { return shutting_down_ || !pending_.empty() || !active.empty(); });
-      active.splice(active.end(), pending_);
-      if (shutting_down_ && active.empty()) { return; }
+      cv_.wait(lock, [this]() -> bool { return shutting_down_ || !pending_.empty() || !active_.empty(); });
+      active_.splice(active_.end(), pending_);
+      if (shutting_down_ && active_.empty()) { return; }
     }
-#if VKEXEC_HAS_EXCEPTIONS
-    try {
-#ifdef VKEXEC_TEST_VULKAN_DISPATCH
-      if (auto dispatch = current_test_vulkan_dispatch(); dispatch && dispatch->device_ == device_
-                                                          && dispatch->fail_completion_poll_ != nullptr
-                                                          && dispatch->fail_completion_poll_()) {
-        throw std::bad_alloc{};
-      }
-#endif
-#endif
-      if (auto wait_error = wait_any_fence(active)) {
-        finish_all(active, wait_error);
-      } else {
-        reap_ready_jobs(active);
-      }
-#if VKEXEC_HAS_EXCEPTIONS
-    } catch (std::bad_alloc const &) {
-      // Defensive fallback for future worker additions: callbacks still follow
-      // confirmed retirement, even when a fault is injected after arm().
-      finish_all(active, std::current_exception());
-    }
-#endif
+    wait_next();
   }
 }
 

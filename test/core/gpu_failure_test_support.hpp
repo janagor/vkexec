@@ -1,11 +1,10 @@
 #ifndef VKEXEC_TEST_GPU_FAILURE_TEST_SUPPORT_HPP
 #define VKEXEC_TEST_GPU_FAILURE_TEST_SUPPORT_HPP
 
-#include "command_buffer.hpp"
 #include "test_helpers.hpp"
+#include "vulkan_semaphore.hpp"
 
 #include <vkexec/config.hpp>
-#include <vkexec/detail/submission.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
@@ -68,7 +67,6 @@ template<class Value> [[nodiscard]] auto environment_number(char const *name, Va
 
 constexpr auto completion_timeout = std::chrono::seconds(5);
 constexpr int one_completion = 1;
-constexpr int max_terminal_signals = 16;
 constexpr int stress_threads = 4;
 constexpr int expected_branch_submits = 2;
 constexpr int default_stress_iterations = 8;
@@ -82,9 +80,7 @@ inline std::atomic<int> retirement_wait_calls{ 0 };
 inline std::atomic<int> retirement_wait_failures{ 0 };
 
 [[nodiscard]] inline auto VKAPI_CALL scripted_retirement_wait(VkDevice /*device*/,
-  std::uint32_t /*count*/,
-  VkFence const * /*fences*/,
-  VkBool32 /*wait_all*/,
+  VkSemaphoreWaitInfo const * /*info*/,
   std::uint64_t /*timeout*/) -> VkResult
 {
   int const call = retirement_wait_calls.fetch_add(1, std::memory_order_relaxed);
@@ -92,9 +88,7 @@ inline std::atomic<int> retirement_wait_failures{ 0 };
 }
 
 [[nodiscard]] inline auto VKAPI_CALL lost_retirement_wait(VkDevice /*device*/,
-  std::uint32_t /*count*/,
-  VkFence const * /*fences*/,
-  VkBool32 /*wait_all*/,
+  VkSemaphoreWaitInfo const * /*info*/,
   std::uint64_t /*timeout*/) -> VkResult
 { return VK_ERROR_DEVICE_LOST; }
 
@@ -108,16 +102,20 @@ struct terminal_counts
 #if VKEXEC_HAS_EXCEPTIONS
   std::exception_ptr exception_;
 #endif
-  std::counting_semaphore<max_terminal_signals> done_{ 0 };
+  std::shared_ptr<std::binary_semaphore> done_ = std::make_shared<std::binary_semaphore>(0);
 
   auto signal(std::atomic<int> &counter) noexcept -> void
   {
+    // The waiting test can tear down its receiver as soon as it acquires.
+    // Keep the semaphore alive until this release returns.
+    auto done = done_;
     counter.fetch_add(1, std::memory_order_relaxed);
     if (completions_.fetch_add(1, std::memory_order_acq_rel) != 0) { std::terminate(); }
-    done_.release();
+    done->release();
   }
 
-  [[nodiscard]] auto wait() -> bool { return done_.try_acquire_for(completion_timeout); }
+  [[nodiscard]] auto wait(std::chrono::milliseconds timeout = completion_timeout) -> bool
+  { return done_->try_acquire_for(timeout); }
   [[nodiscard]] auto exactly_one() const noexcept -> bool
   { return completions_.load(std::memory_order_acquire) == one_completion; }
 };
@@ -173,10 +171,12 @@ struct submit_gate
 inline std::atomic<submit_gate *> active_gate{ nullptr };
 inline thread_local submit_gate *thread_gate = nullptr;
 
-inline auto checkpoint_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo const *submits, VkFence fence)
-  -> VkResult
+inline auto VKAPI_CALL checkpoint_submit(VkQueue queue,
+  std::uint32_t count,
+  VkSubmitInfo2 const *submits,
+  VkFence fence) -> VkResult
 {
-  VkResult const result = vkQueueSubmit(queue, count, submits, fence);
+  VkResult const result = vkQueueSubmit2(queue, count, submits, fence);
   auto *gate =
     thread_gate != nullptr ? std::exchange(thread_gate, nullptr) : active_gate.load(std::memory_order_acquire);
   if (gate && result == VK_SUCCESS) {
@@ -213,73 +213,53 @@ struct failing_record_step
   return stdexec::schedule(ctx.get_scheduler()) | vkexec::record([](VkCommandBuffer) {});
 }
 
-[[nodiscard]] inline auto recorded_command(vkexec::queue_context &ctx) -> vkexec::test::command_buffer
+inline constexpr std::uint64_t gate_open = 1;
+
+[[nodiscard]] inline auto wait_recording(vkexec::queue_context &ctx, VkSemaphore gate)
 {
-  vkexec::test::command_buffer command{ ctx.device() };
-  REQUIRE(command.begin(ctx.queue_family()) == VK_SUCCESS);
-  REQUIRE(vkEndCommandBuffer(command.cmd_) == VK_SUCCESS);
-  return command;
+  std::array const waits{ vkexec::semaphore_op{
+    .semaphore = gate, .value = gate_open, .stage_mask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT } };
+  return stdexec::schedule(ctx.get_scheduler()) | vkexec::record([](VkCommandBuffer) {}, { .waits = waits });
 }
 
-inline std::atomic<VkResult> injected_submit_result{ VK_ERROR_DEVICE_LOST };
-
-[[nodiscard]] inline auto event_blocked_scope(vkexec::queue_context &ctx, VkEvent gate) -> vkexec::test::command_buffer
+[[nodiscard]] inline auto submit_blocker(vkexec::queue_context &ctx, VkSemaphore gate) -> VkResult
 {
-  vkexec::test::command_buffer scope{ ctx.device() };
-  REQUIRE(scope.begin(ctx.queue_family()) == VK_SUCCESS);
-  vkCmdWaitEvents(scope.cmd_,
-    1,
-    &gate,
-    VK_PIPELINE_STAGE_HOST_BIT,
-    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-    0,
-    nullptr,
-    0,
-    nullptr,
-    0,
-    nullptr);
-  REQUIRE(vkEndCommandBuffer(scope.cmd_) == VK_SUCCESS);
-  return scope;
+  VkSemaphoreSubmitInfo const wait{ .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+    .pNext = nullptr,
+    .semaphore = gate,
+    .value = gate_open,
+    .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+    .deviceIndex = 0 };
+  VkSubmitInfo2 info{};
+  info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+  info.waitSemaphoreInfoCount = 1;
+  info.pWaitSemaphoreInfos = &wait;
+  auto const lock = ctx.lock_queue();
+  return vkQueueSubmit2(ctx.queue(), 1, &info, VK_NULL_HANDLE);
 }
 
-inline std::atomic<int> branch_submit_calls{ 0 };
-inline std::atomic<int> branch_accepted_submits{ 0 };
-inline std::atomic<int> branch_rejected_submits{ 0 };
+inline std::atomic<VkResult> injected_submit_result{ VK_ERROR_OUT_OF_HOST_MEMORY };
 
-[[nodiscard]] inline auto
-  fail_second_submit(VkQueue queue, std::uint32_t count, VkSubmitInfo const *submits, VkFence fence) -> VkResult
-{
-  if (branch_submit_calls.fetch_add(1, std::memory_order_relaxed) == 0) {
-    VkResult const result = vkQueueSubmit(queue, count, submits, fence);
-    if (result == VK_SUCCESS) { branch_accepted_submits.fetch_add(1, std::memory_order_relaxed); }
-    return result;
-  }
-  branch_rejected_submits.fetch_add(1, std::memory_order_relaxed);
-  return VK_ERROR_DEVICE_LOST;
-}
-
-[[nodiscard]] inline auto
-  failing_submit(VkQueue /*queue*/, std::uint32_t /*count*/, VkSubmitInfo const * /*submits*/, VkFence /*fence*/)
-    -> VkResult
+[[nodiscard]] inline auto VKAPI_CALL failing_submit(VkQueue /*queue*/,
+  std::uint32_t /*count*/,
+  VkSubmitInfo2 const * /*submits*/,
+  VkFence /*fence*/) -> VkResult
 { return injected_submit_result.load(std::memory_order_relaxed); }
 
 inline std::atomic<int> wait_failures{ 0 };
 inline std::atomic<VkResult> injected_wait_result{ VK_ERROR_DEVICE_LOST };
 inline std::atomic<std::binary_semaphore *> wait_failure_seen{ nullptr };
 
-[[nodiscard]] inline auto
-  fail_wait_once(VkDevice device, std::uint32_t count, VkFence const *fences, VkBool32 wait_all, std::uint64_t timeout)
-    -> VkResult
+[[nodiscard]] inline auto VKAPI_CALL fail_wait_once(VkDevice device,
+  VkSemaphoreWaitInfo const *info,
+  std::uint64_t timeout) -> VkResult
 {
   if (wait_failures.fetch_add(1, std::memory_order_relaxed) == 0) {
     if (auto *checkpoint = wait_failure_seen.load(std::memory_order_acquire)) { checkpoint->release(); }
     return injected_wait_result.load(std::memory_order_relaxed);
   }
-  return vkWaitForFences(device, count, fences, wait_all, timeout);
+  return vkWaitSemaphores(device, info, timeout);
 }
-
-[[nodiscard]] inline auto fail_fence_status(VkDevice /*device*/, VkFence /*fence*/) -> VkResult
-{ return VK_ERROR_DEVICE_LOST; }
 
 #if VKEXEC_HAS_EXCEPTIONS
 [[nodiscard]] inline auto fail_enqueue() -> bool { return true; }

@@ -17,7 +17,6 @@
 #include <vkexec/error.hpp>
 #include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 
 #include <stdexec/execution.hpp>

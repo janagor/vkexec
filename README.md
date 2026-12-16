@@ -31,7 +31,8 @@ Keep borrowed handles valid through GPU completion. The [compiled compute exampl
 - Adjacent compatible recordings run in order in one command buffer and submit once.
 - Developers supply barriers, image layout transitions, and cross-submission synchronization explicitly.
 - `start()` queues native recording and submission on the context host agent. Value completion follows GPU retirement.
-- A standalone `schedule` sender submits a fenced marker to its queue and completes after it retires.
+- A standalone `schedule` sender submits a queue marker and completes after it retires.
+- Supply external binary and timeline semaphore dependencies with [submission options](docs/architecture/synchronization.md).
 - `stdexec::sync_wait()` is an explicit blocking boundary.
 
 ## What vkexec provides

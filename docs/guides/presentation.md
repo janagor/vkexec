@@ -10,7 +10,7 @@ The triangle example waits for the image-acquisition fence, records on the graph
 :end-at: win.wait_idle();
 ```
 
-The async compute example submits its split-queue work with explicit binary semaphore dependencies. Presentation waits on the semaphore assigned to that swapchain image. The example reuses the semaphore only after reacquiring the image and waiting for acquisition. A presentation call returning successfully does not establish that the presentation engine has finished using the image or its semaphore.
+The async compute example uses `record(commands, options)` to signal a binary semaphore in its single-queue path. Its split-queue path uses explicit Vulkan submissions under the corresponding queue locks. Presentation waits on the semaphore assigned to that swapchain image. The example reuses the semaphore only after reacquiring the image and waiting for acquisition. A presentation call returning successfully does not establish that the presentation engine has finished using the image or its semaphore.
 
 At shutdown the example uses the legacy device-idle fallback for the remaining swapchains and present semaphores. Presentation can outlive device idle, so this fallback is best effort. Applications that need that guarantee at shutdown can use present fences from swapchain maintenance1. See [Swapchain Recreation](https://docs.vulkan.org/samples/latest/samples/api/swapchain_recreation/README.html#_swapchain_recreation).
 

@@ -64,6 +64,8 @@ foreach(include_directory IN LISTS vkexec_headers)
           vkexec/descriptor_strategy.hpp
           vkexec/pipeline.hpp
           vkexec/push.hpp
+          vkexec/queue_submit.hpp
+          vkexec/detail/submission.hpp
           vkexec/resource_table.hpp
           vkexec/schema_pass.hpp
           vkexec/record_into.hpp

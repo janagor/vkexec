@@ -8,7 +8,6 @@
 #include <vkexec/error.hpp>
 #include <vkexec/error_helpers.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/queue_submit.hpp>
 #include <vkexec/result.hpp>
 #include <vkexec_profiling/profiler.hpp>
 

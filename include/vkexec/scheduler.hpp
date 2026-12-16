@@ -26,7 +26,10 @@ class scheduler;
 namespace detail {
   struct scheduler_access;
   [[nodiscard]] auto post_host(queue_context *ctx, host_task_fn task) -> status;
-  [[nodiscard]] auto submit_fenced(queue_context &ctx, VkCommandBuffer cmd, stop_fn stop, done_fn done) -> status;
+  // False means stop was observed at the submission decision.
+  [[nodiscard]] auto
+    submit_recording(queue_context &ctx, VkCommandBuffer cmd, submission_sync sync, stop_fn stop, done_fn done)
+      -> result<bool>;
 
 #if VKEXEC_HAS_EXCEPTIONS
   using execution_completion_signatures = stdexec::completion_signatures<stdexec::set_value_t(),
@@ -38,7 +41,7 @@ namespace detail {
     stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_error_t(error), stdexec::set_stopped_t()>;
 #endif
 
-  template<class Receiver> auto deliver_fence_error(Receiver &receiver, fence_error failure) noexcept -> void
+  template<class Receiver> auto deliver_completion_error(Receiver &receiver, completion_error failure) noexcept -> void
   {
     if (auto *code = std::get_if<std::error_code>(&failure)) {
       stdexec::set_error(std::move(receiver), error{ .code_ = *code, .detail_ = {} });
@@ -115,7 +118,7 @@ struct scheduler_env
  * Sender produced by `scheduler::schedule()`.
  *
  * A pre-requested stop completes inline with `set_stopped`. Otherwise the host
- * agent submits a fenced queue marker and delivers `set_value` after retirement.
+ * agent submits a queue marker and delivers `set_value` after timeline retirement.
  * An empty internal state completes with an invalid argument error.
  * A pre-requested stop takes precedence. No scheduling guarantee is made for
  * `set_error` or `set_stopped`.
@@ -154,13 +157,16 @@ struct schedule_sender
 #if VKEXEC_HAS_EXCEPTIONS
       try {
 #endif
-        auto result = detail::submit_fenced(*state_,
+        auto result = detail::submit_recording(*state_,
           VK_NULL_HANDLE,
+          {},
           detail::observe_stop(token),
-          [this](std::optional<detail::fence_error> &&failure, bool stopped) noexcept -> void {
-            finish(std::move(failure), stopped);
-          });
-        if (!result) { stdexec::set_error(std::move(receiver_), std::move(result.error())); }
+          [this](std::optional<detail::completion_error> &&failure) noexcept -> void { finish(std::move(failure)); });
+        if (!result) {
+          stdexec::set_error(std::move(receiver_), std::move(result.error()));
+        } else if (!*result) {
+          stdexec::set_stopped(std::move(receiver_));
+        }
 #if VKEXEC_HAS_EXCEPTIONS
       } catch (...) {
         stdexec::set_error(std::move(receiver_), std::current_exception());
@@ -168,12 +174,10 @@ struct schedule_sender
 #endif
     }
 
-    auto finish(std::optional<detail::fence_error> failure, bool stopped) noexcept -> void
+    auto finish(std::optional<detail::completion_error> failure) noexcept -> void
     {
       if (failure) {
-        detail::deliver_fence_error(receiver_, std::move(*failure));
-      } else if (stopped) {
-        stdexec::set_stopped(std::move(receiver_));
+        detail::deliver_completion_error(receiver_, std::move(*failure));
       } else {
         detail::dispatch_host(state_, receiver_, [this]() noexcept -> void {
           if (detail::receiver_stop_requested(receiver_)) {

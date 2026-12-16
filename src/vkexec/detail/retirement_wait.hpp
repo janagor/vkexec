@@ -8,22 +8,20 @@
 
 namespace vkexec::detail {
 
-// Cleanup cannot release Vulkan loans until a wait succeeds or the device is lost.
-// Repeated ordinary failures leave retirement unknown and terminate the process.
-// The attempt count bounds retries, not elapsed time: each Vulkan wait can block.
+// A wait error is not proof of retirement. Retry the real wait on the
+// exceptional path before releasing Vulkan resources. Persistent failures
+// leave retirement unknown.
 inline constexpr std::uint32_t retirement_wait_attempts = 3;
 
 [[nodiscard]] inline auto wait_for_retirement(VkDevice device,
-  std::uint32_t count,
-  VkFence const *fences,
-  PFN_vkWaitForFences wait = vkWaitForFences) noexcept -> VkResult
+  VkSemaphoreWaitInfo const &info,
+  PFN_vkWaitSemaphores wait = vkWaitSemaphores) noexcept -> VkResult
 {
   VkResult first_failure = VK_SUCCESS;
   for (std::uint32_t attempt = 0; attempt < retirement_wait_attempts; ++attempt) {
-    VkResult const result = wait(device, count, fences, VK_TRUE, UINT64_MAX);
-    if (result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST) {
-      return first_failure == VK_SUCCESS ? result : first_failure;
-    }
+    VkResult const result = wait(device, &info, UINT64_MAX);
+    if (result == VK_ERROR_DEVICE_LOST) { return result; }
+    if (result == VK_SUCCESS) { return first_failure; }
     if (first_failure == VK_SUCCESS) { first_failure = result; }
   }
   std::terminate();

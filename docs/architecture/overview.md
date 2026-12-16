@@ -14,7 +14,7 @@ stdexec sender pipeline
     -> ordered recording callbacks
     -> connect() / operation state
     -> start() / command recording and queue submission
-    -> GPU / fence completion
+    -> GPU / timeline completion
     -> context host agent
     -> optional profiling results
     -> set_value / set_error / set_stopped

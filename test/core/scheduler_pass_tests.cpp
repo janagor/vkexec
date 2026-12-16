@@ -16,7 +16,6 @@
 #include "test_helpers.hpp"
 #include "vkexec/pass.hpp"
 #include "vkexec/queue_context.hpp"
-#include "vkexec/queue_submit.hpp"// IWYU pragma: keep
 #include "vkexec/scheduler.hpp"
 
 namespace vkexec {

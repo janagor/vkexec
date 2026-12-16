@@ -23,6 +23,7 @@ auto submit_scope::open(queue_context &host) -> result<submit_scope>
   VkCommandBuffer cmd_buf{ VK_NULL_HANDLE };
   if (VkResult const result = dispatch_allocate_command_buffers(host.device(), &allocate_info, &cmd_buf);
     result != VK_SUCCESS) {
+    host.observe_result(result);
     host.release_command_pool(pool);
     return fail(result, "vkAllocateCommandBuffers failed");
   }
@@ -31,6 +32,7 @@ auto submit_scope::open(queue_context &host) -> result<submit_scope>
   begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
   begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   if (VkResult const result = vkBeginCommandBuffer(cmd_buf, &begin); result != VK_SUCCESS) {
+    host.observe_result(result);
     vkFreeCommandBuffers(host.device(), pool, 1, &cmd_buf);
     host.release_command_pool(pool);
     return fail(result, "vkBeginCommandBuffer failed");
@@ -48,6 +50,7 @@ auto submit_scope::end_recording() -> status
 {
   if (cmd_ == VK_NULL_HANDLE) { return fail(std::errc::invalid_argument, "submit_scope has no command buffer"); }
   if (VkResult const result = vkEndCommandBuffer(cmd_); result != VK_SUCCESS) {
+    state_->observe_result(result);
     return fail(result, "vkEndCommandBuffer failed");
   }
   return {};

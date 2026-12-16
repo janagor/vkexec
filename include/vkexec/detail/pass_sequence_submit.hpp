@@ -58,15 +58,17 @@ template<class StepStorage, class Receiver> struct pass_sequence_op_state
         stdexec::set_stopped(std::move(receiver_));
         return;
       }
-      auto submitted = submit_fenced(*state_,
+      auto submitted = submit_recording(*state_,
         scope_.cmd_,
+        batch_sync(steps_),
         observe_stop(token),
-        [this](std::optional<fence_error> &&failure, bool stopped) noexcept -> void {
-          finish(std::move(failure), stopped);
-        });
+        [this](std::optional<completion_error> &&failure) noexcept -> void { finish(std::move(failure)); });
       if (!submitted) {
         scope_.release();
         stdexec::set_error(std::move(receiver_), std::move(submitted.error()));
+      } else if (!*submitted) {
+        scope_.release();
+        stdexec::set_stopped(std::move(receiver_));
       }
 #if VKEXEC_HAS_EXCEPTIONS
     } catch (...) {
@@ -76,13 +78,11 @@ template<class StepStorage, class Receiver> struct pass_sequence_op_state
 #endif
   }
 
-  auto finish(std::optional<fence_error> failure, bool stopped) noexcept -> void
+  auto finish(std::optional<completion_error> failure) noexcept -> void
   {
     scope_.release();
     if (failure) {
-      deliver_fence_error(receiver_, std::move(*failure));
-    } else if (stopped) {
-      stdexec::set_stopped(std::move(receiver_));
+      deliver_completion_error(receiver_, std::move(*failure));
     } else {
       dispatch_host(state_, receiver_, [this]() noexcept -> void { complete(); });
     }
@@ -90,15 +90,15 @@ template<class StepStorage, class Receiver> struct pass_sequence_op_state
 
   auto complete() noexcept -> void
   {
-    if (receiver_stop_requested(receiver_)) {
-      stdexec::set_stopped(std::move(receiver_));
-      return;
-    }
 #if VKEXEC_HAS_EXCEPTIONS
     try {
 #endif
       if (auto completed = run_after_gpu(steps_); !completed) {
         stdexec::set_error(std::move(receiver_), std::move(completed.error()));
+        return;
+      }
+      if (receiver_stop_requested(receiver_)) {
+        stdexec::set_stopped(std::move(receiver_));
         return;
       }
       commit_after_gpu(steps_);
