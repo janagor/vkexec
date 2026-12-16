@@ -12,6 +12,7 @@
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan.h>
 
+#include <chrono>
 #include <concepts>
 #include <cstdint>
 #include <memory>
@@ -38,8 +39,9 @@ namespace detail {
  * Owns command pools and execution workers for one borrowed Vulkan queue.
  *
  * The caller supplies a Vulkan 1.3 device with synchronization2 and timeline
- * semaphores enabled, an unprotected command-capable queue from that device,
- * and its actual queue family index. The queue must support the recorded commands.
+ * semaphores enabled, an unprotected queue from that device, and its actual
+ * queue family index. Scheduling and recording require a command-capable
+ * queue. The queue must support the recorded commands.
  * Vulkan calls use the loader's ordinary device dispatch.
  *
  * Only one context may manage the same VkQueue at a time. Library queue calls
@@ -56,7 +58,8 @@ class queue_context
 {
   friend struct detail::context_access;
   friend struct detail::submit_scope;
-  friend auto detail::post_host(queue_context *ctx, detail::host_task_fn task) -> status;
+  friend auto detail::post_host(queue_context *ctx, detail::host_task_fn task, std::chrono::milliseconds delay)
+    -> status;
   friend auto detail::submit_recording(queue_context &ctx,
     VkCommandBuffer cmd,
     detail::submission_sync sync,
@@ -102,6 +105,9 @@ namespace detail {
 
     [[nodiscard]] static auto host_agent_thread_id(queue_context const &ctx) noexcept -> std::thread::id
     { return ctx.host_agent_thread_id(); }
+
+    [[nodiscard]] static auto device_lost(queue_context const &ctx) noexcept -> bool;
+    static auto observe_result(queue_context &ctx, VkResult result) noexcept -> void { ctx.observe_result(result); }
   };
 }// namespace detail
 }// namespace vkexec

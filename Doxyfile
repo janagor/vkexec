@@ -1,6 +1,6 @@
 PROJECT_NAME           = vkexec
 OUTPUT_DIRECTORY       = docs/_build/doxygen
-INPUT                  = include/vkexec
+INPUT                  = include/vkexec include/vkexec_wsi
 FILE_PATTERNS          = *.hpp
 RECURSIVE              = YES
 EXCLUDE_PATTERNS       = */detail/* */common/*

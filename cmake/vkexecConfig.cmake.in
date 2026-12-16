@@ -35,4 +35,8 @@ endif()
 find_dependency(stdexec CONFIG)
 
 include("${CMAKE_CURRENT_LIST_DIR}/vkexecTargets.cmake")
+set(vkexec_wsi_FOUND FALSE)
+if(TARGET vkexec::wsi)
+  set(vkexec_wsi_FOUND TRUE)
+endif()
 check_required_components(vkexec)

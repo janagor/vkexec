@@ -48,6 +48,7 @@ Applications create pipelines and descriptors, allocate resources, and record re
 |---|---|
 | `vkexec::vkexec` | Core Vulkan execution |
 | `vkexec::profiling` | Optional GPU timestamp profiling |
+| `vkexec::wsi` | Optional image acquisition and presentation over caller-owned swapchains |
 
 The [module architecture](docs/architecture/modules.md) explains their boundaries; CMake target definitions are authoritative for build options and dependencies.
 
@@ -57,6 +58,8 @@ The same `vkexec::*` target names are available from a source checkout and an in
 find_package(vkexec CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vkexec::vkexec)
 ```
+
+Configure with `-Dvkexec_BUILD_WSI=ON` and link `vkexec::wsi` to compose acquisition and presentation with native recordings. See the [presentation guide](docs/guides/presentation.md).
 
 The opt-in [custom allocator example](examples/custom_allocator/README.md) demonstrates using VMA from application code. Fetched dependencies with upstream install rules are installed alongside vkexec. Externally supplied dependencies remain external; consumers also need the ordinary platform Vulkan SDK or loader development files.
 

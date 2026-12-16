@@ -133,6 +133,7 @@ struct glfw_window::state
   vkb::Device device_{};
   std::optional<queue_context> context_;
   std::optional<queue_context> compute_context_;
+  std::optional<queue_context> present_context_;
   VkQueue present_{ VK_NULL_HANDLE };
   vkb::Swapchain swapchain_{};
   VkRenderPass pass_{ VK_NULL_HANDLE };
@@ -148,6 +149,14 @@ struct glfw_window::state
   bool use_render_pass_{ true };
   bool async_present_{ false };
 
+  [[nodiscard]] auto context_for_present() noexcept -> queue_context *
+  {
+    if (present_context_) { return &*present_context_; }
+    if (context_ && context_->queue() == present_) { return &*context_; }
+    if (compute_context_ && compute_context_->queue() == present_) { return &*compute_context_; }
+    return nullptr;
+  }
+
   ~state()
   {
     if (device_.device != VK_NULL_HANDLE) {
@@ -160,6 +169,7 @@ struct glfw_window::state
       if (pass_ != VK_NULL_HANDLE) { vkDestroyRenderPass(device_.device, pass_, nullptr); }
       if (acquisition_ != VK_NULL_HANDLE) { vkDestroyFence(device_.device, acquisition_, nullptr); }
     }
+    present_context_.reset();
     compute_context_.reset();
     context_.reset();
     if (device_.device != VK_NULL_HANDLE) { vkb::destroy_device(device_); }
@@ -261,12 +271,17 @@ struct glfw_window::state
       auto const [compute, family] = take(device_.get_queue_and_index(vkb::QueueType::compute), "get compute queue");
       if (family != graphics_family) { compute_context_.emplace(device_.device, compute, family); }
     }
-    present_ = take(device_.get_queue(vkb::QueueType::present), "get presentation queue");
+    auto const [present, present_family] =
+      take(device_.get_queue_and_index(vkb::QueueType::present), "get presentation queue");
+    present_ = present;
     context_.emplace(device_.device, graphics, graphics_family);
+    if (cfg.wsi_senders_ && present_ != graphics && (!compute_context_ || present_ != compute_context_->queue())) {
+      present_context_.emplace(device_.device, present_, present_family);
+    }
 
     if (cfg.depth_) { depth_format_ = select_depth_format(physical_device.physical_device); }
     use_render_pass_ = !cfg.dynamic_rendering_;
-    async_present_ = cfg.async_present_;
+    async_present_ = cfg.async_present_ || cfg.wsi_senders_;
     VkFenceCreateInfo fence_info{};
     fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     check_vk(vkCreateFence(device_.device, &fence_info, nullptr, &acquisition_), "vkCreateFence");
@@ -359,10 +374,21 @@ auto glfw_window::physical_device() const noexcept -> VkPhysicalDevice
 { return state_->device_.physical_device.physical_device; }
 auto glfw_window::compute_context() const noexcept -> queue_context &
 { return state_->compute_context_ ? *state_->compute_context_ : ctx(); }
+auto glfw_window::present_context() const noexcept -> queue_context &
+{
+  auto *const context = state_->context_for_present();
+  assert(context != nullptr);
+  return *context;
+}
 auto glfw_window::native_window() const noexcept -> GLFWwindow * { return state_->window_; }
 auto glfw_window::should_close() const noexcept -> bool { return glfwWindowShouldClose(native_window()) == GLFW_TRUE; }
 auto glfw_window::extent() const noexcept -> VkExtent2D { return state_->swapchain_.extent; }
 auto glfw_window::render_pass() const noexcept -> VkRenderPass { return state_->pass_; }
+auto glfw_window::swapchain() const noexcept -> VkSwapchainKHR { return state_->swapchain_.swapchain; }
+auto glfw_window::framebuffer_ready() const noexcept -> bool
+{ return state_->framebuffer_extent_.width != 0 && state_->framebuffer_extent_.height != 0; }
+auto glfw_window::image_at(std::uint32_t index) const -> swapchain_image { return state_->images_.at(index).color_; }
+auto glfw_window::request_recreation() noexcept -> void { state_->recreate_ = true; }
 
 auto glfw_window::wait_idle() const -> void { check_vk(vkDeviceWaitIdle(ctx().device()), "vkDeviceWaitIdle"); }
 
@@ -386,13 +412,13 @@ auto glfw_window::poll_events() -> void
 
 auto glfw_window::acquire() -> std::optional<swapchain_image>
 {
-  if (state_->framebuffer_extent_.width == 0 || state_->framebuffer_extent_.height == 0) { return std::nullopt; }
+  if (!framebuffer_ready()) { return std::nullopt; }
   auto *const device = ctx().device();
   std::uint32_t index{};
   VkResult const acquired = vkAcquireNextImageKHR(
     device, state_->swapchain_.swapchain, UINT64_MAX, VK_NULL_HANDLE, state_->acquisition_, &index);
   if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
-    state_->recreate_ = true;
+    request_recreation();
     return std::nullopt;
   }
   // A suboptimal image is still usable. Recreate on a framebuffer change
@@ -401,6 +427,12 @@ auto glfw_window::acquire() -> std::optional<swapchain_image>
 
   check_vk(vkWaitForFences(device, 1, &state_->acquisition_, VK_TRUE, UINT64_MAX), "wait for image acquisition");
   check_vk(vkResetFences(device, 1, &state_->acquisition_), "reset image acquisition fence");
+  acquired_ready(index);
+  return image_at(index);
+}
+
+auto glfw_window::acquired_ready(std::uint32_t index) noexcept -> void
+{
   // The replacement has finished its first presentation once that image comes
   // back. This also retires any generations replaced before their first image
   // could be reacquired.
@@ -408,7 +440,6 @@ auto glfw_window::acquire() -> std::optional<swapchain_image>
     state_->destroy_retired_swapchains();
     state_->first_presented_image_.reset();
   }
-  return state_->images_.at(index).color_;
 }
 
 auto glfw_window::present(swapchain_image const &image, VkSemaphore wait) -> void
@@ -421,24 +452,23 @@ auto glfw_window::present(swapchain_image const &image, VkSemaphore wait) -> voi
   info.pSwapchains = &state_->swapchain_.swapchain;
   info.pImageIndices = &image.index_;
   VkResult const presented = [&]() -> VkResult {
-    auto &graphics = ctx();
-    if (state_->present_ == graphics.queue()) {
-      auto const lock = graphics.lock_queue();
-      return vkQueuePresentKHR(state_->present_, &info);
-    }
-    auto &compute = compute_context();
-    if (state_->present_ == compute.queue()) {
-      auto const lock = compute.lock_queue();
+    if (auto *const context = state_->context_for_present()) {
+      auto const lock = context->lock_queue();
       return vkQueuePresentKHR(state_->present_, &info);
     }
     return vkQueuePresentKHR(state_->present_, &info);
   }();
-  if (presented == VK_ERROR_OUT_OF_DATE_KHR) {
-    state_->recreate_ = true;
+  present_finished(image.index_, presented);
+}
+
+auto glfw_window::present_finished(std::uint32_t index, VkResult status) -> void
+{
+  if (status == VK_ERROR_OUT_OF_DATE_KHR) {
+    request_recreation();
     return;
   }
-  if (presented != VK_SUBOPTIMAL_KHR) { check_vk(presented, "vkQueuePresentKHR"); }
-  if (!state_->retired_.empty() && !state_->first_presented_image_) { state_->first_presented_image_ = image.index_; }
+  if (status != VK_SUBOPTIMAL_KHR) { check_vk(status, "vkQueuePresentKHR"); }
+  if (!state_->retired_.empty() && !state_->first_presented_image_) { state_->first_presented_image_ = index; }
 }
 
 }// namespace vkexec::examples

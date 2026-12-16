@@ -82,6 +82,19 @@ if(vkexec_BUILD_PROFILING)
            FILES
            ${VKEXEC_PROFILING_HEADERS})
 endif()
+if(vkexec_BUILD_WSI)
+  set(VKEXEC_WSI_HEADER "${PROJECT_SOURCE_DIR}/include/vkexec_wsi/wsi.hpp")
+  target_sources(
+    vkexec_wsi
+    PUBLIC FILE_SET
+           public_headers
+           TYPE
+           HEADERS
+           BASE_DIRS
+           "${PROJECT_SOURCE_DIR}/include"
+           FILES
+           "${VKEXEC_WSI_HEADER}")
+endif()
 if(vkexec_NEEDS_NATIVE_DEVICE_SETUP)
   add_library(vkexec_example_device STATIC examples/native_device.cpp)
   target_include_directories(vkexec_example_device PUBLIC "${PROJECT_SOURCE_DIR}/examples")
@@ -123,7 +136,7 @@ if(PROJECT_IS_TOP_LEVEL)
       COMMAND
         "${CMAKE_COMMAND}" "-DVKEXEC_SOURCE_DIR=${vkexec_SOURCE_DIR}" "-DVKEXEC_BINARY_DIR=${vkexec_BINARY_DIR}"
         "-DCONSUMER_SOURCE_DIR=${vkexec_SOURCE_DIR}/test/fixtures/install_consumer" "-DVKEXEC_CONFIG=$<CONFIG>"
-        "-DVKEXEC_EXPECT_PROFILING=${vkexec_BUILD_PROFILING}"
+        "-DVKEXEC_EXPECT_PROFILING=${vkexec_BUILD_PROFILING}" "-DVKEXEC_EXPECT_WSI=${vkexec_BUILD_WSI}"
         "-DVKEXEC_EXPECT_SHARED=${BUILD_SHARED_LIBS}" "-DVKEXEC_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
         "-DVKEXEC_CXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DVKEXEC_GENERATOR=${CMAKE_GENERATOR}"
         "-DVKEXEC_GENERATOR_IS_MULTI_CONFIG=${VKEXEC_GENERATOR_IS_MULTI_CONFIG}"
@@ -167,6 +180,9 @@ if(PROJECT_IS_TOP_LEVEL)
     set(VKEXEC_INSTALL_TARGETS vkexec)
     if(vkexec_BUILD_PROFILING)
       list(APPEND VKEXEC_INSTALL_TARGETS vkexec_profiling)
+    endif()
+    if(vkexec_BUILD_WSI)
+      list(APPEND VKEXEC_INSTALL_TARGETS vkexec_wsi)
     endif()
     # The vkexec export contains only vkexec-owned public targets. Third-party
     # dependencies are restored by vkexecConfig.cmake through their own packages.
