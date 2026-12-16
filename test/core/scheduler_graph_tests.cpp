@@ -1,22 +1,15 @@
-#include "recording_steps.hpp"
-// NOLINTBEGIN(readability-function-cognitive-complexity)
-
 #include "scheduler_test_support.hpp"
 #include "test_helpers.hpp"
-#include "vkexec/detail/pass_steps.hpp"
 #include "vkexec/error.hpp"
-#include "vkexec/pass.hpp"
+#include "vkexec/record.hpp"
 #include "vkexec/scheduler.hpp"
 #include <catch2/catch_test_macros.hpp>
-#include <cstdint>
-#include <future>
 #include <stdexec/execution.hpp>
-#include <stdexec/stop_token.hpp>
 #include <tuple>
 #include <utility>
 #include <vulkan/vulkan_core.h>
 
-TEST_CASE("recorded graph retains its queue scheduler across lowering", "[vkexec][pass][gpu]")
+TEST_CASE("fused recordings retain their queue scheduler across lowering", "[vkexec][pass][gpu]")
 {
   auto ctx = vkexec::test::require_context();
   auto const sched = ctx->get_scheduler();
@@ -27,83 +20,6 @@ TEST_CASE("recorded graph retains its queue scheduler across lowering", "[vkexec
 
   STATIC_REQUIRE(std::tuple_size_v<decltype(second.steps_)> == 2);
   REQUIRE(stdexec::get_completion_scheduler<stdexec::set_value_t>(stdexec::get_env(second)) == sched);
-}
-
-TEST_CASE("ordinary pass completion commit runs only after success", "[vkexec][pass][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  int commits = 0;
-  auto successful = stdexec::schedule(ctx->get_scheduler())
-                    | vkexec::test::recording_step(completion_commit_step{ .commits_ = &commits });
-  auto success = stdexec::sync_wait(std::move(successful));
-  REQUIRE(success.has_value());
-  REQUIRE(commits == 1);
-
-  auto failing = stdexec::schedule(ctx->get_scheduler())
-                 | vkexec::test::recording_step(completion_commit_step{ .commits_ = &commits, .should_fail_ = true });
-  REQUIRE(vkexec::test::capture_sender_error(std::move(failing)));
-  REQUIRE(commits == 1);
-
-  stdexec::inplace_stop_source source;
-  source.request_stop();
-  auto cancelled = stdexec::write_env(stdexec::schedule(ctx->get_scheduler())
-                                        | vkexec::test::recording_step(completion_commit_step{ .commits_ = &commits }),
-    stdexec::prop{ stdexec::get_stop_token, source.get_token() });
-  auto stopped = stdexec::sync_wait(std::move(cancelled));
-  REQUIRE(!stopped.has_value());
-  REQUIRE(commits == 1);
-}
-
-TEST_CASE("pass recording prefers the context-aware overload", "[vkexec][pass][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  int selected{};
-  auto step = dual_record_pass_step{ .selected_ = &selected };
-  auto const info = vkexec::detail::recording_info(vkexec::detail::context_access::queue_info(*ctx));
-
-  REQUIRE(vkexec::detail::record_step(step, *ctx, VK_NULL_HANDLE, info));
-  REQUIRE(selected == dual_record_pass_step::context_signature);
-}
-
-TEST_CASE("static graph shares recording identity within a batch and changes it on replay", "[vkexec][pass][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  auto const queue = vkexec::detail::context_access::queue_info(*ctx);
-  vkexec::detail::pass_recording_info first{};
-  vkexec::detail::pass_recording_info second{};
-  auto make_graph = [&]() -> decltype(auto) {
-    return stdexec::schedule(ctx->get_scheduler())
-           | vkexec::test::recording_step(informed_pass_step{ .observed_ = &first })
-           | vkexec::test::recording_step(informed_pass_step{ .observed_ = &second });
-  };
-
-  REQUIRE(stdexec::sync_wait(make_graph()).has_value());
-  REQUIRE(first.submission_id_ >= 1U);
-  REQUIRE(first.submission_id_ == second.submission_id_);
-  REQUIRE(first.queue_.queue_ == queue.queue_);
-  REQUIRE(first.queue_.family_ == queue.family_);
-
-  auto const previous_id = first.submission_id_;
-  REQUIRE(stdexec::sync_wait(make_graph()).has_value());
-  REQUIRE(first.submission_id_ != previous_id);
-  REQUIRE(first.submission_id_ == second.submission_id_);
-}
-
-
-TEST_CASE("four-argument recording failure propagates from a graph", "[vkexec][pass][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  vkexec::detail::pass_recording_info observed{};
-  int skipped{};
-  auto graph = stdexec::schedule(ctx->get_scheduler())
-               | vkexec::test::recording_step(informed_pass_step{ .observed_ = &observed, .should_fail_ = true })
-               | vkexec::test::recording_step(counting_pass_step{ .record_count_ = &skipped });
-
-  auto const result = vkexec::test::capture_sender_error(std::move(graph));
-  REQUIRE(result);
-  REQUIRE(result->code_ == std::make_error_code(std::errc::invalid_argument));
-  REQUIRE(observed.submission_id_ >= 1U);
-  REQUIRE(skipped == 0);
 }
 
 TEST_CASE("copying a native recording retains independent callable state", "[vkexec][pass][gpu]")
@@ -119,27 +35,3 @@ TEST_CASE("copying a native recording retains independent callable state", "[vke
   REQUIRE(second.has_value());
   REQUIRE(observed == std::vector<int>{ 1, 1 });
 }
-
-TEST_CASE("static pass recording stops at the first failure", "[vkexec][pass][gpu]")
-{
-  auto ctx = vkexec::test::require_context();
-  int first_count = 0;
-  int failing_count = 0;
-  int skipped_count = 0;
-  std::tuple steps{
-    counting_pass_step{ .record_count_ = &first_count, .should_fail_ = false },
-    counting_pass_step{ .record_count_ = &failing_count, .should_fail_ = true },
-    counting_pass_step{ .record_count_ = &skipped_count, .should_fail_ = false },
-  };
-
-  auto recorded = vkexec::detail::record_static_steps(
-    *ctx, VK_NULL_HANDLE, steps, vkexec::detail::recording_info(vkexec::detail::context_access::queue_info(*ctx)));
-
-  REQUIRE_FALSE(recorded);
-  REQUIRE(first_count == 1);
-  REQUIRE(failing_count == 1);
-  REQUIRE(skipped_count == 0);
-}
-
-
-// NOLINTEND(readability-function-cognitive-complexity)

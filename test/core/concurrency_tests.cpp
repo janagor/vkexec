@@ -3,9 +3,9 @@
 #include "test_helpers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
-#include <vkexec/pass.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
+#include <vkexec/record.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <algorithm>

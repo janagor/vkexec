@@ -3,8 +3,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <stdexec/execution.hpp>
-#include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
+#include <vkexec/record.hpp>
 #include <vkexec/scheduler.hpp>
 #include <vkexec/submission_options.hpp>
 #include <vulkan/vulkan_core.h>
@@ -21,7 +21,7 @@ template<class Sender, class Closure>
 concept can_adapt =
   requires(Sender &&sender, Closure &&closure) { std::forward<Sender>(sender) | std::forward<Closure>(closure); };
 
-using marker = vkexec::schedule_sender;
+using marker = decltype(stdexec::schedule(std::declval<vkexec::scheduler>()));
 using plain_record = decltype(vkexec::record(no_commands));
 using configured_record = decltype(vkexec::record(no_commands, {}));
 using plain_batch = decltype(std::declval<marker>() | std::declval<plain_record>());

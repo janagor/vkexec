@@ -4,8 +4,8 @@
 //! \file
 //! Internal command-buffer loan for one recording.
 
+#include <vkexec/detail/result.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
 #include <vulkan/vulkan.h>
 
 #include <utility>

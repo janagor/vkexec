@@ -22,7 +22,7 @@ target_link_libraries(
          "$<INSTALL_INTERFACE:Vulkan::Headers>"
          "$<INSTALL_INTERFACE:$<LINK_ONLY:Vulkan::Vulkan>>"
          STDEXEC::stdexec
-  PRIVATE "$<BUILD_LOCAL_INTERFACE:vkexec_warnings>")
+  PRIVATE Threads::Threads "$<BUILD_LOCAL_INTERFACE:vkexec_warnings>")
 
 target_include_directories(
   vkexec ${WARNING_GUARD}

@@ -2,9 +2,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <stdexec/execution.hpp>
-#include <vkexec/config.hpp>
-#include <vkexec/pass.hpp>
+#include <vkexec/detail/config.hpp>
 #include <vkexec/queue_context.hpp>
+#include <vkexec/record.hpp>
 #include <vkexec/scheduler.hpp>
 #include <vulkan/vulkan_core.h>
 

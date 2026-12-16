@@ -8,7 +8,7 @@
 #include "native_memory.hpp"
 #include "particle_barriers.hpp"
 
-#include <vkexec/pass.hpp>
+#include <vkexec/record.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>

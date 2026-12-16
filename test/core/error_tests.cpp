@@ -4,8 +4,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <vkexec/detail/error_helpers.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/error_helpers.hpp>
 #include <vkexec/queue_context.hpp>
 
 #include <vulkan/vulkan_core.h>
@@ -21,12 +21,13 @@
 #include <unistd.h>
 #endif
 
-TEST_CASE("make_error prefers detail over category message", "[vkexec][error]")
+TEST_CASE("an execution error prefers detail over category message", "[vkexec][error]")
 {
-  vkexec::error const with_detail = vkexec::make_error(std::errc::illegal_byte_sequence, "bad glsl");
+  vkexec::error const with_detail{ .code_ = std::make_error_code(std::errc::illegal_byte_sequence),
+    .detail_ = "bad glsl" };
   REQUIRE(with_detail.message() == "bad glsl");
 
-  vkexec::error const without_detail = vkexec::make_error(std::errc::illegal_byte_sequence);
+  vkexec::error const without_detail{ .code_ = std::make_error_code(std::errc::illegal_byte_sequence), .detail_ = {} };
   REQUIRE(without_detail.message() == std::make_error_code(std::errc::illegal_byte_sequence).message());
 }
 
@@ -62,11 +63,11 @@ TEST_CASE("nonfailure Vulkan results violate the error-code contract", "[vkexec]
 
 TEST_CASE("make_vk_error attaches optional context detail", "[vkexec][error][vulkan]")
 {
-  vkexec::error const with_context = vkexec::make_vk_error(VK_ERROR_DEVICE_LOST, "submit failed");
+  vkexec::error const with_context = vkexec::detail::make_vk_error(VK_ERROR_DEVICE_LOST, "submit failed");
   REQUIRE(with_context.code_ == vkexec::make_vk_error_code(VK_ERROR_DEVICE_LOST));
   REQUIRE(with_context.message() == "submit failed");
 
-  vkexec::error const without_context = vkexec::make_vk_error(VK_ERROR_DEVICE_LOST, {});
+  vkexec::error const without_context = vkexec::detail::make_vk_error(VK_ERROR_DEVICE_LOST, {});
   REQUIRE(without_context.message() == "device lost");
 }
 

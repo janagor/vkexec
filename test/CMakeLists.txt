@@ -164,21 +164,6 @@ if(vkexec_TEST_VALIDATION)
             VK_VALIDATION_SYNCVAL_RECORD_TIME_VALIDATION=1 $<TARGET_FILE:vkexec_sync_validation_probe>)
 endif()
 
-if(vkexec_BUILD_PROFILING)
-  vkexec_add_test_executable(
-    vkexec_profiling_tests
-    profiling
-    LIBRARIES
-    vkexec::profiling
-    vkexec_private_headers
-    SOURCES
-    profiling/timestamp_math_tests.cpp
-    profiling/query_pool_tests.cpp
-    profiling/manual_capture_tests.cpp
-    profiling/profiled_pass_tests.cpp)
-  target_sources(vkexec_profiling_tests PRIVATE profiling/chrome_trace_tests.cpp)
-endif()
-
 if(vkexec_BUILD_WSI AND vkexec_ENABLE_FAULT_TESTING)
   vkexec_add_test_executable(
     vkexec_wsi_tests
@@ -213,15 +198,6 @@ vkexec_add_test_executable(
   integration/rendering_tests.cpp
   integration/resource_barrier_tests.cpp
   integration/resource_region_tests.cpp)
-if(vkexec_BUILD_PROFILING)
-  vkexec_add_test_executable(
-    vkexec_profiling_dispatch_tests
-    profiling_dispatch
-    LIBRARIES
-    vkexec::profiling
-    SOURCES
-    profiling/compute_dispatch_tests.cpp)
-endif()
 
 # Compile each standalone public header in its own translation unit.
 # Installed implementation-tail headers are excluded explicitly below.
@@ -236,7 +212,7 @@ function(vkexec_add_header_checks name library)
     if(include_name MATCHES "^\\.\\.")
       message(FATAL_ERROR "Public header is outside vkexec include/: ${header}")
     endif()
-    # This implementation tail is included after pass.hpp defines its step types.
+    # This implementation tail is included after record.hpp defines its step types.
     if(include_name STREQUAL "vkexec/detail/pass_lowering.hpp")
       continue()
     endif()
@@ -261,9 +237,6 @@ function(vkexec_add_header_checks name library)
 endfunction()
 
 vkexec_add_header_checks(vkexec_core_header_checks vkexec::vkexec ${VKEXEC_CORE_HEADERS})
-if(vkexec_BUILD_PROFILING)
-  vkexec_add_header_checks(vkexec_profiling_header_checks vkexec::profiling ${VKEXEC_PROFILING_HEADERS})
-endif()
 if(vkexec_BUILD_WSI)
   vkexec_add_header_checks(vkexec_wsi_header_checks vkexec::wsi "${VKEXEC_WSI_HEADER}")
 endif()

@@ -2,9 +2,9 @@
 #include "native_device.hpp"
 #include "vma_allocator.hpp"
 
-#include <vkexec/pass.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
+#include <vkexec/record.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -24,9 +24,9 @@ using example::custom_allocator::vma_allocator;
 template<class A>
 concept buffer_allocator = requires(A &allocator, VkDeviceSize size, A::buffer_type const &buffer) {
   requires std::movable<typename A::buffer_type>;
-  { allocator.allocate_readback(size) } -> std::same_as<vkexec::result<typename A::buffer_type>>;
+  { allocator.allocate_readback(size) } -> std::same_as<vkexec::detail::result<typename A::buffer_type>>;
   { buffer.handle() } -> std::same_as<VkBuffer>;
-  { buffer.readback() } -> std::same_as<vkexec::result<std::span<std::byte const>>>;
+  { buffer.readback() } -> std::same_as<vkexec::detail::result<std::span<std::byte const>>>;
 };
 static_assert(buffer_allocator<vma_allocator>);
 

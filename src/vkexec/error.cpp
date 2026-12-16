@@ -1,12 +1,11 @@
 #include <vkexec/error.hpp>
 
-#include <vkexec/config.hpp>
+#include <vkexec/detail/config.hpp>
 
 #include <vulkan/vulkan_core.h>
 
 #include <string>
 #include <system_error>
-#include <utility>
 
 #ifdef VKEXEC_EXPECT_NO_EXCEPTIONS
 static_assert(VKEXEC_HAS_EXCEPTIONS == 0);
@@ -116,14 +115,6 @@ auto make_vk_error_code(int vk_result) noexcept -> std::error_code
 {
   if (vk_result >= 0) { detail::contract_violation("make_vk_error_code requires a failed VkResult"); }
   return std::error_code{ vk_result, vulkan_category() };
-}
-
-auto make_error(std::errc code, std::string detail) -> error
-{
-  return error{
-    .code_ = std::make_error_code(code),
-    .detail_ = std::move(detail),
-  };
 }
 
 }// namespace vkexec

@@ -4,7 +4,7 @@
 #include "triangle_shaders.hpp"
 
 #include <stdexec/execution.hpp>
-#include <vkexec/pass.hpp>
+#include <vkexec/record.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <cstdint>

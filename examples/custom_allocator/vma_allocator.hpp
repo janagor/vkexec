@@ -1,7 +1,7 @@
 #ifndef VKEXEC_EXAMPLES_VMA_ALLOCATOR_HPP
 #define VKEXEC_EXAMPLES_VMA_ALLOCATOR_HPP
 
-#include <vkexec/result.hpp>
+#include <vkexec/detail/result.hpp>
 
 #include <vk_mem_alloc.h>
 #include <vulkan/vulkan_core.h>
@@ -23,7 +23,7 @@ public:
   ~vma_buffer();
 
   [[nodiscard]] auto handle() const noexcept -> VkBuffer { return buffer_; }
-  [[nodiscard]] auto readback() const -> result<std::span<std::byte const>>;
+  [[nodiscard]] auto readback() const -> vkexec::detail::result<std::span<std::byte const>>;
 
 private:
   friend class vma_allocator;
@@ -48,9 +48,9 @@ public:
 
   [[nodiscard]] static auto
     make(VkInstance instance, VkPhysicalDevice physical, VkDevice device, std::uint32_t api_version)
-      -> result<vma_allocator>;
+      -> vkexec::detail::result<vma_allocator>;
 
-  [[nodiscard]] auto allocate_readback(VkDeviceSize size) const -> result<buffer_type>;
+  [[nodiscard]] auto allocate_readback(VkDeviceSize size) const -> vkexec::detail::result<buffer_type>;
 
 private:
   VmaAllocator allocator_{ VK_NULL_HANDLE };

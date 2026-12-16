@@ -3,9 +3,9 @@
 #include "native_descriptors.hpp"
 #include "native_device.hpp"
 #include "native_memory.hpp"
-#include <vkexec/pass.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
+#include <vkexec/record.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <stdexec/execution.hpp>

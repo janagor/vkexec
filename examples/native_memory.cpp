@@ -1,8 +1,8 @@
 #include "native_memory.hpp"
 
+#include <vkexec/detail/error_helpers.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/error_helpers.hpp>
-#include <vkexec/result.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -18,7 +18,7 @@ namespace vkexec::examples {
 namespace {
 
   auto memory_index(VkPhysicalDevice physical, VkMemoryRequirements const &requirements, VkMemoryPropertyFlags required)
-    -> result<std::uint32_t>
+    -> vkexec::detail::result<std::uint32_t>
   {
     VkPhysicalDeviceMemoryProperties properties{};
     vkGetPhysicalDeviceMemoryProperties(physical, &properties);
@@ -29,7 +29,7 @@ namespace {
       }
       ++index;
     }
-    return fail(std::errc::operation_not_supported, "no compatible Vulkan memory type");
+    return vkexec::detail::fail(std::errc::operation_not_supported, "no compatible Vulkan memory type");
   }
 
   auto allocate_memory(VkPhysicalDevice physical,
@@ -37,17 +37,17 @@ namespace {
     VkMemoryRequirements const &requirements,
     VkMemoryPropertyFlags required,
     void const *chain,
-    VkDeviceMemory &memory) -> status
+    VkDeviceMemory &memory) -> vkexec::detail::status
   {
     auto index = memory_index(physical, requirements, required);
-    if (!index) { return fail(index.error()); }
+    if (!index) { return vkexec::detail::fail(index.error()); }
     VkMemoryAllocateInfo const info{ .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
       .pNext = chain,
       .allocationSize = requirements.size,
       .memoryTypeIndex = *index };
     VkDeviceMemory allocation{ VK_NULL_HANDLE };
     if (auto result = vkAllocateMemory(device, &info, nullptr, &allocation); result != VK_SUCCESS) {
-      return fail(result, "vkAllocateMemory");
+      return vkexec::detail::fail(result, "vkAllocateMemory");
     }
     memory = allocation;
     return {};
@@ -83,10 +83,10 @@ auto allocated_buffer::make(VkPhysicalDevice physical,
   VkDevice device,
   VkDeviceSize bytes,
   VkBufferUsageFlags usage,
-  VkMemoryPropertyFlags memory_flags) -> result<allocated_buffer>
+  VkMemoryPropertyFlags memory_flags) -> vkexec::detail::result<allocated_buffer>
 {
   if (bytes == 0 || bytes > std::numeric_limits<std::size_t>::max()) {
-    return fail(std::errc::invalid_argument, "buffer size is invalid");
+    return vkexec::detail::fail(std::errc::invalid_argument, "buffer size is invalid");
   }
   allocated_buffer buffer;
   buffer.device_ = device;
@@ -98,7 +98,7 @@ auto allocated_buffer::make(VkPhysicalDevice physical,
   info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
   VkBuffer handle{ VK_NULL_HANDLE };
   if (auto result = vkCreateBuffer(device, &info, nullptr, &handle); result != VK_SUCCESS) {
-    return fail(result, "vkCreateBuffer");
+    return vkexec::detail::fail(result, "vkCreateBuffer");
   }
   buffer.buffer_ = handle;
   VkMemoryRequirements requirements{};
@@ -112,19 +112,19 @@ auto allocated_buffer::make(VkPhysicalDevice physical,
   dedicated.buffer = buffer.buffer_;
   VKEXEC_TRY(allocate_memory(physical, device, requirements, memory_flags, &dedicated, buffer.memory_));
   if (auto result = vkBindBufferMemory(device, buffer.buffer_, buffer.memory_, 0); result != VK_SUCCESS) {
-    return fail(result, "vkBindBufferMemory");
+    return vkexec::detail::fail(result, "vkBindBufferMemory");
   }
   if ((memory_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0) {
     void *mapping{ nullptr };
     if (auto result = vkMapMemory(device, buffer.memory_, 0, VK_WHOLE_SIZE, 0, &mapping); result != VK_SUCCESS) {
-      return fail(result, "vkMapMemory");
+      return vkexec::detail::fail(result, "vkMapMemory");
     }
     buffer.mapped_ = mapping;
   }
   return buffer;
 }
 
-auto allocated_buffer::flush() const -> status
+auto allocated_buffer::flush() const -> vkexec::detail::status
 {
   VkMappedMemoryRange const range{ .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
     .pNext = nullptr,
@@ -132,12 +132,12 @@ auto allocated_buffer::flush() const -> status
     .offset = 0,
     .size = VK_WHOLE_SIZE };
   if (auto result = vkFlushMappedMemoryRanges(device_, 1, &range); result != VK_SUCCESS) {
-    return fail(result, "vkFlushMappedMemoryRanges");
+    return vkexec::detail::fail(result, "vkFlushMappedMemoryRanges");
   }
   return {};
 }
 
-auto allocated_buffer::invalidate() const -> status
+auto allocated_buffer::invalidate() const -> vkexec::detail::status
 {
   VkMappedMemoryRange const range{ .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
     .pNext = nullptr,
@@ -145,20 +145,20 @@ auto allocated_buffer::invalidate() const -> status
     .offset = 0,
     .size = VK_WHOLE_SIZE };
   if (auto result = vkInvalidateMappedMemoryRanges(device_, 1, &range); result != VK_SUCCESS) {
-    return fail(result, "vkInvalidateMappedMemoryRanges");
+    return vkexec::detail::fail(result, "vkInvalidateMappedMemoryRanges");
   }
   return {};
 }
 
 auto make_storage_buffer(VkPhysicalDevice physical, VkDevice device, std::size_t count, float value)
-  -> result<allocated_buffer>
+  -> vkexec::detail::result<allocated_buffer>
 {
   if (count > std::numeric_limits<std::size_t>::max() / sizeof(float)) {
-    return fail(std::errc::invalid_argument, "storage buffer size overflow");
+    return vkexec::detail::fail(std::errc::invalid_argument, "storage buffer size overflow");
   }
   auto buffer = allocated_buffer::make(
     physical, device, count * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
-  if (!buffer) { return fail(buffer); }
+  if (!buffer) { return vkexec::detail::fail(buffer); }
   std::vector<float> const initial(count, value);
   std::memcpy(buffer->mapped().data(), initial.data(), initial.size() * sizeof(float));
   VKEXEC_TRY(buffer->flush());
@@ -187,13 +187,13 @@ auto allocated_image::reset() noexcept -> void
 }
 
 auto allocated_image::make(VkPhysicalDevice physical, VkDevice device, VkImageCreateInfo const &info)
-  -> result<allocated_image>
+  -> vkexec::detail::result<allocated_image>
 {
   allocated_image owner;
   owner.device_ = device;
   VkImage handle{ VK_NULL_HANDLE };
   if (auto result = vkCreateImage(device, &info, nullptr, &handle); result != VK_SUCCESS) {
-    return fail(result, "vkCreateImage");
+    return vkexec::detail::fail(result, "vkCreateImage");
   }
   owner.image_ = handle;
   VkMemoryRequirements requirements{};
@@ -204,7 +204,7 @@ auto allocated_image::make(VkPhysicalDevice physical, VkDevice device, VkImageCr
   VKEXEC_TRY(
     allocate_memory(physical, device, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &dedicated, owner.memory_));
   if (auto result = vkBindImageMemory(device, owner.image_, owner.memory_, 0); result != VK_SUCCESS) {
-    return fail(result, "vkBindImageMemory");
+    return vkexec::detail::fail(result, "vkBindImageMemory");
   }
   return owner;
 }
@@ -246,7 +246,7 @@ image_view::~image_view()
 }
 
 auto image_view::make(VkDevice device, VkImage image, VkFormat format, VkImageSubresourceRange range)
-  -> result<image_view>
+  -> vkexec::detail::result<image_view>
 {
   image_view owner;
   owner.device_ = device;
@@ -258,7 +258,7 @@ auto image_view::make(VkDevice device, VkImage image, VkFormat format, VkImageSu
   info.subresourceRange = range;
   VkImageView view{ VK_NULL_HANDLE };
   if (auto result = vkCreateImageView(device, &info, nullptr, &view); result != VK_SUCCESS) {
-    return fail(result, "vkCreateImageView");
+    return vkexec::detail::fail(result, "vkCreateImageView");
   }
   owner.view_ = view;
   return owner;

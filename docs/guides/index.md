@@ -11,8 +11,6 @@ compute-pipelines
 resource-binding
 barriers
 custom-allocator
-descriptor-backends
 dynamic-rendering
-gpu-profiling
 presentation
 ```

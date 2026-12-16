@@ -1,7 +1,7 @@
 #ifndef VKEXEC_TEST_VULKAN_DISPATCH_HPP
 #define VKEXEC_TEST_VULKAN_DISPATCH_HPP
 
-#include <vkexec/config.hpp>
+#include <vkexec/detail/config.hpp>
 
 #include <vulkan/vulkan.h>
 

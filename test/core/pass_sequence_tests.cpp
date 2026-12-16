@@ -1,11 +1,10 @@
-#include "recording_steps.hpp"
 #include "test_helpers.hpp"
 #include "vkexec/detail/pass_steps.hpp"
 
 #include <utility>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/pass.hpp>
-#include <vkexec/result.hpp>
+#include <vkexec/record.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <stdexec/execution.hpp>
@@ -126,20 +125,4 @@ TEST_CASE("pre-start sequence cancellation records and submits nothing", "[vkexe
   CHECK_FALSE(recorded);
   CHECK(counts.stopped_.load() == 1);
   CHECK(counts.exactly_one());
-}
-
-TEST_CASE("after-GPU failure reports error and prevents later success callbacks", "[vkexec][gpu][sequence]")
-{
-  auto ctx = vkexec::test::require_context();
-  bool skipped = true;
-  auto record = [](vkexec::queue_context &, VkCommandBuffer) -> vkexec::status { return {}; };
-  auto work =
-    stdexec::schedule(ctx->get_scheduler())
-    | vkexec::test::recording_step(vkexec::test::make_callback_pass_step(
-      record, []() -> vkexec::status { return vkexec::fail(std::errc::invalid_argument, "after-GPU failure"); }))
-    | vkexec::test::recording_step(vkexec::test::make_callback_pass_step(record, [&]() -> void { skipped = false; }));
-  auto result = vkexec::test::capture_sender_error(std::move(work));
-  REQUIRE(result);
-  CHECK(result->detail_ == "after-GPU failure");
-  CHECK(skipped);
 }

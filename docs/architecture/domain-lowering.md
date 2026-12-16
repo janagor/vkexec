@@ -3,7 +3,7 @@
 ```{graphviz} diagrams/lowering.dot
 ```
 
-## `vkexec::domain`
+## `vkexec::detail::domain`
 
 `domain::transform_sender()` recognizes the private recording expression. It inherits the standard transformations from `stdexec::default_domain`.
 

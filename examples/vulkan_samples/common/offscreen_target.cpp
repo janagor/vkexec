@@ -10,9 +10,9 @@
 #pragma GCC diagnostic pop
 #endif
 
+#include <vkexec/detail/error_helpers.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/error_helpers.hpp>
-#include <vkexec/result.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -54,11 +54,11 @@ auto offscreen_target::operator=(offscreen_target &&) noexcept -> offscreen_targ
 offscreen_target::~offscreen_target() = default;
 
 auto offscreen_target::create(VkPhysicalDevice physical, VkDevice device, offscreen_target_config const &config)
-  -> result<offscreen_target>
+  -> vkexec::detail::result<offscreen_target>
 {
   if (config.extent_.width == 0 || config.extent_.height == 0
       || (config.color_formats_.empty() && config.depth_format_ == VK_FORMAT_UNDEFINED)) {
-    return fail(std::errc::invalid_argument, "offscreen target needs an extent and attachment format");
+    return vkexec::detail::fail(std::errc::invalid_argument, "offscreen target needs an extent and attachment format");
   }
   auto target = std::make_unique<state>();
   target->device_ = device;
@@ -74,10 +74,10 @@ auto offscreen_target::create(VkPhysicalDevice physical, VkDevice device, offscr
     auto allocated = allocated_image::make(physical,
       device,
       image_2d_info(config.extent_, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
-    if (!allocated) { return fail(allocated.error()); }
+    if (!allocated) { return vkexec::detail::fail(allocated.error()); }
     target->colors_.push_back(std::move(*allocated));
     auto view = image_view::make(device, target->colors_.back().handle(), format, whole_mip());
-    if (!view) { return fail(view.error()); }
+    if (!view) { return vkexec::detail::fail(view.error()); }
     target->color_views_.push_back(std::move(*view));
     framebuffer_views.push_back(target->color_views_.back().handle());
     color_refs.push_back(VkAttachmentReference{
@@ -103,11 +103,11 @@ auto offscreen_target::create(VkPhysicalDevice physical, VkDevice device, offscr
     if (config.sample_depth_) { usage |= VK_IMAGE_USAGE_SAMPLED_BIT; }
     auto allocated =
       allocated_image::make(physical, device, image_2d_info(config.extent_, config.depth_format_, usage));
-    if (!allocated) { return fail(allocated.error()); }
+    if (!allocated) { return vkexec::detail::fail(allocated.error()); }
     target->depth_.emplace(std::move(*allocated));
     auto view =
       image_view::make(device, target->depth_->handle(), config.depth_format_, whole_mip(VK_IMAGE_ASPECT_DEPTH_BIT));
-    if (!view) { return fail(view.error()); }
+    if (!view) { return vkexec::detail::fail(view.error()); }
     target->depth_view_.emplace(std::move(*view));
     framebuffer_views.push_back(target->depth_view_->handle());
     depth_ref = VkAttachmentReference{
@@ -139,7 +139,7 @@ auto offscreen_target::create(VkPhysicalDevice physical, VkDevice device, offscr
   pass_info.subpassCount = 1;
   pass_info.pSubpasses = &subpass;
   if (VkResult const created = vkCreateRenderPass(device, &pass_info, nullptr, &target->pass_); created != VK_SUCCESS) {
-    return fail(created, "vkCreateRenderPass failed for offscreen target");
+    return vkexec::detail::fail(created, "vkCreateRenderPass failed for offscreen target");
   }
   VkFramebufferCreateInfo framebuffer_info{};
   framebuffer_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
@@ -151,7 +151,7 @@ auto offscreen_target::create(VkPhysicalDevice physical, VkDevice device, offscr
   framebuffer_info.layers = 1;
   if (VkResult const created = vkCreateFramebuffer(device, &framebuffer_info, nullptr, &target->framebuffer_);
     created != VK_SUCCESS) {
-    return fail(created, "vkCreateFramebuffer failed for offscreen target");
+    return vkexec::detail::fail(created, "vkCreateFramebuffer failed for offscreen target");
   }
   return offscreen_target{ std::move(target) };
 }

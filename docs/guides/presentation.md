@@ -24,7 +24,7 @@ With `vkexec_BUILD_EXAMPLES=ON` and `vkexec_BUILD_WSI=ON`, build and run `vkexec
 :end-before: auto draw(
 ```
 
-The example records a dynamic-rendering clear and explicit image layout transitions. It waits on acquisition and signals a per-image render-finished semaphore using conservative `ALL_COMMANDS` stages. When graphics and present families differ, the example swapchain uses concurrent sharing. This example starts present after the render submission has retired, which keeps the frame flow simple.
+The example records a dynamic-rendering clear and explicit image layout transitions. It waits on acquisition and signals a per-image render-finished semaphore using conservative `ALL_COMMANDS` stages. When graphics and present families differ, the example swapchain uses concurrent sharing. This example starts present after the render submission has retired, so it waits longer before enqueueing presentation than an application that presents as soon as the render signal is submitted. The serialized example trades throughput for a simpler frame flow and a GPU-retirement boundary before starting present.
 
 The frame records the acquired index and status immediately. `sync_wait` supplies an unstoppable token. Out-of-date results request recreation, and suboptimal images remain usable. For a terminal render or present error the example exits. If render failed before consuming the acquisition semaphore, the example drains the acquisition signal with a native wait submission before teardown. Its own timeline signal allows it to distinguish that case from a submission that already retired.
 

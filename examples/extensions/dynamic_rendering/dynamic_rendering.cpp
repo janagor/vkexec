@@ -1,7 +1,7 @@
 #include "../../glfw_window.hpp"
 #include <stdexec/execution.hpp>
-#include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
+#include <vkexec/record.hpp>
 
 #include "../../example_error.hpp"
 

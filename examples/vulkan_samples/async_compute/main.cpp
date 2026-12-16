@@ -10,8 +10,8 @@
 #include "load_gltf_mesh.hpp"
 
 #include "native_memory.hpp"
-#include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
+#include <vkexec/record.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>

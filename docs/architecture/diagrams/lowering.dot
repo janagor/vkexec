@@ -1,4 +1,4 @@
 digraph lowering {
   rankdir=LR;
-  "recording expression" -> "vkexec::domain" -> "ordered tuple of callbacks" -> "Vulkan submission" -> completion;
+  "recording expression" -> "vkexec::detail::domain" -> "ordered tuple of callbacks" -> "Vulkan submission" -> completion;
 }

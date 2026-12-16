@@ -2,21 +2,23 @@
 #include "detail/retirement_wait.hpp"
 #include "detail/test_vulkan_dispatch.hpp"
 
-#include <vkexec/config.hpp>
+#include <vkexec/detail/config.hpp>
 #include <vkexec/detail/worker_callbacks.hpp>
 #include <vkexec/error.hpp>
 #if VKEXEC_HAS_EXCEPTIONS
-#include <vkexec/error_helpers.hpp>
+#include <vkexec/detail/error_helpers.hpp>
 #endif
 
 #include <vulkan/vulkan_core.h>
 
 #include <atomic>
 #include <cstdint>
+#if !VKEXEC_HAS_EXCEPTIONS || defined(VKEXEC_TEST_VULKAN_DISPATCH)
 #include <exception>
+#endif
 #include <mutex>
 #include <optional>
-#if VKEXEC_HAS_EXCEPTIONS
+#if VKEXEC_HAS_EXCEPTIONS && defined(VKEXEC_TEST_VULKAN_DISPATCH)
 #include <new>
 #endif
 #include <utility>
@@ -37,6 +39,8 @@ completion_waiter::completion_waiter(VkDevice device) : device_(device)
   VkSemaphoreCreateInfo const create{ .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &type, .flags = 0 };
   if (VkResult const result = vkCreateSemaphore(device_, &create, nullptr, &timeline_); result != VK_SUCCESS) {
 #if VKEXEC_HAS_EXCEPTIONS
+    // The queue_context constructor documents throwing the Vulkan error value.
+    // NOLINTNEXTLINE(hicpp-exception-baseclass)
     throw make_vk_error(result, "vkCreateSemaphore for queue completion failed");
 #else
     std::terminate();

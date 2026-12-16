@@ -4,11 +4,11 @@
 #include "test_helpers.hpp"
 #include "vulkan_semaphore.hpp"
 
-#include <vkexec/config.hpp>
+#include <vkexec/detail/config.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
+#include <vkexec/record.hpp>
 
 #include "vkexec/detail/retirement_wait.hpp"
 #include "vkexec/detail/test_vulkan_dispatch.hpp"
@@ -193,19 +193,6 @@ struct gate_reset
   ~gate_reset() { active_gate.store(nullptr, std::memory_order_release); }
   gate_reset(gate_reset const &) = delete;
   auto operator=(gate_reset const &) -> gate_reset & = delete;
-};
-
-struct failing_record_step
-{
-  int *recorded_{ nullptr };
-  bool fail_{ false };
-
-  auto record(vkexec::queue_context & /*ctx*/, VkCommandBuffer /*cmd*/) const -> vkexec::status
-  {
-    ++(*recorded_);
-    if (fail_) { return vkexec::fail(std::errc::invalid_argument); }
-    return {};
-  }
 };
 
 [[nodiscard]] inline auto empty_recording(vkexec::queue_context &ctx)

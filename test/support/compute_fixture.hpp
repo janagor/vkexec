@@ -1,8 +1,8 @@
 #ifndef VKEXEC_TEST_COMPUTE_FIXTURE_HPP
 #define VKEXEC_TEST_COMPUTE_FIXTURE_HPP
 
-#include <vkexec/error_helpers.hpp>
-#include <vkexec/result.hpp>
+#include <vkexec/detail/error_helpers.hpp>
+#include <vkexec/detail/result.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -42,7 +42,7 @@ struct compute_fixture
   [[nodiscard]] static auto make(VkDevice device,
     std::span<std::uint32_t const> spirv,
     std::span<VkDescriptorBufferInfo const> buffers = {},
-    std::uint32_t push_size = 0) -> result<std::unique_ptr<compute_fixture>>
+    std::uint32_t push_size = 0) -> vkexec::detail::result<std::unique_ptr<compute_fixture>>
   {
     auto owner = std::make_unique<compute_fixture>(device);
     if (!buffers.empty()) { VKEXEC_TRY(owner->initialize_descriptors(buffers)); }
@@ -54,7 +54,7 @@ struct compute_fixture
     layout.pushConstantRangeCount = push_size == 0 ? 0U : 1U;
     layout.pPushConstantRanges = &push;
     if (auto result = vkCreatePipelineLayout(device, &layout, nullptr, &owner->layout_); result != VK_SUCCESS) {
-      return fail(result, "vkCreatePipelineLayout");
+      return vkexec::detail::fail(result, "vkCreatePipelineLayout");
     }
 
     VkShaderModuleCreateInfo shader{};
@@ -62,7 +62,7 @@ struct compute_fixture
     shader.codeSize = spirv.size_bytes();
     shader.pCode = spirv.data();
     if (auto result = vkCreateShaderModule(device, &shader, nullptr, &owner->shader_); result != VK_SUCCESS) {
-      return fail(result, "vkCreateShaderModule");
+      return vkexec::detail::fail(result, "vkCreateShaderModule");
     }
 
     // NOLINTNEXTLINE(bugprone-invalid-enum-default-initialization)
@@ -76,13 +76,13 @@ struct compute_fixture
     pipeline.basePipelineIndex = -1;
     if (auto result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeline, nullptr, &owner->pipeline_);
       result != VK_SUCCESS) {
-      return fail(result, "vkCreateComputePipelines");
+      return vkexec::detail::fail(result, "vkCreateComputePipelines");
     }
     return owner;
   }
 
 private:
-  auto initialize_descriptors(std::span<VkDescriptorBufferInfo const> buffers) -> status
+  auto initialize_descriptors(std::span<VkDescriptorBufferInfo const> buffers) -> vkexec::detail::status
   {
     auto const count = static_cast<std::uint32_t>(buffers.size());
     std::vector<VkDescriptorSetLayoutBinding> bindings(buffers.size());
@@ -98,7 +98,7 @@ private:
     set_layout.bindingCount = count;
     set_layout.pBindings = bindings.data();
     if (auto result = vkCreateDescriptorSetLayout(device_, &set_layout, nullptr, &set_layout_); result != VK_SUCCESS) {
-      return fail(result, "vkCreateDescriptorSetLayout");
+      return vkexec::detail::fail(result, "vkCreateDescriptorSetLayout");
     }
 
     VkDescriptorPoolSize const size{ .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = count };
@@ -108,7 +108,7 @@ private:
     pool.poolSizeCount = 1;
     pool.pPoolSizes = &size;
     if (auto result = vkCreateDescriptorPool(device_, &pool, nullptr, &pool_); result != VK_SUCCESS) {
-      return fail(result, "vkCreateDescriptorPool");
+      return vkexec::detail::fail(result, "vkCreateDescriptorPool");
     }
 
     VkDescriptorSetAllocateInfo alloc{};
@@ -117,7 +117,7 @@ private:
     alloc.descriptorSetCount = 1;
     alloc.pSetLayouts = &set_layout_;
     if (auto result = vkAllocateDescriptorSets(device_, &alloc, &set_); result != VK_SUCCESS) {
-      return fail(result, "vkAllocateDescriptorSets");
+      return vkexec::detail::fail(result, "vkAllocateDescriptorSets");
     }
     std::vector<VkWriteDescriptorSet> writes(buffers.size());
     for (std::uint32_t index = 0; index < count; ++index) {

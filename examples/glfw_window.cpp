@@ -7,7 +7,7 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
-#include <vkexec/error_helpers.hpp>
+#include <vkexec/detail/error_helpers.hpp>
 #include <vkexec/queue_context.hpp>
 #include <vulkan/vulkan_core.h>
 
@@ -26,7 +26,7 @@ namespace {
 
   auto check_vk(VkResult result, char const *operation) -> void
   {
-    if (result != VK_SUCCESS) { abort_with_error(make_vk_error(result, operation)); }
+    if (result != VK_SUCCESS) { abort_with_error(vkexec::detail::make_vk_error(result, operation)); }
   }
 
   template<class T> auto take(vkb::Result<T> result, char const *operation) -> T

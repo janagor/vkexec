@@ -13,6 +13,9 @@ function(vkexec_setup_dependencies)
     set(_vkexec_install_dependencies ON)
   endif()
 
+  set(THREADS_PREFER_PTHREAD_FLAG TRUE)
+  find_package(Threads REQUIRED)
+
   # For each dependency, see if it's
   # already been provided to us by a parent project
 
@@ -62,7 +65,9 @@ function(vkexec_setup_dependencies)
   add_library(vkexec_vulkan INTERFACE)
   target_link_libraries(vkexec_vulkan INTERFACE Vulkan::Headers "$<LINK_ONLY:Vulkan::Vulkan>")
 
-  if((NOT DEFINED BUILD_TESTING OR BUILD_TESTING) AND NOT TARGET Catch2::Catch2WithMain)
+  if(PROJECT_IS_TOP_LEVEL
+     AND BUILD_TESTING
+     AND NOT TARGET Catch2::Catch2WithMain)
     cpmaddpackage(
       NAME
       Catch2
@@ -75,7 +80,9 @@ function(vkexec_setup_dependencies)
     target_compile_features(Catch2 PRIVATE cxx_std_17)
   endif()
 
-  if(vkexec_BUILD_BENCHMARKS AND NOT TARGET benchmark::benchmark)
+  if(PROJECT_IS_TOP_LEVEL
+     AND vkexec_BUILD_BENCHMARKS
+     AND NOT TARGET benchmark::benchmark)
     cpmaddpackage(
       NAME
       benchmark
@@ -114,8 +121,7 @@ function(vkexec_setup_dependencies)
       "STDEXEC_ENABLE_IO_URING OFF")
   endif()
 
-  if(vkexec_BUILD_EXAMPLES
-     AND NOT TARGET glfw)
+  if(vkexec_BUILD_EXAMPLES AND NOT TARGET glfw)
     cpmaddpackage(
       NAME
       glfw
@@ -151,8 +157,7 @@ function(vkexec_setup_dependencies)
     endif()
   endif()
 
-  if(vkexec_BUILD_EXAMPLES
-     AND NOT TARGET tinygltf::tinygltf)
+  if(vkexec_BUILD_EXAMPLES AND NOT TARGET tinygltf::tinygltf)
     cpmaddpackage(
       NAME
       tinygltf
