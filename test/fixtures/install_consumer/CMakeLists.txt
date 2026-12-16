@@ -37,7 +37,8 @@ get_target_property(vkexec_headers vkexec::vkexec INTERFACE_INCLUDE_DIRECTORIES)
 foreach(include_directory IN LISTS vkexec_headers)
   foreach(
     removed IN
-    ITEMS vkexec_graphics
+    ITEMS vkexec_profiling
+          vkexec_graphics
           vkexec_extensions
           vkexec/presentation_abort_state.hpp
           vkexec_features
@@ -73,7 +74,13 @@ foreach(include_directory IN LISTS vkexec_headers)
           vkexec/sender.hpp
           vkexec/submit_scope.hpp
           vkexec/sync_wait.hpp
-          vkexec/sync_wait_outcome.hpp)
+          vkexec/sync_wait_outcome.hpp
+          vkexec/vkexec.hpp
+          vkexec/pass.hpp
+          vkexec/domain.hpp
+          vkexec/config.hpp
+          vkexec/result.hpp
+          vkexec/error_helpers.hpp)
     if(EXISTS "${include_directory}/${removed}")
       message(FATAL_ERROR "Removed header installed: ${removed}")
     endif()
@@ -93,11 +100,6 @@ foreach(metadata IN LISTS package_metadata)
     message(FATAL_ERROR "Removed dependency in package metadata: ${metadata}")
   endif()
 endforeach()
-if(VKEXEC_EXPECT_PROFILING)
-  list(APPEND vkexec_required_targets vkexec::profiling)
-elseif(TARGET vkexec::profiling)
-  message(FATAL_ERROR "Unexpected optional target: vkexec::profiling")
-endif()
 if(VKEXEC_EXPECT_WSI)
   find_package(vkexec CONFIG REQUIRED COMPONENTS wsi)
   list(APPEND vkexec_required_targets vkexec::wsi)
@@ -120,6 +122,42 @@ else()
     endif()
   endforeach()
 endif()
+get_target_property(core_links vkexec::vkexec INTERFACE_LINK_LIBRARIES)
+set(allowed_core_links
+    Vulkan::Headers
+    "$<LINK_ONLY:Vulkan::Vulkan>"
+    STDEXEC::stdexec
+    "$<LINK_ONLY:Threads::Threads>"
+    "$<LINK_ONLY:>")
+foreach(link IN LISTS core_links)
+  if(NOT
+     link
+     IN_LIST
+     allowed_core_links)
+    message(FATAL_ERROR "Unexpected installed core dependency: ${link}")
+  endif()
+endforeach()
+
+get_property(
+  vkexec_imports
+  DIRECTORY
+  PROPERTY IMPORTED_TARGETS)
+list(
+  FILTER
+  vkexec_imports
+  INCLUDE
+  REGEX
+  "^vkexec::")
+list(SORT vkexec_imports)
+set(vkexec_expected_imports ${vkexec_required_targets})
+list(SORT vkexec_expected_imports)
+if(NOT
+   vkexec_imports
+   STREQUAL
+   vkexec_expected_imports)
+  message(FATAL_ERROR "Unexpected installed vkexec targets: ${vkexec_imports}")
+endif()
+
 foreach(target IN LISTS vkexec_required_targets)
   if(NOT TARGET ${target})
     message(FATAL_ERROR "Missing installed target: ${target}")
@@ -193,9 +231,6 @@ function(vkexec_add_install_consumer name target)
 endfunction()
 
 vkexec_add_install_consumer(core vkexec::vkexec)
-if(VKEXEC_EXPECT_PROFILING)
-  vkexec_add_install_consumer(profiling vkexec::profiling)
-endif()
 if(VKEXEC_EXPECT_WSI)
   vkexec_add_install_consumer(wsi vkexec::wsi)
 endif()

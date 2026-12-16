@@ -1,8 +1,8 @@
 #include <vkexec/detail/submit_scope.hpp>
 
-#include <vkexec/error_helpers.hpp>
+#include <vkexec/detail/error_helpers.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
 
 #include "detail/test_vulkan_dispatch.hpp"
 

@@ -4,8 +4,8 @@
 #include "native_descriptors.hpp"
 #include "native_memory.hpp"
 #include "particle_barriers.hpp"
-#include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
+#include <vkexec/record.hpp>
 
 #include "glfw_window.hpp"
 #include <stdexec/execution.hpp>

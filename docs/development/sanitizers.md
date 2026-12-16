@@ -1,3 +1,3 @@
 # Sanitizers
 
-Project options include `vkexec_ENABLE_SANITIZER_ADDRESS`, `vkexec_ENABLE_SANITIZER_UNDEFINED`, and other sanitizer switches. Enable one in a dedicated build tree and run CTest. Check `ProjectOptions.cmake` and the CI workflow for active coverage; availability depends on the compiler and platform.
+Sanitizer instrumentation is opt-in. The default installable build uses compiler hardening flags and needs no sanitizer runtime. Use a dedicated test build and enable `vkexec_ENABLE_SANITIZER_ADDRESS` and `vkexec_ENABLE_SANITIZER_UNDEFINED` for ASan and UBSan, or enable `vkexec_ENABLE_SANITIZER_THREAD` for TSan. The CI workflows enable these modes explicitly for their test lanes.

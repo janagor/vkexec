@@ -5,8 +5,8 @@
 //! Execution infrastructure for one caller-owned Vulkan queue.
 
 #include <mutex>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/detail/worker_callbacks.hpp>
-#include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
 
 #include <stdexec/execution.hpp>
@@ -21,13 +21,6 @@
 #include <utility>
 
 namespace vkexec {
-
-//! A queue and its command-buffer family, used by optional profiling.
-struct queue_ref
-{
-  VkQueue queue_{ VK_NULL_HANDLE };
-  std::uint32_t family_{ VK_QUEUE_FAMILY_IGNORED };
-};
 
 namespace detail {
   struct context_state;
@@ -59,12 +52,12 @@ class queue_context
   friend struct detail::context_access;
   friend struct detail::submit_scope;
   friend auto detail::post_host(queue_context *ctx, detail::host_task_fn task, std::chrono::milliseconds delay)
-    -> status;
+    -> detail::status;
   friend auto detail::submit_recording(queue_context &ctx,
     VkCommandBuffer cmd,
     detail::submission_sync sync,
     detail::stop_fn stop,
-    detail::done_fn done) -> result<bool>;
+    detail::done_fn done) -> detail::result<bool>;
 
 public:
   //! Throws std::invalid_argument for null handles or VK_QUEUE_FAMILY_IGNORED.
@@ -89,7 +82,7 @@ public:
   [[nodiscard]] auto lock_queue() const -> std::unique_lock<std::mutex>;
 
 private:
-  [[nodiscard]] auto acquire_command_pool() -> result<VkCommandPool>;
+  [[nodiscard]] auto acquire_command_pool() -> detail::result<VkCommandPool>;
   auto release_command_pool(VkCommandPool pool) noexcept -> void;
   auto observe_result(VkResult result) noexcept -> void;
   [[nodiscard]] auto host_agent_thread_id() const noexcept -> std::thread::id;
@@ -100,9 +93,6 @@ private:
 namespace detail {
   struct context_access
   {
-    [[nodiscard]] static auto queue_info(queue_context const &ctx) noexcept -> queue_ref
-    { return { .queue_ = ctx.queue(), .family_ = ctx.queue_family() }; }
-
     [[nodiscard]] static auto host_agent_thread_id(queue_context const &ctx) noexcept -> std::thread::id
     { return ctx.host_agent_thread_id(); }
 

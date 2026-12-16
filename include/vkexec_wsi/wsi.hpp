@@ -4,10 +4,10 @@
 //! \file
 //! Asynchronous image acquisition and presentation over caller-owned Vulkan objects.
 
-#include <vkexec/config.hpp>
+#include <vkexec/detail/config.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/detail/stop.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
 
 #include <stdexec/execution.hpp>
@@ -42,12 +42,13 @@ namespace detail {
   struct present_request
   {
     VkSwapchainKHR swapchain_;
-    std::uint32_t index_;
+    std::uint32_t index_{};
     std::vector<VkSemaphore> waits_;
   };
 
   [[nodiscard]] auto try_acquire(queue_context &context, acquire_request const &request) noexcept -> acquired_image;
-  [[nodiscard]] auto call_present(queue_context &context, present_request const &request) -> result<VkResult>;
+  [[nodiscard]] auto call_present(queue_context &context, present_request const &request)
+    -> vkexec::detail::result<VkResult>;
 
   template<class Value, class... Other>
   using completion_signatures = stdexec::completion_signatures<stdexec::set_value_t(Value),
@@ -66,12 +67,12 @@ namespace detail {
       detail::completion_signatures<VkResult>>;
 
     queue_context *state_;
-    Request request_;
+    Request request_{};
 
     template<class Receiver> struct operation
     {
       queue_context *state_;
-      Request request_;
+      Request request_{};
       Receiver receiver_;
 
       auto enqueue(std::chrono::milliseconds delay = {}) noexcept -> void

@@ -3,9 +3,9 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vkexec/detail/error_helpers.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/error_helpers.hpp>
-#include <vkexec/result.hpp>
 #include <vulkan/vulkan_core.h>
 
 namespace vkexec::test {
@@ -27,7 +27,7 @@ struct recording_buffer
     if (memory_ != VK_NULL_HANDLE) { vkFreeMemory(device_, memory_, nullptr); }
   }
   [[nodiscard]] static auto make(VkPhysicalDevice physical, VkDevice device, VkMemoryPropertyFlags required_memory = 0)
-    -> result<std::unique_ptr<recording_buffer>>
+    -> vkexec::detail::result<std::unique_ptr<recording_buffer>>
   {
     auto resource = std::make_unique<recording_buffer>();
     resource->device_ = device;
@@ -40,7 +40,7 @@ struct recording_buffer
                  | VkBufferUsageFlags{ VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT };
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     if (vkCreateBuffer(device, &info, nullptr, &resource->buffer_) != VK_SUCCESS) {
-      return fail(std::errc::io_error, "recording fixture buffer allocation failed");
+      return vkexec::detail::fail(std::errc::io_error, "recording fixture buffer allocation failed");
     }
     VkMemoryRequirements requirements{};
     vkGetBufferMemoryRequirements(device, resource->buffer_, &requirements);
@@ -58,14 +58,14 @@ struct recording_buffer
       allocation.allocationSize = requirements.size;
       allocation.memoryTypeIndex = index;
       if (vkAllocateMemory(device, &allocation, nullptr, &resource->memory_) != VK_SUCCESS) {
-        return fail(std::errc::io_error, "recording fixture memory allocation failed");
+        return vkexec::detail::fail(std::errc::io_error, "recording fixture memory allocation failed");
       }
       if (vkBindBufferMemory(device, resource->buffer_, resource->memory_, 0) != VK_SUCCESS) {
-        return fail(std::errc::io_error, "recording fixture buffer binding failed");
+        return vkexec::detail::fail(std::errc::io_error, "recording fixture buffer binding failed");
       }
       return resource;
     }
-    return fail(std::errc::operation_not_supported, "no buffer memory type");
+    return vkexec::detail::fail(std::errc::operation_not_supported, "no buffer memory type");
   }
 };
 }// namespace vkexec::test

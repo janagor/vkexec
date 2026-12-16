@@ -1,8 +1,8 @@
 #include "vma_allocator.hpp"
 
+#include <vkexec/detail/error_helpers.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/error_helpers.hpp>
-#include <vkexec/result.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -33,7 +33,7 @@ vma_allocator::~vma_allocator()
 }
 
 auto vma_allocator::make(VkInstance instance, VkPhysicalDevice physical, VkDevice device, std::uint32_t api_version)
-  -> result<vma_allocator>
+  -> vkexec::detail::result<vma_allocator>
 {
   VmaAllocatorCreateInfo info{};
   info.instance = instance;
@@ -42,17 +42,17 @@ auto vma_allocator::make(VkInstance instance, VkPhysicalDevice physical, VkDevic
   info.vulkanApiVersion = api_version;
   VmaAllocator handle{ VK_NULL_HANDLE };
   if (auto result = vmaCreateAllocator(&info, &handle); result != VK_SUCCESS) {
-    return fail(result, "vmaCreateAllocator");
+    return vkexec::detail::fail(result, "vmaCreateAllocator");
   }
   vma_allocator owner;
   owner.allocator_ = handle;
   return owner;
 }
 
-auto vma_allocator::allocate_readback(VkDeviceSize size) const -> result<buffer_type>
+auto vma_allocator::allocate_readback(VkDeviceSize size) const -> vkexec::detail::result<buffer_type>
 {
   if (size == 0 || size > std::numeric_limits<std::size_t>::max()) {
-    return fail(std::errc::invalid_argument, "readback buffer size is invalid");
+    return vkexec::detail::fail(std::errc::invalid_argument, "readback buffer size is invalid");
   }
   VkBufferCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -66,7 +66,7 @@ auto vma_allocator::allocate_readback(VkDeviceSize size) const -> result<buffer_
   VkBuffer handle{ VK_NULL_HANDLE };
   VmaAllocation allocation{ VK_NULL_HANDLE };
   if (auto result = vmaCreateBuffer(allocator_, &info, &memory, &handle, &allocation, &mapped); result != VK_SUCCESS) {
-    return fail(result, "vmaCreateBuffer");
+    return vkexec::detail::fail(result, "vmaCreateBuffer");
   }
   vma_buffer buffer;
   buffer.allocator_ = allocator_;
@@ -97,10 +97,10 @@ auto vma_buffer::reset() noexcept -> void
   if (buffer_ != VK_NULL_HANDLE) { vmaDestroyBuffer(allocator_, buffer_, allocation_); }
 }
 
-auto vma_buffer::readback() const -> result<std::span<std::byte const>>
+auto vma_buffer::readback() const -> vkexec::detail::result<std::span<std::byte const>>
 {
   if (auto result = vmaInvalidateAllocation(allocator_, allocation_, 0, VK_WHOLE_SIZE); result != VK_SUCCESS) {
-    return fail(result, "vmaInvalidateAllocation");
+    return vkexec::detail::fail(result, "vmaInvalidateAllocation");
   }
   return mapped_;
 }

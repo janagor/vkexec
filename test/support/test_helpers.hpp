@@ -6,7 +6,7 @@
 #include "native_device.hpp"
 
 #include <stdexec/execution.hpp>
-#include <vkexec/config.hpp>
+#include <vkexec/detail/config.hpp>
 #include <vkexec/queue_context.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -41,7 +41,7 @@ namespace vkexec::test {
 #endif
 }
 
-template<class T> [[nodiscard]] auto require_value(result<T> value) -> T
+template<class T> [[nodiscard]] auto require_value(vkexec::detail::result<T> value) -> T
 {
   if (!value) { FAIL(value.error().message()); }
   return std::move(*value);

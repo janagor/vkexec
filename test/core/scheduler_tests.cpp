@@ -1,25 +1,22 @@
-#include "recording_steps.hpp"
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
 #include "scheduler_test_support.hpp"
 #include "test_helpers.hpp"
-#include "vkexec/config.hpp"
+#include "vkexec/detail/result.hpp"
 #include "vkexec/detail/submit_scope.hpp"
 #include "vkexec/error.hpp"
-#include "vkexec/pass.hpp"
 #include "vkexec/queue_context.hpp"
-#include "vkexec/result.hpp"
+#include "vkexec/record.hpp"
 #include "vkexec/scheduler.hpp"
-#include <array>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <future>
-#include <memory>
 #include <optional>
 #include <semaphore>
 #include <stdexec/execution.hpp>
 #include <stdexec/stop_token.hpp>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vulkan/vulkan_core.h>
@@ -113,15 +110,15 @@ TEST_CASE("compute submit scopes check out distinct pools and reuse released poo
   auto second_result = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(first_result.has_value());
   REQUIRE(second_result.has_value());
-  auto first = vkexec::expected_take(first_result);
-  auto second = vkexec::expected_take(second_result);
+  auto first = std::move(*first_result);
+  auto second = std::move(*second_result);
   REQUIRE(first.pool_ != second.pool_);
   auto *const released = first.pool_;
   REQUIRE(first.end_recording().has_value());
   first.release();
   auto third_result = vkexec::detail::submit_scope::open(*ctx);
   REQUIRE(third_result.has_value());
-  auto third = vkexec::expected_take(third_result);
+  auto third = std::move(*third_result);
   REQUIRE(third.pool_ == released);
   REQUIRE(second.end_recording().has_value());
   REQUIRE(third.end_recording().has_value());

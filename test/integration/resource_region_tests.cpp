@@ -1,5 +1,5 @@
 #include "native_barriers.hpp"
-#include <vkexec/result.hpp>
+#include <vkexec/detail/result.hpp>
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
 #include "native_memory.hpp"
@@ -7,8 +7,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
+#include <vkexec/record.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>

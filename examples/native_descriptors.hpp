@@ -3,7 +3,7 @@
 
 #include "example_error.hpp"
 
-#include <vkexec/error_helpers.hpp>
+#include <vkexec/detail/error_helpers.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <algorithm>
@@ -18,9 +18,9 @@ inline auto check_vk_result(VkResult result, char const *call) -> void
 {
   if (result != VK_SUCCESS) {
 #if VKEXEC_HAS_EXCEPTIONS
-    throw_example_error(make_vk_error(result, call));
+    throw_example_error(vkexec::detail::make_vk_error(result, call));
 #else
-    abort_with_error(make_vk_error(result, call));
+    abort_with_error(vkexec::detail::make_vk_error(result, call));
 #endif
   }
 }

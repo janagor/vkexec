@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <iostream>
 #include <stdexec/execution.hpp>
-#include <vkexec/pass.hpp>
+#include <vkexec/record.hpp>
 
 #include "example_error.hpp"
 #include "glfw_window.hpp"

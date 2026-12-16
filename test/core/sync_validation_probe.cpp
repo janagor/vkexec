@@ -7,8 +7,8 @@
 #include <cstdlib>
 #include <string_view>
 #include <utility>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
 #include <vulkan/vk_platform.h>
 #include <vulkan/vulkan_core.h>
 

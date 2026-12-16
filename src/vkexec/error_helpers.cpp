@@ -1,4 +1,4 @@
-#include <vkexec/error_helpers.hpp>
+#include <vkexec/detail/error_helpers.hpp>
 
 #include <vkexec/error.hpp>
 
@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace vkexec {
+namespace vkexec::detail {
 
 auto make_vk_error(VkResult result, std::string_view context) -> error
 {
@@ -17,4 +17,4 @@ auto make_vk_error(VkResult result, std::string_view context) -> error
   };
 }
 
-}// namespace vkexec
+}// namespace vkexec::detail

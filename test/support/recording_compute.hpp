@@ -5,9 +5,9 @@
 #include <array>
 #include <cstdint>
 #include <memory>
-#include <vkexec/pass.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
+#include <vkexec/record.hpp>
 #include <vulkan/vulkan_core.h>
 
 namespace vkexec::test {
@@ -215,7 +215,7 @@ inline constexpr std::array<std::uint32_t, 200> recording_spirv{
   0x00010038U,
 };
 [[nodiscard]] inline auto make_recording_compute(VkDevice device, VkBuffer buffer, VkDeviceSize size)
-  -> result<std::unique_ptr<compute_fixture>>
+  -> vkexec::detail::result<std::unique_ptr<compute_fixture>>
 {
   VkDescriptorBufferInfo const binding{ .buffer = buffer, .offset = 0, .range = size };
   return compute_fixture::make(device, recording_spirv, std::span{ &binding, 1 });

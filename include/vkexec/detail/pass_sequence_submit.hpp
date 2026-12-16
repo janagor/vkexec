@@ -40,13 +40,8 @@ template<class StepStorage, class Receiver> struct pass_sequence_op_state
         stdexec::set_error(std::move(receiver_), std::move(opened.error()));
         return;
       }
-      scope_ = expected_take(opened);
-      auto const info = recording_info(context_access::queue_info(*state_));
-      if (auto recorded = record_static_steps(*state_, scope_.cmd_, steps_, info); !recorded) {
-        scope_.release();
-        stdexec::set_error(std::move(receiver_), std::move(recorded.error()));
-        return;
-      }
+      scope_ = std::move(*opened);
+      record_static_steps(scope_.cmd_, steps_);
       if (auto ended = scope_.end_recording(); !ended) {
         scope_.release();
         stdexec::set_error(std::move(receiver_), std::move(ended.error()));
@@ -90,25 +85,11 @@ template<class StepStorage, class Receiver> struct pass_sequence_op_state
 
   auto complete() noexcept -> void
   {
-#if VKEXEC_HAS_EXCEPTIONS
-    try {
-#endif
-      if (auto completed = run_after_gpu(steps_); !completed) {
-        stdexec::set_error(std::move(receiver_), std::move(completed.error()));
-        return;
-      }
-      if (receiver_stop_requested(receiver_)) {
-        stdexec::set_stopped(std::move(receiver_));
-        return;
-      }
-      commit_after_gpu(steps_);
-#if VKEXEC_HAS_EXCEPTIONS
-    } catch (...) {
-      stdexec::set_error(std::move(receiver_), std::current_exception());
-      return;
+    if (receiver_stop_requested(receiver_)) {
+      stdexec::set_stopped(std::move(receiver_));
+    } else {
+      stdexec::set_value(std::move(receiver_));
     }
-#endif
-    stdexec::set_value(std::move(receiver_));
   }
 };
 

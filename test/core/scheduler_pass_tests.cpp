@@ -1,9 +1,7 @@
-#include "recording_steps.hpp"
 // NOLINTBEGIN(readability-function-cognitive-complexity)
 
 #include <catch2/catch_test_macros.hpp>
 #include <concepts>
-#include <cstdint>
 #include <memory>
 #include <stdexec/execution.hpp>
 #include <tuple>// IWYU pragma: keep
@@ -14,25 +12,24 @@
 
 #include "scheduler_test_support.hpp"
 #include "test_helpers.hpp"
-#include "vkexec/pass.hpp"
+#include "vkexec/detail/domain.hpp"
+#include "vkexec/detail/recording_sender.hpp"
+#include "vkexec/detail/stdexec_compat.hpp"
 #include "vkexec/queue_context.hpp"
+#include "vkexec/record.hpp"
 #include "vkexec/scheduler.hpp"
-
-namespace vkexec {
-struct domain;
-}// namespace vkexec
 
 TEST_CASE("schedule_sender advertises completion domain", "[vkexec][scheduler][domain]")
 {
-  vkexec::scheduler_env const env{};
-  STATIC_REQUIRE(
-    std::same_as<decltype(env.query(stdexec::get_completion_domain_t<stdexec::set_value_t>{})), vkexec::domain>);
-  STATIC_REQUIRE(std::same_as<decltype(env.query(stdexec::get_domain_t{})), vkexec::domain>);
+  vkexec::detail::scheduler_env const env{};
+  STATIC_REQUIRE(std::same_as<decltype(env.query(stdexec::get_completion_domain_t<stdexec::set_value_t>{})),
+    vkexec::detail::domain>);
+  STATIC_REQUIRE(std::same_as<decltype(env.query(stdexec::get_domain_t{})), vkexec::detail::domain>);
 
   auto const sched = vkexec::detail::scheduler_access::make(nullptr);
-  STATIC_REQUIRE(
-    std::same_as<decltype(sched.query(stdexec::get_completion_domain_t<stdexec::set_value_t>{})), vkexec::domain>);
-  STATIC_REQUIRE(std::same_as<decltype(sched.query(stdexec::get_domain_t{})), vkexec::domain>);
+  STATIC_REQUIRE(std::same_as<decltype(sched.query(stdexec::get_completion_domain_t<stdexec::set_value_t>{})),
+    vkexec::detail::domain>);
+  STATIC_REQUIRE(std::same_as<decltype(sched.query(stdexec::get_domain_t{})), vkexec::detail::domain>);
 }
 
 TEST_CASE("semantic pass expression preserves predecessor value completion scheduler", "[vkexec][scheduler]")
@@ -90,8 +87,8 @@ TEST_CASE("semantic pass expressions fuse into one typed sequence", "[vkexec][sc
 TEST_CASE("semantic pass expressions materialize across a then boundary", "[vkexec][scheduler]")
 {
   using expr_t = decltype(stdexec::schedule(std::declval<vkexec::scheduler>()) | stdexec::then([]() noexcept -> void {})
-                          | vkexec::test::recording_step(std::declval<counting_pass_step>())
-                          | vkexec::test::recording_step(std::declval<counting_pass_step>()));
+                          | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {})
+                          | vkexec::record([](VkCommandBuffer /*cmd*/) -> void {}));
 
   STATIC_REQUIRE(stdexec::sender<expr_t>);
   using lowered_t = decltype(stdexec::transform_sender(std::declval<expr_t>(), stdexec::env<>{}));
@@ -125,7 +122,7 @@ TEST_CASE("record requires a native lvalue callback and a Vulkan predecessor", "
   STATIC_REQUIRE_FALSE(recordable<nonvoid_callback>);
   STATIC_REQUIRE_FALSE(recordable<wrong_argument>);
   STATIC_REQUIRE_FALSE(recordable<move_only_recorder &>);
-  STATIC_REQUIRE(pipeable_with<vkexec::schedule_sender, closure>);
+  STATIC_REQUIRE(pipeable_with<decltype(stdexec::schedule(std::declval<vkexec::scheduler>())), closure>);
   STATIC_REQUIRE_FALSE(pipeable_with<decltype(stdexec::just()), closure>);
   STATIC_REQUIRE(stdexec::scheduler<vkexec::scheduler>);
 }

@@ -1,9 +1,9 @@
 #ifndef VKEXEC_HOST_AGENT_HPP
 #define VKEXEC_HOST_AGENT_HPP
 
+#include <vkexec/detail/result.hpp>
 #include <vkexec/detail/worker_callbacks.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/result.hpp>
 
 #include <chrono>
 #include <condition_variable>

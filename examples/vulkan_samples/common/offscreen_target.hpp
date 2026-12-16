@@ -3,7 +3,7 @@
 
 //! Allocator-backed offscreen color and optional depth attachments.
 
-#include <vkexec/result.hpp>
+#include <vkexec/detail/result.hpp>
 
 #include <vulkan/vulkan_core.h>
 
@@ -31,7 +31,7 @@ public:
   ~offscreen_target();
 
   [[nodiscard]] static auto create(VkPhysicalDevice physical, VkDevice device, offscreen_target_config const &config)
-    -> result<offscreen_target>;
+    -> vkexec::detail::result<offscreen_target>;
 
   [[nodiscard]] auto render_pass() const noexcept -> VkRenderPass;
   [[nodiscard]] auto framebuffer() const noexcept -> VkFramebuffer;

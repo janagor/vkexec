@@ -1,3 +1,3 @@
-# Linear execution benchmarks
+# Vulkan recording benchmarks
 
-Enable `vkexec_BUILD_BENCHMARKS` and build `vkexec_compute_comparison_benchmark` to compare direct Vulkan recording, submission, and fence waiting with ordered vkexec compute execution. All synchronization is explicit; each submitted iteration uses one command buffer and one submission. Vulkan is required.
+Build `vkexec_compute_comparison_benchmark` with `vkexec_BUILD_BENCHMARKS=ON` to compare direct Vulkan submission and stdexec recording chains. The [benchmark guide](../docs/development/recording-benchmark.md) describes the cases, timing metrics and command-line options.

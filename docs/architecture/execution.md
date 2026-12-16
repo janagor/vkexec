@@ -25,7 +25,7 @@ A pass sequence owns its ordered steps. `record(callback)` decays and stores its
 
 ## Submission and completion
 
-On `start()`, a sequence containing `record` posts command-buffer recording and submission to the context host agent. Both standalone scheduling and recordings prepare the retirement bookkeeping before committing a submission. The host agent assigns timeline values under the queue lock in submission order and publishes pending jobs without allocating. The completion worker waits for the recorded timeline values. A recording returns its command-buffer lease before notifying the receiver. Successful completion runs on the context host agent after any profiling results are published. Use `stdexec::sync_wait` at a blocking boundary.
+On `start()`, a sequence containing `record` posts command-buffer recording and submission to the context host agent. Both standalone scheduling and recordings prepare the retirement bookkeeping before committing a submission. The host agent assigns timeline values under the queue lock in submission order and publishes pending jobs without allocating. The completion worker waits for the recorded timeline values. A recording returns its command-buffer lease before notifying the receiver. Successful completion runs on the context host agent. Use `stdexec::sync_wait` at a blocking boundary.
 
 ## Cancellation and completion channels
 

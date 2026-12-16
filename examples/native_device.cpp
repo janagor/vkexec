@@ -1,10 +1,9 @@
 #include "native_device.hpp"
 
 #include <VkBootstrap.h>
+#include <vkexec/detail/error_helpers.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/error_helpers.hpp>
-#include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <algorithm>
@@ -12,17 +11,18 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 namespace vkexec::examples {
 namespace {
 
-  template<class T> auto bootstrap_error(vkb::Result<T> const &failed) -> unexpected<error>
+  template<class T> auto bootstrap_error(vkb::Result<T> const &failed) -> vkexec::detail::unexpected<error>
   {
     auto message = failed.error().message();
-    if (failed.vk_result() != VK_SUCCESS) { return fail(failed.vk_result(), std::move(message)); }
-    return fail(std::errc::operation_not_supported, std::move(message));
+    if (failed.vk_result() != VK_SUCCESS) { return vkexec::detail::fail(failed.vk_result(), std::move(message)); }
+    return vkexec::detail::fail(std::errc::operation_not_supported, std::move(message));
   }
 
   auto configure_extra_queue(vkb::DeviceBuilder &builder,
@@ -79,7 +79,7 @@ native_device::~native_device() = default;
 native_device::native_device(native_device &&) noexcept = default;
 auto native_device::operator=(native_device &&) noexcept -> native_device & = default;
 
-auto native_device::make(device_options const &options) -> result<native_device>
+auto native_device::make(device_options const &options) -> vkexec::detail::result<native_device>
 {
   auto impl = std::make_unique<state>();
   vkb::InstanceBuilder instance_builder{};
@@ -109,7 +109,7 @@ auto native_device::make(device_options const &options) -> result<native_device>
     return properties.queueCount != 0 && (properties.queueFlags & required) != 0;
   });
   if (family == families.end()) {
-    return fail(std::errc::operation_not_supported, "requested Vulkan queue family unavailable");
+    return vkexec::detail::fail(std::errc::operation_not_supported, "requested Vulkan queue family unavailable");
   }
   auto const family_index = static_cast<std::uint32_t>(family - families.begin());
 

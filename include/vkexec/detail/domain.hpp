@@ -1,11 +1,11 @@
-#ifndef VKEXEC_DOMAIN_HPP
-#define VKEXEC_DOMAIN_HPP
+#ifndef VKEXEC_DETAIL_DOMAIN_HPP
+#define VKEXEC_DETAIL_DOMAIN_HPP
 
 #include <stdexec/execution.hpp>
 
 #include <utility>
 
-namespace vkexec {
+namespace vkexec::detail {
 
 //! Lowers Vulkan recording expressions. All other algorithms use stdexec's default domain.
 struct domain : stdexec::default_domain
@@ -19,6 +19,6 @@ struct domain : stdexec::default_domain
   { return lower_recording(std::forward<Sender>(sender), env); }
 };
 
-}// namespace vkexec
+}// namespace vkexec::detail
 
-#endif// VKEXEC_DOMAIN_HPP
+#endif// VKEXEC_DETAIL_DOMAIN_HPP

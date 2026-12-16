@@ -5,92 +5,74 @@
 [![CodeQL](https://github.com/janagor/vkexec/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/janagor/vkexec/actions/workflows/codeql-analysis.yml)
 [![Documentation](https://github.com/janagor/vkexec/actions/workflows/docs.yml/badge.svg)](https://janagor.github.io/vkexec/)
 
-vkexec is a C++20 stdexec backend for composing asynchronous Vulkan compute and graphics work. It is an evolving project. Review the public headers and examples when adopting an API.
+vkexec is a minimal stdexec execution backend for composing, submitting and awaiting native Vulkan commands.
 
-## Example
+## Record and wait
 
-Pass a caller-created Vulkan device and queue to `vkexec::queue_context`, then record using your Vulkan pipeline and descriptor set.
+Given an application-owned Vulkan device, a transfer-capable queue and a mapped, host-visible buffer created with `VK_BUFFER_USAGE_TRANSFER_DST_BIT`, fill the buffer and make its bytes visible to the host.
 
 ```cpp
-vkexec::queue_context ctx{device, queue, queue_family_index};
-auto work = stdexec::schedule(ctx.get_scheduler())
-  | vkexec::record([=](VkCommandBuffer cmd) {
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout,
-                              0, 1, &set, 0, nullptr);
-      vkCmdDispatch(cmd, group_count, 1, 1);
+#include <vkexec/execution.hpp>
+#include <utility>
+
+vkexec::queue_context context{device, queue, queue_family_index};
+auto scheduler = context.get_scheduler();
+auto work = stdexec::schedule(scheduler)
+  | vkexec::record([buffer](VkCommandBuffer cmd) {
+      vkCmdFillBuffer(cmd, buffer, 0, VK_WHOLE_SIZE, 0x12345678);
+      VkMemoryBarrier2 to_host{};
+      to_host.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+      to_host.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+      to_host.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+      to_host.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+      to_host.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+      VkDependencyInfo dependency{};
+      dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+      dependency.memoryBarrierCount = 1;
+      dependency.pMemoryBarriers = &to_host;
+      vkCmdPipelineBarrier2(cmd, &dependency);
     });
-auto completion = stdexec::sync_wait(std::move(work));
+auto completed = stdexec::sync_wait(std::move(work));
 ```
 
-Keep borrowed handles valid through GPU completion. The [compiled compute example](examples/compute_execution.cpp) includes an explicit memory barrier and mapped-memory invalidation before reading the GPU results. See the [first program](docs/getting-started/first-program.md) for the setup and result check.
+With a value completion, invalidate the mapped range if its memory is noncoherent, then read the result. Keep the buffer and memory alive through terminal completion. Keep the device and queue alive through context destruction. The [first program](docs/getting-started/first-program.md) walks through a complete compute example.
 
-## Execution model
+## Execution contract
 
-- Construction and connection are lazy with respect to Vulkan execution.
-- Adjacent compatible recordings run in order in one command buffer and submit once.
-- Developers supply barriers, image layout transitions, and cross-submission synchronization explicitly.
-- `start()` queues native recording and submission on the context host agent. Value completion follows GPU retirement.
-- A standalone `schedule` sender submits a queue marker and completes after it retires.
-- Supply external binary and timeline semaphore dependencies with [submission options](docs/architecture/synchronization.md).
-- `stdexec::sync_wait()` is an explicit blocking boundary.
+- Building and connecting senders can allocate host state. Vulkan execution starts when the operation starts, with native recording and submission dispatched to the context's host worker.
+- Adjacent compatible `record` callbacks on the same queue share a command buffer and a submission. Host continuations, scheduler transitions, and explicit submission configuration boundaries preserve their ordering. Supply your own barriers and [semaphore dependencies](docs/architecture/synchronization.md).
+- Value completion means the GPU submission has retired. A standalone `stdexec::schedule` submits and awaits a queue marker. Vulkan failures deliver `vkexec::error` with the exact result. Throwing callbacks use the exception channel in exception-enabled builds.
+- Stop can prevent a submission. Once submitted, work retires before terminal completion. Keep borrowed Vulkan objects and the operation state alive until then.
+- Use one context per queue. Hold its `lock_queue()` around direct Vulkan operations on that queue. Release the lock before starting or waiting for work that needs it. Destroy the context after all schedulers, senders and operations using it have finished.
 
-## What vkexec provides
+See the [execution model](docs/concepts/execution-model.md) for composition and error handling.
 
-- A stdexec scheduler and lazy recording senders with GPU completion.
-- One native recording adaptor for compute, graphics, transfer, and enabled extension commands.
+## Install
 
-Applications create pipelines and descriptors, allocate resources, and record resource bindings and barriers with Vulkan.
+CMake 3.29+, C++20, NVIDIA stdexec and a Vulkan SDK or system loader development package are required. The Vulkan device must support Vulkan 1.3 with synchronization2 and timeline semaphores enabled. The [compiler support](docs/development/compiler-support.md) page lists the CI floor lanes.
 
-## Modules
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -Dvkexec_PACKAGING_MAINTAINER_MODE=ON \
+  -DBUILD_TESTING=OFF -Dvkexec_BUILD_EXAMPLES=OFF
+cmake --build build --config Release
+cmake --install build --config Release --prefix /path/to/vkexec-prefix
+```
 
-| CMake target | Purpose |
-|---|---|
-| `vkexec::vkexec` | Core Vulkan execution |
-| `vkexec::profiling` | Optional GPU timestamp profiling |
-| `vkexec::wsi` | Optional image acquisition and presentation over caller-owned swapchains |
-
-The [module architecture](docs/architecture/modules.md) explains their boundaries; CMake target definitions are authoritative for build options and dependencies.
-
-The same `vkexec::*` target names are available from a source checkout and an installed prefix. For an installed package:
+Set `CMAKE_PREFIX_PATH` to the install prefix when configuring the downstream project.
 
 ```cmake
 find_package(vkexec CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE vkexec::vkexec)
 ```
 
-Configure with `-Dvkexec_BUILD_WSI=ON` and link `vkexec::wsi` to compose acquisition and presentation with native recordings. See the [presentation guide](docs/guides/presentation.md).
+## Optional presentation
 
-The opt-in [custom allocator example](examples/custom_allocator/README.md) demonstrates using VMA from application code. Fetched dependencies with upstream install rules are installed alongside vkexec. Externally supplied dependencies remain external; consumers also need the ordinary platform Vulkan SDK or loader development files.
+Enable `vkexec_BUILD_WSI` to install `vkexec::wsi`. Image acquisition transfers the acquired-image obligation even if cancellation races with a successful Vulkan call. Present completion reports the host call's result. The application owns the swapchain, recovery, and semaphore reuse. The [presentation guide](docs/guides/presentation.md) covers the frame example and its GPU-completion-first composition.
 
-## Versioning
-
-vkexec is under active development and has not yet had an official release.
-
-Until the first release, the public API, source compatibility, and binary compatibility are not guaranteed. Breaking changes may occur at any time.
-
-A formal versioning and compatibility policy will be established with the first release.
-
-## Requirements
-
-CMake 3.29+, C++20, and a Vulkan loader are required. CI checks GCC 12, Clang 16, and MSVC 19.43 floor lanes. Execution requires a Vulkan 1.3 device or software driver with synchronization2 and timeline semaphores enabled. The [build guide](docs/development/building.md) and [compiler support](docs/development/compiler-support.md) give details.
-
-## Building
-
-```sh
-cmake -S . -B build -G Ninja -DBUILD_TESTING=ON -Dvkexec_BUILD_EXAMPLES=ON
-cmake --build build
-ctest --test-dir build --output-on-failure
-```
+Build the tutorial programs with `vkexec_BUILD_EXAMPLES=ON`. The [custom allocator example](examples/custom_allocator/README.md) has its own enable switch and uses VMA entirely in application code.
 
 ## Documentation
 
-The [documentation site](https://janagor.github.io/vkexec/) is generated from [`docs/`](docs/index.md). Start with [Getting started](docs/getting-started/index.md), then read [Concepts](docs/concepts/index.md), [Guides](docs/guides/index.md), [API reference](docs/api/index.md), [Architecture](docs/architecture/index.md), or [Development](docs/development/index.md).
+[Getting started](docs/getting-started/index.md) · [API reference](docs/api/index.md) · [Migration guide](docs/concepts/api-migration.md) · [Building and testing](docs/development/building.md) · [Release validation](docs/development/release-gate.md)
 
-## Examples
-
-Compiled programs live in [`examples/`](examples/). The [examples guide](docs/examples/index.md) identifies the program for each workflow.
-
-## License
-
-[Apache License 2.0](LICENSE).
+The project is under active development and has yet to make a compatibility commitment. [Apache License 2.0](LICENSE).

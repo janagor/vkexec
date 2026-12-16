@@ -1,5 +1,5 @@
-#ifndef VKEXEC_PASS_HPP
-#define VKEXEC_PASS_HPP
+#ifndef VKEXEC_RECORD_HPP
+#define VKEXEC_RECORD_HPP
 
 //! \file
 //! Native Vulkan command recording.
@@ -52,4 +52,4 @@ template<detail::native_record_callable Record>
 
 #include <vkexec/detail/pass_lowering.hpp>
 
-#endif// VKEXEC_PASS_HPP
+#endif// VKEXEC_RECORD_HPP

@@ -1,6 +1,6 @@
 #include "detail/host_agent.hpp"
 
-#include <vkexec/result.hpp>
+#include <vkexec/detail/result.hpp>
 
 #include <chrono>
 #include <mutex>

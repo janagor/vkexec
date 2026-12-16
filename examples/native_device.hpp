@@ -1,13 +1,19 @@
 #ifndef VKEXEC_EXAMPLES_NATIVE_DEVICE_HPP
 #define VKEXEC_EXAMPLES_NATIVE_DEVICE_HPP
 
+#include <vkexec/detail/result.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <memory>
 
 namespace vkexec::examples {
+
+struct queue_ref
+{
+  VkQueue queue_{ VK_NULL_HANDLE };
+  std::uint32_t family_{ VK_QUEUE_FAMILY_IGNORED };
+};
 
 struct device_options
 {
@@ -22,7 +28,7 @@ struct device_options
 class native_device
 {
 public:
-  [[nodiscard]] static auto make(device_options const &options = {}) -> result<native_device>;
+  [[nodiscard]] static auto make(device_options const &options = {}) -> vkexec::detail::result<native_device>;
   ~native_device();
   native_device(native_device &&) noexcept;
   auto operator=(native_device &&) noexcept -> native_device &;

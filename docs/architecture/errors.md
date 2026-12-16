@@ -1,6 +1,6 @@
 # Error and cancellation implementation
 
-`vkexec::error` carries a standard error code and optional call context. Vulkan failures preserve the exact negative `VkResult` using the linked library's `vulkan_category()`. Host failures represented as codes use `std::errc`. Synchronous profiling setup uses the same error value. The queue context constructor can throw it if Vulkan cannot create the completion semaphore.
+`vkexec::error` carries a standard error code and optional call context. Vulkan failures preserve the exact negative `VkResult` using the linked library's `vulkan_category()`. Host failures represented as codes use `std::errc`. The queue context constructor can throw it if Vulkan cannot create the completion semaphore.
 
 In exception-enabled builds, the scheduler and recording sender also advertise `std::exception_ptr`. Their non-throwing operation entry points catch host exceptions and deliver the original pointer. The completion worker can deliver Vulkan error codes without allocating. The no-exceptions signatures omit the exception channel.
 

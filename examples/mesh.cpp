@@ -7,7 +7,7 @@
 #include <stdexec/execution.hpp>
 #include <string>
 #include <vector>
-#include <vkexec/pass.hpp>
+#include <vkexec/record.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include "example_error.hpp"

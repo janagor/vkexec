@@ -26,14 +26,6 @@
 static_assert(VKEXEC_HAS_EXCEPTIONS == 0, "vkexec target must compile without exceptions");
 #endif
 
-// Clang-only attribute used to silence false positives in checked-take helpers.
-// Feature-test it because older supported Clang versions do not provide it.
-#if defined(__clang__) && __has_cpp_attribute(clang::suppress)
-#define VKEXEC_CLANG_SUPPRESS , clang::suppress
-#else
-#define VKEXEC_CLANG_SUPPRESS
-#endif
-
 namespace vkexec::detail {
 
 /**

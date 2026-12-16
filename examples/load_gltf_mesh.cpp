@@ -10,14 +10,18 @@
 #include <tiny_gltf_v3.h>
 #include <utility>
 #include <vector>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/result.hpp>
 
 #include "load_gltf_mesh_math.hpp"
 
 namespace vkexec::examples::detail {
 
-static auto accessor_at(tg3_model const &model, std::int32_t accessor_index) -> vkexec::result<tg3_accessor const *>
+using vkexec::detail::fail;
+using vkexec::detail::result;
+using vkexec::detail::status;
+
+static auto accessor_at(tg3_model const &model, std::int32_t accessor_index) -> result<tg3_accessor const *>
 {
   if (accessor_index < 0) { return fail(std::errc::result_out_of_range, "gltf accessor index out of range"); }
   if (std::cmp_greater_equal(accessor_index, model.accessors_count)) {
@@ -27,8 +31,7 @@ static auto accessor_at(tg3_model const &model, std::int32_t accessor_index) -> 
   return &model.accessors[static_cast<std::size_t>(accessor_index)];
 }
 
-static auto buffer_view_at(tg3_model const &model, std::int32_t buffer_view_index)
-  -> vkexec::result<tg3_buffer_view const *>
+static auto buffer_view_at(tg3_model const &model, std::int32_t buffer_view_index) -> result<tg3_buffer_view const *>
 {
   if (buffer_view_index < 0) { return fail(std::errc::result_out_of_range, "gltf buffer view index out of range"); }
   if (std::cmp_greater_equal(buffer_view_index, model.buffer_views_count)) {
@@ -38,7 +41,7 @@ static auto buffer_view_at(tg3_model const &model, std::int32_t buffer_view_inde
   return &model.buffer_views[static_cast<std::size_t>(buffer_view_index)];
 }
 
-static auto buffer_at(tg3_model const &model, std::int32_t buffer_index) -> vkexec::result<tg3_buffer const *>
+static auto buffer_at(tg3_model const &model, std::int32_t buffer_index) -> result<tg3_buffer const *>
 {
   if (buffer_index < 0) { return fail(std::errc::result_out_of_range, "gltf buffer index out of range"); }
   if (std::cmp_greater_equal(buffer_index, model.buffers_count)) {
@@ -48,8 +51,7 @@ static auto buffer_at(tg3_model const &model, std::int32_t buffer_index) -> vkex
   return &model.buffers[static_cast<std::size_t>(buffer_index)];
 }
 
-static auto accessor_bytes(tg3_model const &model, std::int32_t accessor_index)
-  -> vkexec::result<std::span<std::uint8_t const>>
+static auto accessor_bytes(tg3_model const &model, std::int32_t accessor_index) -> result<std::span<std::uint8_t const>>
 {
   if (accessor_index < 0 || std::cmp_greater_equal(accessor_index, model.accessors_count)) {
     return fail(std::errc::result_out_of_range, "gltf accessor index out of range");
@@ -84,8 +86,7 @@ static auto accessor_bytes(tg3_model const &model, std::int32_t accessor_index)
   return std::span<std::uint8_t const>{ buffer.data.data + offset, byte_length };
 }
 
-static auto read_vec3_positions(tg3_model const &model, std::int32_t accessor_index)
-  -> vkexec::result<std::vector<vec3>>
+static auto read_vec3_positions(tg3_model const &model, std::int32_t accessor_index) -> result<std::vector<vec3>>
 {
   auto accessor_result = accessor_at(model, accessor_index);
   if (!accessor_result) { return fail(accessor_result); }
@@ -126,7 +127,7 @@ static auto read_vec3_positions(tg3_model const &model, std::int32_t accessor_in
 }
 
 static auto read_vec3_normals(tg3_model const &model, std::int32_t accessor_index, std::size_t expected_count)
-  -> vkexec::result<std::vector<vec3>>
+  -> result<std::vector<vec3>>
 {
   auto accessor_result = accessor_at(model, accessor_index);
   if (!accessor_result) { return fail(accessor_result); }
@@ -168,7 +169,7 @@ static auto read_vec3_normals(tg3_model const &model, std::int32_t accessor_inde
 }
 
 static auto read_vec2_texcoords(tg3_model const &model, std::int32_t accessor_index, std::size_t expected_count)
-  -> vkexec::result<std::vector<std::array<float, 2>>>
+  -> result<std::vector<std::array<float, 2>>>
 {
   auto accessor_result = accessor_at(model, accessor_index);
   if (!accessor_result) { return fail(accessor_result); }
@@ -201,8 +202,7 @@ static auto read_vec2_texcoords(tg3_model const &model, std::int32_t accessor_in
   return texcoords;
 }
 
-static auto read_indices(tg3_model const &model, std::int32_t accessor_index)
-  -> vkexec::result<std::vector<std::uint32_t>>
+static auto read_indices(tg3_model const &model, std::int32_t accessor_index) -> result<std::vector<std::uint32_t>>
 {
   auto accessor_result = accessor_at(model, accessor_index);
   if (!accessor_result) { return fail(accessor_result); }
@@ -249,7 +249,7 @@ static auto append_primitive(tg3_model const &model,
   tg3_primitive const &primitive,
   mat4 const &world,
   gltf_mesh_data &mesh_data,
-  bool bake_vertex_lighting) -> vkexec::status
+  bool bake_vertex_lighting) -> status
 {
   auto &vertices = mesh_data.vertices_;
   auto &indices = mesh_data.indices_;
@@ -324,7 +324,7 @@ static auto append_mesh(tg3_model const &model,
   std::int32_t mesh_index,
   mat4 const &world,
   gltf_mesh_data &mesh_data,
-  bool bake_vertex_lighting) -> vkexec::status
+  bool bake_vertex_lighting) -> status
 {
   if (mesh_index < 0) { return {}; }
   if (std::cmp_greater_equal(mesh_index, model.meshes_count)) { return {}; }
@@ -344,7 +344,7 @@ static auto traverse_nodes(tg3_model const &model,
   std::int32_t node_index,
   mat4 const &parent,
   gltf_mesh_data &mesh_data,
-  bool bake_vertex_lighting) -> vkexec::status
+  bool bake_vertex_lighting) -> status
 {
   if (node_index < 0) { return {}; }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
@@ -416,7 +416,7 @@ static auto format_tg3_errors(tg3_error_stack const *errors) -> std::string
 
 namespace vkexec::examples {
 
-auto load_gltf_mesh(std::string const &path, bool fit_to_clip_space) -> result<gltf_mesh_data>
+auto load_gltf_mesh(std::string const &path, bool fit_to_clip_space) -> vkexec::detail::result<gltf_mesh_data>
 {
   tinygltf3::Model model;
   tinygltf3::ErrorStack errors;
@@ -426,17 +426,19 @@ auto load_gltf_mesh(std::string const &path, bool fit_to_clip_space) -> result<g
   tg3_error_code const parse_error =
     tg3_parse_file(model.get(), errors.get(), path.c_str(), static_cast<std::uint32_t>(path.size()), &options);
   if (parse_error != TG3_OK || errors.has_error()) {
-    return fail(
+    return vkexec::detail::fail(
       std::errc::io_error, "tinygltf failed to load " + path + ": " + detail::format_tg3_errors(errors.get()));
   }
 
   tg3_model const &gltf = *model.get();
   gltf_mesh_data mesh_data{};
   auto const identity = detail::identity_matrix();
-  if (gltf.scenes_count == 0) { return fail(std::errc::illegal_byte_sequence, "gltf file has no scenes"); }
+  if (gltf.scenes_count == 0) {
+    return vkexec::detail::fail(std::errc::illegal_byte_sequence, "gltf file has no scenes");
+  }
   int const scene_index = gltf.default_scene >= 0 ? gltf.default_scene : 0;
   if (std::cmp_greater_equal(scene_index, gltf.scenes_count)) {
-    return fail(std::errc::illegal_byte_sequence, "gltf default scene index out of range");
+    return vkexec::detail::fail(std::errc::illegal_byte_sequence, "gltf default scene index out of range");
   }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   tg3_scene const &scene = gltf.scenes[static_cast<std::size_t>(scene_index)];
@@ -444,7 +446,7 @@ auto load_gltf_mesh(std::string const &path, bool fit_to_clip_space) -> result<g
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     if (auto status = detail::traverse_nodes(gltf, scene.nodes[node_index], identity, mesh_data, fit_to_clip_space);
       !status) {
-      return fail(status);
+      return vkexec::detail::fail(status);
     }
   }
 
@@ -460,7 +462,7 @@ auto load_gltf_mesh(std::string const &path, bool fit_to_clip_space) -> result<g
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     std::int32_t const image_index = gltf.textures[static_cast<std::size_t>(texture_index)].source;
     if (image_index < 0 || std::cmp_greater_equal(image_index, gltf.images_count)) {
-      return fail(std::errc::illegal_byte_sequence, "gltf material texture has no image");
+      return vkexec::detail::fail(std::errc::illegal_byte_sequence, "gltf material texture has no image");
     }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     tg3_str const uri = gltf.images[static_cast<std::size_t>(image_index)].uri;
@@ -468,7 +470,7 @@ auto load_gltf_mesh(std::string const &path, bool fit_to_clip_space) -> result<g
   }
 
   if (mesh_data.vertices_.empty() || mesh_data.indices_.empty()) {
-    return fail(std::errc::no_message, "gltf file contained no triangle geometry");
+    return vkexec::detail::fail(std::errc::no_message, "gltf file contained no triangle geometry");
   }
   if (fit_to_clip_space) { detail::fit_mesh_to_clip_space(mesh_data.vertices_); }
   return mesh_data;

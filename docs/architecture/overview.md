@@ -10,21 +10,20 @@ The diagrams below are generated from checked-in DOT source.
 ```text
 stdexec sender pipeline
     -> vkexec::record expressions
-    -> vkexec::domain lowering
+    -> vkexec::detail::domain lowering
     -> ordered recording callbacks
     -> connect() / operation state
     -> start() / command recording and queue submission
     -> GPU / timeline completion
     -> context host agent
-    -> optional profiling results
     -> set_value / set_error / set_stopped
 ```
 
 ## Module boundaries
 
 ```text
-vkexec                       core execution
-  +-- vkexec_profiling       optional GPU timestamps
+vkexec::vkexec               core execution
+vkexec::wsi                  optional acquisition and presentation
 ```
 
-Applications set up graphics pipelines, enable extensions, and record their commands through the core. The windowed examples use the Vulkan WSI entry points directly.
+Applications set up graphics pipelines, enable extensions, and record their commands through the core. Windowed applications can use native presentation or compose the optional WSI senders.

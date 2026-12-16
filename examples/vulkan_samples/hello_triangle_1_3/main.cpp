@@ -4,7 +4,7 @@
 #include <iostream>
 #include <span>
 #include <stdexec/execution.hpp>
-#include <vkexec/pass.hpp>
+#include <vkexec/record.hpp>
 
 #include "common/shader_loader.hpp"
 #include "common/smoke_frames.hpp"

@@ -1,7 +1,4 @@
-#include <vkexec/detail/submission_id.hpp>
-
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <limits>
@@ -11,7 +8,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#include <vkexec/config.hpp>
+#include <vkexec/detail/config.hpp>
 #if VKEXEC_HAS_EXCEPTIONS
 #include <stdexcept>
 #ifdef VKEXEC_TEST_VULKAN_DISPATCH
@@ -20,11 +17,11 @@
 #else
 #include <exception>
 #endif
+#include <vkexec/detail/error_helpers.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/detail/worker_callbacks.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/error_helpers.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
 #include <vulkan/vulkan_core.h>
 
@@ -62,18 +59,12 @@ detail::context_state::~context_state()
   for (VkCommandPool pool : available_command_pools_) { vkDestroyCommandPool(device_, pool, nullptr); }
 }
 
-auto detail::allocate_submission_id() noexcept -> std::uint64_t
-{
-  static std::atomic<std::uint64_t> next_id{ 1 };
-  return next_id.fetch_add(1, std::memory_order_relaxed);
-}
-
 auto queue_context::lock_queue() const -> std::unique_lock<std::mutex>
 { return std::unique_lock{ impl_->queue_mutex_ }; }
 
-auto queue_context::acquire_command_pool() -> result<VkCommandPool>
+auto queue_context::acquire_command_pool() -> detail::result<VkCommandPool>
 {
-  if (impl_->completion_waiter_.lost()) { return fail(VK_ERROR_DEVICE_LOST); }
+  if (impl_->completion_waiter_.lost()) { return detail::fail(VK_ERROR_DEVICE_LOST); }
   {
     std::scoped_lock const lock(impl_->command_pools_mutex_);
     if (!impl_->available_command_pools_.empty()) {
@@ -89,7 +80,7 @@ auto queue_context::acquire_command_pool() -> result<VkCommandPool>
   VkCommandPool pool{ VK_NULL_HANDLE };
   if (VkResult const result = detail::dispatch_create_command_pool(device(), &info, &pool); result != VK_SUCCESS) {
     observe_result(result);
-    return fail(result, "vkCreateCommandPool failed");
+    return detail::fail(result, "vkCreateCommandPool failed");
   }
   return pool;
 }

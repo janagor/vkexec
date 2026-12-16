@@ -1,5 +1,5 @@
 {
-  description = "vkexec — stdexec Vulkan compute backend";
+  description = "vkexec — stdexec Vulkan execution backend";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

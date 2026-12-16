@@ -1,8 +1,9 @@
 #ifndef VKEXEC_EXAMPLES_EXAMPLE_ERROR_HPP
 #define VKEXEC_EXAMPLES_EXAMPLE_ERROR_HPP
 
+#include <vkexec/detail/config.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/result.hpp>
 
 #include <iostream>
 #include <system_error>
@@ -24,7 +25,7 @@ namespace vkexec::examples {
 }
 #endif
 
-template<class T> [[nodiscard]] auto require_value(result<T> value) -> T
+template<class T> [[nodiscard]] auto require_value(detail::result<T> value) -> T
 {
   if (!value) {
 #if VKEXEC_HAS_EXCEPTIONS
@@ -38,10 +39,11 @@ template<class T> [[nodiscard]] auto require_value(result<T> value) -> T
 
 [[noreturn]] inline auto fail_check(char const *message) -> void
 {
+  error const failure{ .code_ = std::make_error_code(std::errc::operation_not_supported), .detail_ = message };
 #if VKEXEC_HAS_EXCEPTIONS
-  throw_example_error(make_error(std::errc::operation_not_supported, message));
+  throw_example_error(failure);
 #else
-  abort_with_error(make_error(std::errc::operation_not_supported, message));
+  abort_with_error(failure);
 #endif
 }
 

@@ -4,7 +4,7 @@
 #include "example_error.hpp"
 #include "load_gltf_mesh.hpp"
 
-#include <vkexec/error_helpers.hpp>
+#include <vkexec/detail/error_helpers.hpp>
 #include <vulkan/vulkan_core.h>
 
 #include <array>
@@ -19,7 +19,7 @@ namespace {
 
   auto check_vk(VkResult result, char const *operation) -> void
   {
-    if (result != VK_SUCCESS) { abort_with_error(make_vk_error(result, operation)); }
+    if (result != VK_SUCCESS) { abort_with_error(vkexec::detail::make_vk_error(result, operation)); }
   }
 
   struct shader_module

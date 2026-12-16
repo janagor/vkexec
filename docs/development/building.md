@@ -31,6 +31,9 @@ A preset can enable more tooling than the minimal command above. Inspect its cac
 
 | Option | Purpose |
 |---|---|
+| `BUILD_TESTING` | Build and register the CTest suite |
+| `vkexec_BUILD_BENCHMARKS` | Build the Vulkan recording and submission benchmarks |
+| `BUILD_SHARED_LIBS` | Build shared libraries |
 | `vkexec_BUILD_EXAMPLES` | Compile the programs in `examples/` |
 | `vkexec_BUILD_CUSTOM_ALLOCATOR_EXAMPLE` | Build the VMA custom allocator example |
 | `vkexec_BUILD_WSI` | Enable the optional WSI senders and their windowed example when examples are enabled |
@@ -59,7 +62,7 @@ add_executable(app main.cpp)
 target_link_libraries(app PRIVATE vkexec::vkexec)
 ```
 
-Configure the consumer with `-DCMAKE_PREFIX_PATH=/path/to/vkexec-prefix`. Fetched dependencies are installed alongside vkexec when their upstream projects provide install rules. Dependencies supplied externally remain external and must be discoverable by the consumer. The platform Vulkan SDK or loader development files must also be available. The source-tree and installed package expose the same `vkexec::*` target names listed in the README. The checked-in [`test/fixtures/install_consumer/CMakeLists.txt`](https://github.com/janagor/vkexec/blob/main/test/fixtures/install_consumer/CMakeLists.txt) is the consumer fixture; `vkexec.install_consumer` installs the built project, relocates its prefix, then configures and links independent consumers for each installed module.
+Configure the consumer with `-DCMAKE_PREFIX_PATH=/path/to/vkexec-prefix`. Fetched dependencies are installed alongside vkexec when their upstream projects provide install rules. Dependencies supplied externally remain external and must be discoverable by the consumer. The platform Vulkan SDK or loader development files must also be available. The source-tree and installed package expose the same `vkexec::*` target names listed in the README. The checked-in [`test/fixtures/install_consumer/CMakeLists.txt`](https://github.com/janagor/vkexec/blob/main/test/fixtures/install_consumer/CMakeLists.txt) is the consumer fixture; Configure with `vkexec_ENABLE_INSTALL_CONSUMER_TEST=ON` and build the `vkexec_install_consumer` target. It installs and relocates the package, then configures and links an independent project with each installed module.
 
 ## Consume the source tree
 

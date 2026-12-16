@@ -17,7 +17,7 @@ namespace vkexec {
 [[nodiscard]] auto make_vk_error_code(int vk_result) noexcept -> std::error_code;
 
 /**
- * Error value completed through senders and returned from `result` APIs.
+ * Error value delivered through a sender's error channel.
  *
  * Prefer `message()` for display: it returns `detail_` when set, otherwise the
  * category message for `code_`.
@@ -37,9 +37,6 @@ struct error
 
 static_assert(std::is_nothrow_move_constructible_v<error>);
 static_assert(std::is_nothrow_move_assignable_v<error>);
-
-//! Builds an error from a standard host error code and optional diagnostic text.
-[[nodiscard]] auto make_error(std::errc code, std::string detail = {}) -> error;
 
 }// namespace vkexec
 

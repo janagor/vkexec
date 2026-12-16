@@ -8,7 +8,8 @@ Build, test, and maintain vkexec and its documentation.
 building
 dependencies
 testing
-graph-recording-benchmark
+recording-benchmark
+release-gate
 compiler-support
 environments
 static-analysis

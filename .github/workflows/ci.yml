@@ -334,6 +334,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -Dvkexec_ENABLE_FAULT_TESTING=ON \
             -Dvkexec_PACKAGING_MAINTAINER_MODE=OFF \
             -Dvkexec_BUILD_CUSTOM_ALLOCATOR_EXAMPLE=ON -Dvkexec_TEST_VALIDATION=ON \
+            -Dvkexec_ENABLE_SANITIZER_ADDRESS=ON -Dvkexec_ENABLE_SANITIZER_UNDEFINED=ON \
             -Dvkexec_ENABLE_IPO=OFF -Dvkexec_ENABLE_CLANG_TIDY=OFF \
             -Dvkexec_ENABLE_CPPCHECK=OFF
 
@@ -864,11 +865,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-full-static, os: ubuntu-latest, compiler: gcc-12, shared: 'OFF', profiling: 'ON' }
-          - { name: linux-minimal-static, os: ubuntu-latest, compiler: gcc-12, shared: 'OFF', profiling: 'OFF' }
-          - { name: linux-full-shared, os: ubuntu-latest, compiler: gcc-12, shared: 'ON', profiling: 'ON' }
-          - { name: windows-full-static, os: windows-2022, compiler: msvc-14.43, shared: 'OFF', profiling: 'ON' }
-          - { name: windows-full-shared, os: windows-2022, compiler: msvc-14.43, shared: 'ON', profiling: 'ON' }
+          - { name: linux-wsi-static, os: ubuntu-latest, compiler: gcc-12, shared: 'OFF', wsi: 'ON' }
+          - { name: linux-minimal-static, os: ubuntu-latest, compiler: gcc-12, shared: 'OFF', wsi: 'OFF' }
+          - { name: linux-wsi-shared, os: ubuntu-latest, compiler: gcc-12, shared: 'ON', wsi: 'ON' }
+          - { name: linux-clang-minimal-static, os: ubuntu-latest, compiler: llvm-16.0.6, shared: 'OFF', wsi: 'OFF' }
+          - { name: windows-wsi-static, os: windows-2022, compiler: msvc-14.43, shared: 'OFF', wsi: 'ON' }
+          - { name: windows-wsi-shared, os: windows-2022, compiler: msvc-14.43, shared: 'ON', wsi: 'ON' }
 
     steps:
       - uses: actions/checkout@v7
@@ -900,7 +902,7 @@ jobs:
           cache: true
 
       - name: Configure package
-        run: cmake -S . -B build-package -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -Dvkexec_ENABLE_INSTALL_CONSUMER_TEST=ON -Dvkexec_ENABLE_IPO=OFF -Dvkexec_BUILD_EXAMPLES=OFF -DBUILD_SHARED_LIBS=${{ matrix.shared }} -Dvkexec_BUILD_PROFILING=${{ matrix.profiling }} -Dvkexec_BUILD_WSI=${{ matrix.profiling }} -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF
+        run: cmake -S . -B build-package -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -Dvkexec_ENABLE_INSTALL_CONSUMER_TEST=ON -Dvkexec_ENABLE_IPO=OFF -Dvkexec_BUILD_EXAMPLES=OFF -DBUILD_SHARED_LIBS=${{ matrix.shared }} -Dvkexec_BUILD_WSI=${{ matrix.wsi }} -Dvkexec_ENABLE_CLANG_TIDY=OFF -Dvkexec_ENABLE_CPPCHECK=OFF
 
       - name: Build package tree
         run: cmake --build build-package --config Release --parallel

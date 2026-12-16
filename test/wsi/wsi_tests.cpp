@@ -2,10 +2,10 @@
 #include "test_helpers.hpp"
 #include "vkexec/detail/test_vulkan_dispatch.hpp"
 
-#include <vkexec/config.hpp>
+#include <vkexec/detail/config.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
+#include <vkexec/record.hpp>
 #include <vkexec_wsi/wsi.hpp>
 
 #include <catch2/catch_test_macros.hpp>

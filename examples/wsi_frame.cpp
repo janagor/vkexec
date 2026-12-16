@@ -2,11 +2,11 @@
 #include "glfw_window.hpp"
 #include "vulkan_samples/common/smoke_frames.hpp"
 
-#include <vkexec/config.hpp>
+#include <vkexec/detail/config.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
+#include <vkexec/record.hpp>
 #include <vkexec/submission_options.hpp>
 #include <vkexec_wsi/wsi.hpp>
 
@@ -43,7 +43,7 @@ public:
   [[nodiscard]] auto get() const noexcept -> VkSemaphore { return handle_; }
 
 private:
-  [[nodiscard]] static auto create(VkDevice device, VkSemaphoreType type) -> vkexec::result<VkSemaphore>
+  [[nodiscard]] static auto create(VkDevice device, VkSemaphoreType type) -> vkexec::detail::result<VkSemaphore>
   {
     VkSemaphoreTypeCreateInfo const type_info{
       .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO, .pNext = nullptr, .semaphoreType = type, .initialValue = 0
@@ -53,7 +53,7 @@ private:
     };
     VkSemaphore handle = VK_NULL_HANDLE;
     if (auto const status = vkCreateSemaphore(device, &info, nullptr, &handle); status != VK_SUCCESS) {
-      return vkexec::fail(
+      return vkexec::detail::fail(
         vkexec::error{ .code_ = vkexec::make_vk_error_code(status), .detail_ = "create example semaphore" });
     }
     return handle;
@@ -193,10 +193,10 @@ auto frame_work(glfw_window &window,
                         return vkexec::wsi::present(presenter, chain, target.index_, present_waits);
                       });
            })
-         | stdexec::then([](VkResult presented) -> vkexec::result<VkResult> { return presented; })
-         | stdexec::upon_error([](auto &&failure) -> vkexec::result<VkResult> {
+         | stdexec::then([](VkResult presented) -> vkexec::detail::result<VkResult> { return presented; })
+         | stdexec::upon_error([](auto &&failure) -> vkexec::detail::result<VkResult> {
              if constexpr (std::is_same_v<std::remove_cvref_t<decltype(failure)>, vkexec::error>) {
-               return vkexec::fail(std::forward<decltype(failure)>(failure));
+               return vkexec::detail::fail(std::forward<decltype(failure)>(failure));
              } else {
 #if VKEXEC_HAS_EXCEPTIONS
                std::rethrow_exception(failure);

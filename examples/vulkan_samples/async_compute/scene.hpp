@@ -14,10 +14,10 @@
 
 #include "native_compute.hpp"
 #include "native_memory.hpp"
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/pass.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
+#include <vkexec/record.hpp>
 
 #include <stdexec/execution.hpp>
 #include <vulkan/vulkan_core.h>
@@ -122,7 +122,7 @@ struct frame_resources
   bool initialized_{ false };
 };
 
-inline auto check(vkexec::status result) -> void
+inline auto check(vkexec::detail::status result) -> void
 {
   if (!result) { vkexec::examples::abort_with_error(result.error()); }
 }

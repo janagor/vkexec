@@ -8,11 +8,11 @@
 #include "scene.hpp"
 #include <cstdint>
 #include <filesystem>
-#include <vkexec/error_helpers.hpp>
+#include <vkexec/detail/error_helpers.hpp>
 #include <vkexec/queue_context.hpp>
 
 
-#include <vkexec/pass.hpp>
+#include <vkexec/record.hpp>
 #include <vkexec/submission_options.hpp>
 
 #include <stdexec/execution.hpp>
@@ -39,7 +39,7 @@ namespace {
       VkFenceCreateInfo info{};
       info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
       if (auto result = vkCreateFence(ctx_->device(), &info, nullptr, &fence_); result != VK_SUCCESS) {
-        vkexec::examples::abort_with_error(vkexec::make_vk_error(result, "create composite submission fence"));
+        vkexec::examples::abort_with_error(vkexec::detail::make_vk_error(result, "create composite submission fence"));
       }
     }
 
@@ -59,7 +59,7 @@ namespace {
       if (pools_.empty()) { return; }
       auto const result = vkWaitForFences(ctx_->device(), 1, &fence_, VK_TRUE, UINT64_MAX);
       if (result != VK_SUCCESS) {
-        vkexec::examples::abort_with_error(vkexec::make_vk_error(result, "wait for composite submission"));
+        vkexec::examples::abort_with_error(vkexec::detail::make_vk_error(result, "wait for composite submission"));
       }
       for (VkCommandPool pool : pools_) { vkDestroyCommandPool(ctx_->device(), pool, nullptr); }
       pools_.clear();
@@ -119,7 +119,7 @@ namespace {
       pool_info.queueFamilyIndex = family;
       VkCommandPool pool = VK_NULL_HANDLE;
       if (auto result = vkCreateCommandPool(device_, &pool_info, nullptr, &pool); result != VK_SUCCESS) {
-        vkexec::examples::abort_with_error(vkexec::make_vk_error(result, "create frame command pool"));
+        vkexec::examples::abort_with_error(vkexec::detail::make_vk_error(result, "create frame command pool"));
       }
       pools_.push_back(pool);
 
@@ -130,7 +130,7 @@ namespace {
       allocation.commandBufferCount = 1;
       VkCommandBuffer command = VK_NULL_HANDLE;
       if (auto result = vkAllocateCommandBuffers(device_, &allocation, &command); result != VK_SUCCESS) {
-        vkexec::examples::abort_with_error(vkexec::make_vk_error(result, "allocate frame command buffer"));
+        vkexec::examples::abort_with_error(vkexec::detail::make_vk_error(result, "allocate frame command buffer"));
       }
       VkCommandBufferBeginInfo info{};
       info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -170,7 +170,7 @@ namespace {
       auto const guard = ctx.lock_queue();
       return vkQueueSubmit2(ctx.queue(), 1, &info, fence);
     }();
-    if (result != VK_SUCCESS) { abort_with_error(make_vk_error(result, "submit frame")); }
+    if (result != VK_SUCCESS) { abort_with_error(vkexec::detail::make_vk_error(result, "submit frame")); }
   }
 
   auto semaphore_info(VkSemaphore semaphore, VkPipelineStageFlags2 stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT)

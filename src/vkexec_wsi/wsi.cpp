@@ -1,8 +1,8 @@
 #include <vkexec_wsi/wsi.hpp>
 
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
 #include <vkexec/queue_context.hpp>
-#include <vkexec/result.hpp>
 #include <vkexec/scheduler.hpp>
 #include <vulkan/vulkan_core.h>
 
@@ -57,10 +57,10 @@ auto detail::try_acquire(queue_context &context, acquire_request const &request)
   return image;
 }
 
-auto detail::call_present(queue_context &context, present_request const &request) -> result<VkResult>
+auto detail::call_present(queue_context &context, present_request const &request) -> vkexec::detail::result<VkResult>
 {
   if (!std::in_range<std::uint32_t>(request.waits_.size())) {
-    return fail(std::errc::value_too_large, "too many wait semaphores for one presentation");
+    return vkexec::detail::fail(std::errc::value_too_large, "too many wait semaphores for one presentation");
   }
   PFN_vkVoidFunction const entry = vkGetDeviceProcAddr(context.device(), "vkQueuePresentKHR");
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -72,7 +72,7 @@ auto detail::call_present(queue_context &context, present_request const &request
   }
 #endif
   if (present_image == nullptr) {
-    return fail(error{ .code_ = make_vk_error_code(VK_ERROR_EXTENSION_NOT_PRESENT), .detail_ = {} });
+    return vkexec::detail::fail(error{ .code_ = make_vk_error_code(VK_ERROR_EXTENSION_NOT_PRESENT), .detail_ = {} });
   }
   VkPresentInfoKHR const info{ .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
     .pNext = nullptr,
@@ -91,7 +91,7 @@ auto detail::call_present(queue_context &context, present_request const &request
   }();
   // For a single swapchain the function return is the effective status.
   if (presented == VK_SUCCESS || presented == VK_SUBOPTIMAL_KHR) { return presented; }
-  return fail(error{ .code_ = make_vk_error_code(presented), .detail_ = {} });
+  return vkexec::detail::fail(error{ .code_ = make_vk_error_code(presented), .detail_ = {} });
 }
 
 }// namespace vkexec::wsi

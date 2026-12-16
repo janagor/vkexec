@@ -1,10 +1,6 @@
 include(CheckCXXCompilerFlag)
 
-macro(
-  vkexec_enable_hardening
-  target
-  global
-  ubsan_minimal_runtime)
+macro(vkexec_enable_hardening target global)
 
   message(STATUS "** Enabling Hardening (Target ${target}) **")
 
@@ -75,36 +71,6 @@ macro(
     else()
       message(STATUS "*** g++/clang -fstack-clash-protection NOT enabled (not supported)")
     endif()
-  endif()
-
-  if(${ubsan_minimal_runtime})
-    check_cxx_compiler_flag("-fsanitize=undefined -fno-sanitize-recover=undefined -fsanitize-minimal-runtime"
-                            MINIMAL_RUNTIME)
-    if(MINIMAL_RUNTIME)
-      list(
-        APPEND
-        NEW_COMPILE_OPTIONS
-        -fsanitize=undefined
-        -fsanitize-minimal-runtime)
-      list(
-        APPEND
-        NEW_LINK_OPTIONS
-        -fsanitize=undefined
-        -fsanitize-minimal-runtime)
-
-      if(NOT ${global})
-        list(APPEND NEW_COMPILE_OPTIONS -fno-sanitize-recover=undefined)
-        list(APPEND NEW_LINK_OPTIONS -fno-sanitize-recover=undefined)
-      else()
-        message(STATUS "** not enabling -fno-sanitize-recover=undefined for global consumption")
-      endif()
-
-      message(STATUS "*** ubsan minimal runtime enabled")
-    else()
-      message(STATUS "*** ubsan minimal runtime NOT enabled (not supported)")
-    endif()
-  else()
-    message(STATUS "*** ubsan minimal runtime NOT enabled (not requested)")
   endif()
 
   message(STATUS "** Hardening Compiler Flags: ${NEW_COMPILE_OPTIONS}")

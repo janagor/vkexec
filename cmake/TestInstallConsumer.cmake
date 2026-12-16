@@ -7,18 +7,7 @@ if(NOT DEFINED VKEXEC_SOURCE_DIR
   message(FATAL_ERROR "Required test paths were not provided")
 endif()
 
-string(SHA256 package_contract_id "${VKEXEC_BINARY_DIR}")
-string(
-  SUBSTRING "${package_contract_id}"
-            0
-            12
-            package_contract_id)
-cmake_path(
-  GET
-  VKEXEC_SOURCE_DIR
-  PARENT_PATH
-  package_contract_parent)
-set(test_root "${package_contract_parent}/package-contract-${package_contract_id}")
+set(test_root "${VKEXEC_BINARY_DIR}/package-contract")
 set(stage_prefix "${test_root}/stage")
 set(relocated_prefix "${test_root}/relocated")
 set(consumer_source "${test_root}/consumer-src")
@@ -73,7 +62,6 @@ set(configure_args
     "-DVKEXEC_PREFIX=${relocated_prefix}"
     "-DVKEXEC_FORBIDDEN_SOURCE=${VKEXEC_SOURCE_DIR}"
     "-DVKEXEC_FORBIDDEN_BUILD=${VKEXEC_BINARY_DIR}"
-    "-DVKEXEC_EXPECT_PROFILING=${VKEXEC_EXPECT_PROFILING}"
     "-DVKEXEC_EXPECT_WSI=${VKEXEC_EXPECT_WSI}"
     "-DVKEXEC_EXPECT_SHARED=${VKEXEC_EXPECT_SHARED}")
 if(VKEXEC_GENERATOR_PLATFORM)

@@ -4,15 +4,14 @@
 //! \file
 //! Helpers that turn Vulkan failures into `error` and `unexpected`.
 
-#include <vkexec/config.hpp>
+#include <vkexec/detail/result.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/result.hpp>
 
 #include <vulkan/vulkan.h>
 
 #include <string_view>
 
-namespace vkexec {
+namespace vkexec::detail {
 
 /**
  * Builds an `error` from a failed `VkResult` and a short context string.
@@ -26,7 +25,6 @@ namespace vkexec {
 [[nodiscard]] inline auto fail(VkResult result, std::string_view context = {}) -> unexpected<error>
 { return fail(make_vk_error(result, context)); }
 
-
-}// namespace vkexec
+}// namespace vkexec::detail
 
 #endif// VKEXEC_ERROR_HELPERS_HPP

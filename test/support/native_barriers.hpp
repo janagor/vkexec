@@ -1,7 +1,7 @@
 #ifndef VKEXEC_TEST_NATIVE_BARRIERS_HPP
 #define VKEXEC_TEST_NATIVE_BARRIERS_HPP
 
-#include <vkexec/pass.hpp>
+#include <vkexec/record.hpp>
 
 #include <vulkan/vulkan_core.h>
 

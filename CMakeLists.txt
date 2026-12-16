@@ -18,7 +18,8 @@ if(PROJECT_IS_TOP_LEVEL)
   include(CTest)
 endif()
 set(vkexec_NEEDS_NATIVE_DEVICE_SETUP OFF)
-if(vkexec_BUILD_EXAMPLES OR vkexec_BUILD_CUSTOM_ALLOCATOR_EXAMPLE
+if(vkexec_BUILD_EXAMPLES
+   OR vkexec_BUILD_CUSTOM_ALLOCATOR_EXAMPLE
    OR (PROJECT_IS_TOP_LEVEL AND (BUILD_TESTING OR vkexec_BUILD_BENCHMARKS)))
   set(vkexec_NEEDS_NATIVE_DEVICE_SETUP ON)
 endif()
@@ -41,9 +42,6 @@ add_library(vkexec::vkexec_warnings ALIAS vkexec_warnings)
 
 option(vkexec_ENABLE_FAULT_TESTING "Build the private Vulkan fault-injection tests" OFF)
 
-# configure files based on CMake configuration options
-add_subdirectory(configured_files)
-
 # Adding the library source:
 add_subdirectory(src)
 
@@ -55,11 +53,6 @@ file(
   VKEXEC_CORE_HEADERS
   CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/include/vkexec/*.hpp")
-file(
-  GLOB_RECURSE
-  VKEXEC_PROFILING_HEADERS
-  CONFIGURE_DEPENDS
-  "${PROJECT_SOURCE_DIR}/include/vkexec_profiling/*.hpp")
 target_sources(
   vkexec
   PUBLIC FILE_SET
@@ -70,18 +63,6 @@ target_sources(
          "${PROJECT_SOURCE_DIR}/include"
          FILES
          ${VKEXEC_CORE_HEADERS})
-if(vkexec_BUILD_PROFILING)
-  target_sources(
-    vkexec_profiling
-    PUBLIC FILE_SET
-           public_headers
-           TYPE
-           HEADERS
-           BASE_DIRS
-           "${PROJECT_SOURCE_DIR}/include"
-           FILES
-           ${VKEXEC_PROFILING_HEADERS})
-endif()
 if(vkexec_BUILD_WSI)
   set(VKEXEC_WSI_HEADER "${PROJECT_SOURCE_DIR}/include/vkexec_wsi/wsi.hpp")
   target_sources(
@@ -101,7 +82,10 @@ if(vkexec_NEEDS_NATIVE_DEVICE_SETUP)
   target_link_libraries(
     vkexec_example_device
     PUBLIC vkexec::vkexec
-    PRIVATE vk-bootstrap::vk-bootstrap vkexec::vkexec_options vkexec::vkexec_warnings vkexec_exception_options)
+    PRIVATE vk-bootstrap::vk-bootstrap
+            vkexec::vkexec_options
+            vkexec::vkexec_warnings
+            vkexec_exception_options)
   set_target_properties(vkexec_example_device PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 endif()
 if(vkexec_BUILD_EXAMPLES OR (PROJECT_IS_TOP_LEVEL AND BUILD_TESTING))
@@ -125,8 +109,10 @@ if(PROJECT_IS_TOP_LEVEL)
     add_subdirectory(benchmark)
   endif()
 
-  include(cmake/Format.cmake)
-  vkexec_enable_formatting()
+  if(BUILD_TESTING)
+    include(cmake/Format.cmake)
+    vkexec_enable_formatting()
+  endif()
 
   # Adding the tests:
   if(vkexec_ENABLE_INSTALL_CONSUMER_TEST)
@@ -136,10 +122,9 @@ if(PROJECT_IS_TOP_LEVEL)
       COMMAND
         "${CMAKE_COMMAND}" "-DVKEXEC_SOURCE_DIR=${vkexec_SOURCE_DIR}" "-DVKEXEC_BINARY_DIR=${vkexec_BINARY_DIR}"
         "-DCONSUMER_SOURCE_DIR=${vkexec_SOURCE_DIR}/test/fixtures/install_consumer" "-DVKEXEC_CONFIG=$<CONFIG>"
-        "-DVKEXEC_EXPECT_PROFILING=${vkexec_BUILD_PROFILING}" "-DVKEXEC_EXPECT_WSI=${vkexec_BUILD_WSI}"
-        "-DVKEXEC_EXPECT_SHARED=${BUILD_SHARED_LIBS}" "-DVKEXEC_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
-        "-DVKEXEC_CXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DVKEXEC_GENERATOR=${CMAKE_GENERATOR}"
-        "-DVKEXEC_GENERATOR_IS_MULTI_CONFIG=${VKEXEC_GENERATOR_IS_MULTI_CONFIG}"
+        "-DVKEXEC_EXPECT_WSI=${vkexec_BUILD_WSI}" "-DVKEXEC_EXPECT_SHARED=${BUILD_SHARED_LIBS}"
+        "-DVKEXEC_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}" "-DVKEXEC_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+        "-DVKEXEC_GENERATOR=${CMAKE_GENERATOR}" "-DVKEXEC_GENERATOR_IS_MULTI_CONFIG=${VKEXEC_GENERATOR_IS_MULTI_CONFIG}"
         "-DVKEXEC_GENERATOR_INSTANCE=${CMAKE_GENERATOR_INSTANCE}"
         "-DVKEXEC_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
         "-DVKEXEC_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}" -P
@@ -178,9 +163,6 @@ if(PROJECT_IS_TOP_LEVEL)
     include(CMakePackageConfigHelpers)
 
     set(VKEXEC_INSTALL_TARGETS vkexec)
-    if(vkexec_BUILD_PROFILING)
-      list(APPEND VKEXEC_INSTALL_TARGETS vkexec_profiling)
-    endif()
     if(vkexec_BUILD_WSI)
       list(APPEND VKEXEC_INSTALL_TARGETS vkexec_wsi)
     endif()

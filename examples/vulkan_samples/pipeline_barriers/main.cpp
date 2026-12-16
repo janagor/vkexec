@@ -10,7 +10,7 @@
 #include "load_gltf_mesh.hpp"
 #include "native_descriptors.hpp"
 #include <stdexec/execution.hpp>
-#include <vkexec/pass.hpp>
+#include <vkexec/record.hpp>
 
 #include "native_memory.hpp"
 #include <vkexec/queue_context.hpp>

@@ -5,7 +5,7 @@
 #include <stdexec/execution.hpp>
 #include <stdexec/stop_token.hpp>
 #include <vkexec/error.hpp>
-#include <vkexec/pass.hpp>
+#include <vkexec/record.hpp>
 #include <vkexec/scheduler.hpp>
 
 #include <concepts>
