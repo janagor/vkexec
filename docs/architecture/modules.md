@@ -23,3 +23,5 @@ vk-bootstrap is used for application-side device setup in examples, tests, and b
 ## Optional dependency boundaries
 
 VMA is a dependency of the opt-in custom allocator example. GLFW and the swapchain setup are confined to the examples. Applications enable Vulkan extensions and resolve their commands as part of their device setup.
+
+The optional `vkexec::wsi` target links the core and uses its host worker and queue lock. It loads the two swapchain commands from the Vulkan loader. Its public header has no window-system dependency.

@@ -83,6 +83,10 @@ if(vkexec_ENABLE_SAMPLE_SMOKE_TESTS)
   endif()
 
   vkexec_add_sample_smoke(triangle vkexec_vs_triangle --frames=10)
+  if(TARGET vkexec_wsi_frame)
+    vkexec_add_sample_smoke(wsi_frame vkexec_wsi_frame --frames=10)
+    set_tests_properties(vkexec.samples.wsi_frame PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
   vkexec_add_sample_smoke(compute_nbody vkexec_vs_compute_nbody --frames=10)
   vkexec_add_sample_smoke(
     pipeline_barriers.fragment

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -121,10 +122,13 @@ auto queue_context::observe_result(VkResult result) noexcept -> void
   if (result == VK_ERROR_DEVICE_LOST) { impl_->completion_waiter_.mark_lost(); }
 }
 
-auto detail::post_host(queue_context *ctx, host_task_fn task) -> status
+auto detail::context_access::device_lost(queue_context const &ctx) noexcept -> bool
+{ return ctx.impl_->completion_waiter_.lost(); }
+
+auto detail::post_host(queue_context *ctx, host_task_fn task, std::chrono::milliseconds delay) -> status
 {
   if (ctx == nullptr) { return fail(std::errc::invalid_argument, "scheduler has no queue context"); }
-  return ctx->impl_->host_agent_.post(std::move(task));
+  return ctx->impl_->host_agent_.post(std::move(task), delay);
 }
 
 auto detail::submit_recording(queue_context &ctx, VkCommandBuffer cmd, submission_sync sync, stop_fn stop, done_fn done)

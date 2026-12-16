@@ -40,6 +40,7 @@ public:
     bool shader_demote_{ false };
     bool compute_on_graphics_{ false };
     bool async_present_{ false };
+    bool wsi_senders_{ false };
     bool depth_{ false };
     VkPhysicalDeviceFeatures features_{};
   };
@@ -54,15 +55,22 @@ public:
   [[nodiscard]] auto ctx() const noexcept -> queue_context &;
   [[nodiscard]] auto physical_device() const noexcept -> VkPhysicalDevice;
   [[nodiscard]] auto compute_context() const noexcept -> queue_context &;
+  [[nodiscard]] auto present_context() const noexcept -> queue_context &;
   [[nodiscard]] auto native_window() const noexcept -> GLFWwindow *;
   [[nodiscard]] auto should_close() const noexcept -> bool;
   [[nodiscard]] auto extent() const noexcept -> VkExtent2D;
   [[nodiscard]] auto render_pass() const noexcept -> VkRenderPass;
+  [[nodiscard]] auto swapchain() const noexcept -> VkSwapchainKHR;
+  [[nodiscard]] auto framebuffer_ready() const noexcept -> bool;
+  [[nodiscard]] auto image_at(std::uint32_t index) const -> swapchain_image;
 
   auto poll_events() -> void;
   // Waits for the native acquisition fence before returning a renderable image.
   [[nodiscard]] auto acquire() -> std::optional<swapchain_image>;
   auto present(swapchain_image const &image, VkSemaphore wait = VK_NULL_HANDLE) -> void;
+  auto acquired_ready(std::uint32_t index) noexcept -> void;
+  auto present_finished(std::uint32_t index, VkResult status) -> void;
+  auto request_recreation() noexcept -> void;
   auto wait_idle() const -> void;
 
 private:

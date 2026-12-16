@@ -13,6 +13,7 @@
 
 #include <stdexec/execution.hpp>
 
+#include <chrono>
 #include <concepts>
 #include <optional>
 #include <type_traits>
@@ -25,7 +26,7 @@ class scheduler;
 
 namespace detail {
   struct scheduler_access;
-  [[nodiscard]] auto post_host(queue_context *ctx, host_task_fn task) -> status;
+  [[nodiscard]] auto post_host(queue_context *ctx, host_task_fn task, std::chrono::milliseconds delay = {}) -> status;
   // False means stop was observed at the submission decision.
   [[nodiscard]] auto
     submit_recording(queue_context &ctx, VkCommandBuffer cmd, submission_sync sync, stop_fn stop, done_fn done)
@@ -71,12 +72,14 @@ namespace detail {
   }
 
   template<class Receiver, class Task>
-  auto dispatch_host(queue_context *state, Receiver &receiver, Task &&task) noexcept -> void
+  auto
+    dispatch_host(queue_context *state, Receiver &receiver, Task &&task, std::chrono::milliseconds delay = {}) noexcept
+    -> void
   {
 #if VKEXEC_HAS_EXCEPTIONS
     try {
 #endif
-      auto queued = post_host(state, std::forward<Task>(task));
+      auto queued = post_host(state, std::forward<Task>(task), delay);
       if (!queued) { stdexec::set_error(std::move(receiver), std::move(queued.error())); }
 #if VKEXEC_HAS_EXCEPTIONS
     } catch (...) {

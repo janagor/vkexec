@@ -21,6 +21,8 @@ struct test_vulkan_dispatch
   PFN_vkAllocateCommandBuffers allocate_command_buffers_{ vkAllocateCommandBuffers };
   PFN_vkQueueSubmit2 queue_submit_{ vkQueueSubmit2 };
   PFN_vkWaitSemaphores wait_semaphores_{ vkWaitSemaphores };
+  PFN_vkAcquireNextImageKHR acquire_next_image_ = nullptr;
+  PFN_vkQueuePresentKHR queue_present_ = nullptr;
 #if VKEXEC_HAS_EXCEPTIONS
   bool (*fail_enqueue_)() = nullptr;
   bool (*fail_completion_poll_)() = nullptr;

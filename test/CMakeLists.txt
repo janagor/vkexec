@@ -179,6 +179,19 @@ if(vkexec_BUILD_PROFILING)
   target_sources(vkexec_profiling_tests PRIVATE profiling/chrome_trace_tests.cpp)
 endif()
 
+if(vkexec_BUILD_WSI AND vkexec_ENABLE_FAULT_TESTING)
+  vkexec_add_test_executable(
+    vkexec_wsi_tests
+    wsi
+    LIBRARIES
+    vkexec::wsi
+    vkexec_private_headers
+    SOURCES
+    wsi/wsi_tests.cpp)
+  target_include_directories(vkexec_wsi_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_definitions(vkexec_wsi_tests PRIVATE VKEXEC_TEST_VULKAN_DISPATCH=1)
+endif()
+
 vkexec_add_test_executable(
   vkexec_concurrency_tests
   concurrency
@@ -250,6 +263,9 @@ endfunction()
 vkexec_add_header_checks(vkexec_core_header_checks vkexec::vkexec ${VKEXEC_CORE_HEADERS})
 if(vkexec_BUILD_PROFILING)
   vkexec_add_header_checks(vkexec_profiling_header_checks vkexec::profiling ${VKEXEC_PROFILING_HEADERS})
+endif()
+if(vkexec_BUILD_WSI)
+  vkexec_add_header_checks(vkexec_wsi_header_checks vkexec::wsi "${VKEXEC_WSI_HEADER}")
 endif()
 
 get_property(vkexec_test_executables GLOBAL PROPERTY VKEXEC_TEST_EXECUTABLES)

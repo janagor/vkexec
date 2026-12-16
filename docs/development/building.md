@@ -33,6 +33,7 @@ A preset can enable more tooling than the minimal command above. Inspect its cac
 |---|---|
 | `vkexec_BUILD_EXAMPLES` | Compile the programs in `examples/` |
 | `vkexec_BUILD_CUSTOM_ALLOCATOR_EXAMPLE` | Build the VMA custom allocator example |
+| `vkexec_BUILD_WSI` | Enable the optional WSI senders and their windowed example when examples are enabled |
 | `VKEXEC_ENABLE_EXCEPTIONS` | Enable or disable compiler exceptions; see [sender error handling](../concepts/errors.md) |
 | `vkexec_ENABLE_CLANG_TIDY`, `vkexec_ENABLE_CPPCHECK` | Run static analysis during the build |
 | `vkexec_ENABLE_COVERAGE` | Enable coverage instrumentation |

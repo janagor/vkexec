@@ -9,6 +9,19 @@ target_link_libraries(
           vkexec_exception_options)
 set_target_properties(vkexec_example_window PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 
+if(vkexec_BUILD_WSI)
+  add_executable(vkexec_wsi_frame wsi_frame.cpp)
+  target_link_libraries(
+    vkexec_wsi_frame
+    PRIVATE vkexec::wsi
+            vkexec_example_window
+            vkexec::vkexec_options
+            vkexec::vkexec_warnings
+            vkexec_exception_options)
+  set_target_properties(vkexec_wsi_frame PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  vkexec_configure_linker(vkexec_wsi_frame)
+endif()
+
 add_subdirectory(extensions)
 add_subdirectory(vulkan_samples)
 
